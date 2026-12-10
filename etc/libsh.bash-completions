@@ -9,7 +9,7 @@ __libsh_complete() {
 
 	# 1. Complete top-level subcommand
 	if [[ $cword -eq 1 ]]; then
-		mapfile -t COMPREPLY < <(compgen -W "use reload list dump" -- "$cur")
+		mapfile -t COMPREPLY < <(compgen -W "use guard reload list ls version --version -V" -- "$cur")
 		return 0
 	fi
 
@@ -20,6 +20,11 @@ __libsh_complete() {
 			# Allow `libsh use -r <Tab>` or `libsh use --rel <Tab>`
 			if [[ "$subcmd" == "use" && $cword -eq 2 && "$cur" == -* ]]; then
 				mapfile -t COMPREPLY < <(compgen -W "-r --rel" -- "$cur")
+				return 0
+			fi
+
+			if [[ "$subcmd" == "reload" && $cword -eq 2 && "$cur" == -* ]]; then
+				mapfile -t COMPREPLY < <(compgen -W "--all" -- "$cur")
 				return 0
 			fi
 
@@ -48,15 +53,9 @@ __libsh_complete() {
 			fi
 			return 0
 			;;
-		list)
+		list|ls)
 			if [[ $cword -eq 2 ]]; then
-				mapfile -t COMPREPLY < <(compgen -W "loaded" -- "$cur")
-			fi
-			return 0
-			;;
-		dump)
-			if [[ $cword -eq 2 ]]; then
-				mapfile -t COMPREPLY < <(compgen -W "use_tree" -- "$cur")
+				mapfile -t COMPREPLY < <(compgen -W "used loaded tree" -- "$cur")
 			fi
 			return 0
 			;;
