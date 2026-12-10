@@ -5,7 +5,9 @@ SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 # LibSH — The GNU Bash Library Loader
 
-**LibSH** fast zero-fork GNU Bash 4.3+ module/dependency loader and tracker.
+**LibSH** zero-fork module/dependency loader and tracker.
+
+LibSH is a GNU Bash 4.3+ module/dependency loader and tracker; fast 0-fork, 0-dependency, cozy+lean, peformance first, multi-key (lib, path and edge) caching, symlink deduplicating, deterministic LIBSH_PATH, hierarchical, circular dependency guarding, introspecting, .bash and POSIX .sh library loader + end to end test suite.
 
 Motivated by yearnings (and prior years test implementations) of and for Bash module support, and the immediate itch scratching of a yt-dlp wrapper and connecting a PreSonus Faderport Classic V1 midi device to a Linux Carla effects rack.
 
@@ -21,7 +23,8 @@ Motivated by yearnings (and prior years test implementations) of and for Bash mo
 * **Dependency introspection & live hot-reloading:** Inspect exact chronological load order (`libsh list loaded`), view parent-to-child import trees (`libsh list tree`), or reload modified modules live during development (`libsh reload`).
 * **Isolated end-to-end test suite:** Automated tests verify syntax integrity and catch environment or variable leakage immediately.
 * **POSIX .sh support:** Defaults to .bash module load, falls back to .sh, guidance on POSIX module writing (see below).
-* **GPLv3 / LGPLv3 / MIT triple licensed:** Our intention is clear, our conscience knows good from evil, and we choose to do good in the world.
+* **GPLv3 / LGPLv3 / MIT triple licensed:** Our intention is clear, our conscience knows good from evil, and we choose to do good, and not evil.
+* **Full SPDX/REUSE compliance and CI:** LibSH is maintained with GitHub's CI tooling and license and resusability checking - see [docs/ci-and-contributing.md](docs/ci-and-contributing.md) for contributing details.
 
 ### Core Foundations (The Three Pillars)
 
@@ -50,7 +53,7 @@ In addition to the core `libsh.bash` library, this repository includes four stan
 
 ## LibSH Quick Start & Usage
 
-### 0. Simple usage for a quick hack:
+### 0. Simple 'quick hack' usage:
 
 ```bash
 #!/usr/bin/env bash
@@ -141,7 +144,7 @@ set -euo pipefail             # optional, for the masochists :)
 
 . path/to/LibSH/libsh.bash    # load LibSH - sets LIBSH_HOME and LIBSH_PATH if not overridden
 
-, use core/trap core/msg      # use a library module
+, use core/trap core/msg      # use ('import') library modules
 
 TMP_DIR="\$(mktemp -d)"
 cleanup_tmp() { rm -rf -- "\$TMP_DIR"; }
@@ -159,11 +162,11 @@ Place `libsh guard && return 0` at the top of every library file so it can never
 Inside nested libraries, use `libsh use` for public cross-folder modules and `libsh use --rel` (`-r`) for private sibling helpers:
 
 ```bash
-# lib/audio/faderport.bash
+# audio/faderport.bash
 libsh guard && return 0
 
 libsh use core/msg          # load public cross-folder dependency
-, use --rel _codecs         # load private sibling helper (lib/audio/_codecs.bash or .sh)
+, use --rel _codecs         # load private sibling helper (audio/_codecs.bash or .sh)
 
 audio_convert() {
 	msg_info "Converting track" "$1"
@@ -171,7 +174,7 @@ audio_convert() {
 }
 ```
 
-If you later move `lib/audio/` to `lib/plugins/audio/`, `, use --rel _codecs` continues working without touching a single line of code.
+If you later move `audio/` to `plugins/audio/`, `, use --rel _codecs` continues working without touching a single line of code.
 
 ---
 
@@ -181,18 +184,21 @@ LibSH favours a flat, top-level domain layout (in the LibSH project, in folder `
 
 * **Keep `core/` for universal primitives:** Foundational helpers such as `core/msg` and `core/env` live in `core/` so every script and higher-level module can rely on them with minimal typing.
 * **Use flat top-level domain folders:** Domains like `audio/`, `video/`, `image/`, `shm/`, `text/`, and `web/` sit directly in `LIBSH_PATH`. A flat first-level layout gives an immediate overview with a plain `ls` and avoids unnecessary nesting (`media/audio/...`).
-* **Split large modules with `_private` helpers first:** Before introducing subdirectories, factor internal helpers into underscore-prefixed sibling files (for example, `lib/audio/_pw_nodes.bash`) and load them with `libsh use --rel _pw_nodes`.
+* **Split large modules with `_private` helpers first:** Before introducing subdirectories, factor internal helpers into underscore-prefixed sibling files (for example, `audio/_pw_nodes.bash`) and load them with `libsh use --rel _pw_nodes`.
 
 ---
 
 ### 6. Enabling Bash Completions
-LibSH registers interactive autocompletions for `libsh` and `,` when loaded in an interactive shell. To enable lazy-loaded completions across sessions:
+
+When `libsh.bash` is sourced in an interactive shell (for example, from your `~/.bashrc` or simply sourcing it), it automatically registers tab-completion for `libsh` and `,`. No extra setup is required.
+
+If you do **not** source `libsh.bash` in your `~/.bashrc`—such as on a system-wide install—and you have **not** sourced `libsh.bash` manually, but you **still** want `libsh <Tab>` to autocomplete (even though subsequently pressing `<Enter>` will give a command not found error), you can enable on-demand completions via `bash-completion` by symlinking into your user completions directory:
 
 ```bash
-DIR="${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion/completions"
-mkdir -p "$DIR"
-ln -s "$LIBSH_HOME/etc/libsh.bash-completions" "$DIR/libsh"
-ln -s libsh "$DIR/,"
+DIR="\({XDG_DATA_HOME:-\)HOME/.local/share}/bash-completion/completions"
+mkdir -p "\$DIR"
+ln -s "\(LIBSH_HOME/etc/libsh.bash-completions" "\)DIR/libsh"
+ln -s libsh "\$DIR/,"
 ```
 
 ---
@@ -200,8 +206,8 @@ ln -s libsh "$DIR/,"
 ## API Reference
 
 ### Environment Variables
-* **`LIBSH_HOME`**: Resolved once on `libsh.bash` load to the canonical physical directory containing `libsh.bash`, then marked `readonly` and exported.
-* **`LIBSH_PATH`**: Colon-delimited list of module search directories. Defaults to `"$LIBSH_HOME/lib"` if unset and exported.
+* **`LIBSH_HOME`**: Resolved once (if not overidden), on `libsh.bash` load, to the canonical physical directory containing `libsh.bash`, then marked `readonly` and exported.
+* **`LIBSH_PATH`**: Colon-delimited list of module search directories. If unset, defaults to `"$LIBSH_HOME/lib"` and is then exported.
 
 ### Core Commands (`libsh <command>` or `, <command>`)
 
@@ -252,6 +258,24 @@ Run the isolated end-to-end test suite from the repository root:
 ./tests/test_libsh.bash   # run only the libsh.bash tests
 ```
 
+Create a git precommit hook for tests:
+
+```bash
+cat << 'EOF' > .git/hooks/pre-commit
+#!/usr/bin/env bash
+set -euo pipefail
+
+./tests/check.bash
+
+if command -v reuse >/dev/null 2>&1; then
+	reuse lint
+else
+	printf 'WARN: reuse not installed; skipping SPDX license lint\n' >&2
+fi
+EOF
+chmod +x .git/hooks/pre-commit
+```
+
 ---
 
 ## Conventions & Suggestions
@@ -266,8 +290,21 @@ Run the isolated end-to-end test suite from the repository root:
 ## Auto-Generating Developer Reference Docs
 To auto-generate a Markdown **Developer Reference** (`docs/reference.md`) directly from structured comments in `libsh.bash` and `lib/**/*.bash`, use **`shdoc`** (pure `gawk`, zero heavy dependencies):
 
+For a single file:
 ```bash
 shdoc < libsh.bash > docs/reference.md
+shdoc < libsh.bash | glow
+```
+
+For a full reference:
+```
+{
+  shdoc < libsh.bash
+  find lib -type f \( -name '*.bash' -o -name '*.sh' \) | sort | while IFS= read -r f; do
+    printf '\n---\n\n'
+    shdoc < "$f"
+  done
+} > docs/reference.md
 ```
 
 Annotate functions with `# @description`, `# @arg`, `# @option`, `# @exitcode`, and `# @stdout` blocks to keep developer documentation synced with the codebase.
@@ -278,9 +315,9 @@ Annotate functions with `# @description`, `# @arg`, `# @option`, `# @exitcode`, 
 
 This project is triple-licensed under your choice of:
 
-* **GNU General Public License v3.0 or later** ([LICENSE-GPL](LICENSE-GPL) or https://gnu.org)
-* **GNU Lesser General Public License v3.0 or later** ([LICENSE-LGPL](LICENSE-LGPL) or https://gnu.org)
-* **MIT License** ([LICENSE-MIT](LICENSE-MIT) or https://opensource.org)
+* **GNU General Public License v3.0 or later** ([LICENSE-GPL](LICENSE-GPL) or https://www.gnu.org/licenses/gpl-3.0.txt)
+* **GNU Lesser General Public License v3.0 or later** ([LICENSE-LGPL](LICENSE-LGPL) or https://www.gnu.org/licenses/lgpl.txt)
+* **MIT License** ([LICENSE-MIT](LICENSE-MIT) or https://choosealicense.com/licenses/mit/)
 
 You may use, modify, and distribute this library under the terms of any one of these licenses.
 

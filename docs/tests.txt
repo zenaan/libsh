@@ -12,12 +12,21 @@ run shellchecks and tests as (optionally restricting its search dirs):
 [../]tests/check.bash [only/ these/ dirs/ bin/ lib/ tests/]
 
 Create a git precommit hook for tests:
-cat > .git/hooks/pre-commit <<'EOF'
+
+cat << 'EOF' > .git/hooks/pre-commit
 #!/usr/bin/env bash
 set -euo pipefail
-exec ./tests/check.bash
+
+./tests/check.bash
+
+if command -v reuse >/dev/null 2>&1; then
+	reuse lint
+else
+	printf 'WARN: reuse not installed; skipping SPDX license lint\n' >&2
+fi
 EOF
 chmod +x .git/hooks/pre-commit
+
 
 _____________________
 check.bash docs:

@@ -1,6 +1,14 @@
 # SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
+# @file libsh.bash
+# @brief Fast zero-fork GNU Bash 4.3+ module/dependency loader and tracker.
+# @description
+#   Provides hierarchical module importing (`libsh use`), relative helper
+#   loading (`libsh use --rel`), zero-boilerplate include guards (`libsh guard`),
+#   circular dependency detection, dependency graph inspection (`libsh {list|tree}`),
+#   and interactive module reloading (`libsh reload`).
+
 # POSIX compliant check: Ensure Bash 4.3+ (required for 'local -n' namerefs and 'declare -gA')
 if [ -z "${BASH_VERSION:-}" ] || \
    [ "${BASH_VERSINFO[0]}" -lt 4 ] || \
@@ -438,7 +446,24 @@ _libsh_list() {
     esac
 }
 
-# Core dispatcher
+# @description Core LibSH module loader and dependency manager dispatcher.
+#   Also exposed via the zero-friction `,` shorthand function (for example,
+#   `, use core/msg` is identical to `libsh use core/msg`).
+#
+# @example
+#   . /path/to/libsh.bash
+#   libsh use core/msg core/trap
+#   , use shm/state
+#   , list tree
+#
+# @arg $1 string Subcommand: `use`, `guard`, `reload`, `list` (`ls`), or `version` (`--version`, `-V`).
+# @arg $@ any Additional arguments passed to the chosen subcommand.
+#
+# @stdout Version string when called with `version`, or dependency output when called with `list`.
+# @stderr Usage hints, missing-module diagnostics, or circular dependency chains on error.
+#
+# @exitcode 0 Subcommand succeeded (or module already included when calling `libsh guard`).
+# @exitcode 1 Invalid subcommand, missing module, circular dependency detected, or first-time `libsh guard` pass.
 libsh() {
 	if [[ $# -eq 0 ]]; then
 		printf 'Usage: libsh <use|guard|reload|ls|list> [args...]\n' >&2
@@ -460,7 +485,15 @@ libsh() {
 	esac
 }
 
-# Zero-friction shorthand (works in both scripts and interactive shells)
+# shdoc ignores comma (','), so we document this above/elsewhere
+# @description Zero-friction shorthand alias for `libsh`, works in both scripts and (relevantly) interactive shells.
+#
+# @example
+#   , use core/msg
+#   , reload core/msg
+#
+# @arg $@ any Subcommand and arguments forwarded directly to `libsh`.
+# @see libsh
 ,() { libsh "$@"; }
 
 # Enable tab-completion in interactive shells

@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
+# SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
+
+set -euo pipefail
+
+# Locate repository root relative to this script
+_SELF="${BASH_SOURCE[0]}"
+[[ -L "$_SELF" ]] && _SELF="$(readlink -f -- "$_SELF")"
+[[ "$_SELF" != */* ]] && _SELF="./$_SELF"
+REPO_ROOT="$(cd -P -- "${_SELF%/*}/.." && printf '%s' "$PWD")"
+
+if ! command -v shdoc >/dev/null 2>&1; then
+	printf 'FATAL: shdoc is not installed or not in PATH\n' >&2
+	exit 1
+fi
+
+cd -- "$REPO_ROOT"
+
+{
+	shdoc < libsh.bash
+	while IFS= read -r -d '' file; do
+		printf '\n---\n\n'
+		shdoc < "$file"
+	done < <(find lib -type f \( -name '*.bash' -o -name '*.sh' \) -print0 | sort -z)
+} > docs/reference.md

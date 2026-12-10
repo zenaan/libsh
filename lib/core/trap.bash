@@ -12,6 +12,14 @@
 #   cleanup_tmp() { rm -rf -- "$TMP_DIR"; }
 #   trap_on_exit cleanup_tmp
 
+# @file lib/core/trap.bash
+# @brief Composable LIFO EXIT cleanup stack with INT/TERM signal forwarding.
+# @description
+#   Allows multiple modules and scripts to register teardown functions safely
+#   without overwriting earlier `trap ... EXIT` handlers. Executes callbacks
+#   in reverse registration (LIFO) order, preserves the script's original exit
+#   code, and forwards `INT` (130) and `TERM` (143) signals through the stack.
+
 libsh guard && return 0
 
 declare -ga _TRAP_EXIT_STACK=()
@@ -29,7 +37,7 @@ _trap_run_exit() {
 	exit "$rc"
 }
 
-# Install unified EXIT, INT, and TERM traps once
+# Install unified EXIT, INT, and TERM traps once - called automatically by trap_on_exit()
 trap_init() {
 	(( _TRAP_INSTALLED )) && return 0
 	trap _trap_run_exit EXIT
@@ -38,7 +46,17 @@ trap_init() {
 	_TRAP_INSTALLED=1
 }
 
-# Register a cleanup callback to execute on EXIT (in LIFO order)
+# @description Register a cleanup function to execute on script exit in LIFO order.
+#
+# @example
+#   cleanup_tmp() { rm -rf -- "$TMP_DIR"; }
+#   trap_on_exit cleanup_tmp
+#
+# @arg $1 string Name of an existing shell function to invoke during teardown.
+#
+# @stderr Error diagnostic if `$1` is empty or invalid.
+# @exitcode 0 Callback registered successfully.
+# @exitcode 1 Missing or empty function name argument.
 trap_on_exit() {
 	local fn="${1:-}"
 	[[ -n "$fn" ]] || return 1

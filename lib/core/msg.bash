@@ -19,6 +19,14 @@ libsh guard && return 0
 #  - Stream-aware TTY checks (fd 2 for diagnostics, fd 1 for msg_usage).
 #  - Consistent 7-column prefix alignment across all diagnostic levels.
 
+# @file lib/core/msg.bash
+# @brief Stream-aware, theme-adaptive structured diagnostic logging for LibSH.
+# @description
+#   Provides zero-subshell diagnostic logging (`msg_info`, `msg_warn`, `msg_error`,
+#   `msg_debug`, `msg_cmd`), usage formatting (`msg_usage`), plain output (`msg_text`),
+#   and clean fatal termination (`msg_fatal`). Automatically resolves dark/light
+#   ANSI themes via `MSG_THEME` or `COLORFGBG` and respects `NO_COLOR` and `FORCE_COLOR`.
+
 # Resolve whether color should be enabled for a given file descriptor.
 # Priority: FORCE_COLOR=1 > NO_COLOR (non-empty) > interactive TTY check.
 _msg_use_color() {
@@ -96,7 +104,19 @@ _msg_fmt() {
 	return 0
 }
 
-# Print fatal error to stderr and exit (supports optional: -e <0-255>)
+# @description Print a fatal error message to stderr and terminate the process.
+#
+# @example
+#   msg_fatal "Config file missing:" "/etc/app.conf"
+#   msg_fatal -e 91 "Write failed:" "$target_file"
+#
+# @arg $1 string Optional `-e <0-255>` exit code flag, or the primary message prefix.
+# @arg $2 string Highlighted message token (or exit code if `$1` is `-e`).
+# @arg $@ string Additional trailing message tokens.
+#
+# @stderr Formatted `FATAL:` diagnostic line.
+# @exitcode 1 Default exit status when `-e` is omitted or invalid.
+# @exitcode 0-255 Custom exit status when specified via `-e <code>`.
 msg_fatal() {
 	local code=1
 	if [[ "${1:-}" == "-e" ]]; then
@@ -113,32 +133,81 @@ msg_fatal() {
 	exit "$code"
 }
 
-# Print recoverable error to stderr
+# @description Print a recoverable error message to stderr without exiting.
+#
+# @example
+#   msg_error "Invalid port:" "$port"
+#
+# @arg $1 string Primary message prefix.
+# @arg $2 string Optional highlighted message token.
+# @arg $@ string Additional trailing message tokens.
+#
+# @stderr Formatted `ERROR:` diagnostic line.
+# @exitcode 0 Always succeeds.
 msg_error() {
 	_msg_fmt "$_C_ERR" "$_C_RESET" "$@"
 	printf '%sERROR:%s %s\n' "$_C_ERR" "$_C_RESET" "$_MSG_OUT" >&2
 }
 
-# Print warning to stderr
+# @description Print a warning message to stderr.
+#
+# @example
+#   msg_warn "Using fallback directory:" "/tmp"
+#
+# @arg $1 string Primary message prefix.
+# @arg $2 string Optional highlighted message token.
+# @arg $@ string Additional trailing message tokens.
+#
+# @stderr Formatted `WARN:` diagnostic line.
+# @exitcode 0 Always succeeds.
 msg_warn() {
 	_msg_fmt "$_C_WARN" "$_C_RESET" "$@"
 	printf '%sWARN:%s  %s\n' "$_C_WARN" "$_C_RESET" "$_MSG_OUT" >&2
 }
 
-# Print informational message to stderr
+# @description Print an informational message to stderr.
+#
+# @example
+#   msg_info "Starting service" "v1.0"
+#
+# @arg $1 string Primary message prefix.
+# @arg $2 string Optional highlighted message token.
+# @arg $@ string Additional trailing message tokens.
+#
+# @stderr Formatted `INFO:` diagnostic line.
+# @exitcode 0 Always succeeds.
 msg_info() {
 	_msg_fmt "$_C_INFO" "$_C_RESET" "$@"
 	printf 'INFO:  %s\n' "$_MSG_OUT" >&2
 }
 
-# Print debug message to stderr when DEBUG=1
+# @description Print a debug message to stderr when `DEBUG=1` is set.
+#
+# @example
+#   DEBUG=1 msg_debug "Resolved path:" "$target"
+#
+# @arg $1 string Primary message prefix.
+# @arg $2 string Optional highlighted message token.
+# @arg $@ string Additional trailing message tokens.
+#
+# @stderr Formatted `DEBUG:` diagnostic line when `DEBUG=1`.
+# @exitcode 0 Always succeeds.
 msg_debug() {
 	[[ "${DEBUG:-0}" == "1" ]] || return 0
 	_msg_fmt "$_C_DEBUG" "$_C_RESET" "$@"
 	printf 'DEBUG: %s\n' "$_MSG_OUT" >&2
 }
 
-# Print command execution trace to stderr
+# @description Print a command execution trace line to stderr.
+#
+# @example
+#   msg_cmd "ffmpeg" -i input.wav output.flac
+#
+# @arg $1 string Command or binary name (highlighted).
+# @arg $@ string Command arguments.
+#
+# @stderr Formatted `CMD:` trace line.
+# @exitcode 0 Always succeeds.
 msg_cmd() {
 	local p1="${1:-}" p2="${*:2}"
 	if [[ -n "$p2" ]]; then
@@ -148,13 +217,31 @@ msg_cmd() {
 	fi
 }
 
-# Print usage line to stdout (consistent token spacing with _msg_fmt)
+# @description Print a formatted command usage line to stdout.
+#
+# @example
+#   msg_usage "Usage:" "$APP_NAME" "{start|stop}"
+#
+# @arg $1 string Leading label (e.g., `Usage:`).
+# @arg $2 string Highlighted program or command name.
+# @arg $@ string Syntax specification tokens.
+#
+# @stdout Formatted usage string (colored when stdout is a TTY).
+# @exitcode 0 Always succeeds.
 msg_usage() {
 	_msg_fmt "$_C_USAGE" "$_C_USAGE_RESET" "$@"
 	printf '%s\n' "$_MSG_OUT"
 }
 
-# Print plain text to stdout
+# @description Print plain text to stdout without ANSI prefixes.
+#
+# @example
+#   msg_text "Operation completed."
+#
+# @arg $@ string Text tokens joined by spaces (or one line per argument if using `"$@"`).
+#
+# @stdout Plain text line.
+# @exitcode 0 Always succeeds.
 msg_text() {
 	printf '%s\n' "$*"
 }
