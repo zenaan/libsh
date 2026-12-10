@@ -48,10 +48,10 @@ In addition to the core `libsh.bash` library, this repository includes four stan
 
 | Script | Description |
 | :--- | :--- |
-| [`bin/zudio`](bin/tool-one) | Simple audio switcher (hardware device, A/B x4 channel chooser, mute toggle, volume, pan, compressor. |
-| [`bin/faderport-bridge`](bin/tool-one) | Connect a PreSonus Faderport Classic V1 midi device, to a Carla effects rack on Linux.  |
-| [`bin/osc-bridge`](bin/tool-one) | Connect a Carla effects rack to the Faderport. |
-| [`bin/ytdlpz`](bin/tool-one) | A yt-dlp wrapper. |
+| [`bin/zudio`](bin/zudio) | Simple audio switcher (hardware device, A/B x4 channel chooser, mute toggle, volume, pan, compressor. |
+| [`bin/faderport-bridge`](bin/faderport-bridge) | Connect a PreSonus Faderport Classic V1 midi device, to a Carla effects rack on Linux.  |
+| [`bin/osc-faderport-bridge`](bin/osc-faderport-bridge) | Connect a Carla effects rack to the Faderport. |
+| [`bin/ytdlpz`](bin/ytdlpz) | A yt-dlp wrapper. |
 
 `zudio` and `ytdlpz` have `--help | -h | help` for usage details, or see [docs/cli-apps.md](docs/cli-apps.md) for full examples.
 

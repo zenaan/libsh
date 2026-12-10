@@ -45,4 +45,4 @@ Browse a whole docs folder: Run go-grip docs/ to serve a GitHub-style directory 
 
 ________
 # to see all shell vars to visually try to find mismatched case, renames etc:
-grep --color=always -nE '(\$[a-zA-Z_][a-zA-Z0-9_]*|\$\{[a-zA-Z_][a-zA-Z0-9_]*|\{[a-zA-Z_][a-zA-Z0-9_]*\}[<>]|[a-zA-Z_][a-zA-Z0-9_]*=)' bin/osc-bridge
+grep --color=always -nE '(\$[a-zA-Z_][a-zA-Z0-9_]*|\$\{[a-zA-Z_][a-zA-Z0-9_]*|\{[a-zA-Z_][a-zA-Z0-9_]*\}[<>]|[a-zA-Z_][a-zA-Z0-9_]*=)' bin/osc-faderport-bridge

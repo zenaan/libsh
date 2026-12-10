@@ -9,19 +9,19 @@ These standalone scripts use `libsh.bash` and provide utilities for audio routin
 
 ---
 
-## `faderport-bridge` & `osc-bridge`
+## `faderport-bridge` & `osc-faderport-bridge`
 
 A MIDI and OSC bridge pair connecting a **PreSonus FaderPort Classic (v1)** hardware controller to a Linux **Carla** audio effects rack.
 
-* **Sources:** [`bin/faderport-bridge`](../bin/faderport-bridge), [`bin/osc-bridge`](../bin/osc-bridge)
+* **Sources:** [`bin/faderport-bridge`](../bin/faderport-bridge), [`bin/osc-faderport-bridge`](../bin/osc-faderport-bridge)
 * **Dependencies:** `libsh.bash`, Carla, ALSA MIDI / OSC utilities
 
 ### Usage
-Neither script currently accepts command-line options or `--help` flags; run each directly as a bridge process:
+Each script currently accepts only help|version; run each directly as a bridge process:
 
 ```bash
-faderport-bridge
-osc-bridge
+faderport-bridge [help|version]
+osc-faderport-bridge [help|version]
 ```
 
 ---
@@ -35,6 +35,7 @@ Controls audio output sinks, stereo panning, mute state, A/B channel routing, an
 
 ### Usage
 ```bash
+zudio [help|version]
 zudio {target} {command}
 ```
 

@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
-# osc-bridge - connect a Linux Carla effects rack to a PreSonus Faderport Classic V1 (midi device).
+# osc-faderport-bridge - connect a Linux Carla effects rack to a PreSonus Faderport Classic V1 (midi device).
 # There are no options.
 # It depends on LibSH.
 
@@ -80,10 +80,10 @@ main() {
 			return 0
 			;;
 		help|-h|--help)
-			msg_text  "osc-bridge $OSC_BRIDGE_VERSION (LibSH $LIBSH_VERSION)"
+			msg_text  "$APP_NAME $OSC_BRIDGE_VERSION (LibSH $LIBSH_VERSION)"
 			msg_text  ""
 			msg_usage "Usage:" "$APP_NAME" "[ help | version ]"
-			msg_text  "osc-bridge takes no arguments"
+			msg_text  "$APP_NAME takes no arguments"
 			return 0
 			;;
 	esac
