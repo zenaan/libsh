@@ -424,11 +424,15 @@ _libsh_list_tree() {
 }
 
 _libsh_list() {
+	if [[ $# -eq 0 ]]; then
+		printf 'Usage: libsh list <used|tree>  # "loaded" is an alias for "used"\n' >&2
+		return 1
+	fi
     local subcmd="${1:-}"
     shift || return 1
 
     case "$subcmd" in
-        loaded) _libsh_list_loaded "$@" ;;
+        used|loaded|use) _libsh_list_loaded "$@" ;;
         tree) _libsh_list_tree "$@" ;;
         *) [[ -z "$subcmd" ]] || printf 'libsh list: unknown sub-command: %s\n' "$subcmd" >&2; return 1 ;;
     esac
