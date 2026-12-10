@@ -35,19 +35,21 @@ osc_fd=""
 
 _cleanup_osc() {
 	oscsend "$CARLA_OSC_URL" /unregister s "$LISTENER_URL" 2>/dev/null || true
-	if [[ -n "$osc_pid" ]]; then
-		kill "$osc_pid" 2>/dev/null || true
-		osc_pid=""
-	fi
 	if [[ -n "$osc_fd" ]]; then
 		exec {osc_fd}<&- 2>/dev/null || true
 		osc_fd=""
+	fi
+	if [[ -n "$osc_pid" ]]; then
+		kill "$osc_pid" 2>/dev/null || true
+		osc_pid=""
 	fi
 }
 trap_on_exit _cleanup_osc
 
 # Convert decimal float string (e.g. "-20.000000" or "5") to signed micro-units; zero subshells
 _float_to_micros() {
+	[[ "$valf" =~ ^-?[0-9]+(\.[0-9]+)?$ ]] || return 1  # guard against [-]inf/nan/scientific notation numbers
+
 	local -n _out_micros="$1"
 	local val="$2" sign=1 int_part="" frac_part=""
 
@@ -107,7 +109,7 @@ main() {
 	local touch_lock="${FADER_TOUCH_LOCK:-}"
 	local max_cc="${MAX_CC:-127}"
 
-	while read -r -u "$_OSC_FD" _ts path _types opcode plugin_id val1 val2 _val3 valf vals; do
+	while read -r -u "$osc_fd" _ts path _types opcode plugin_id val1 val2 _val3 valf vals; do
 		[[ "$path" == *"/cb" ]] || continue
 		[[ "$opcode" =~ ^[0-9]+$ ]] || continue
 
@@ -122,7 +124,7 @@ main() {
 		fi
 
 		# Opcode 5: ENGINE_CALLBACK_PARAMETER_VALUE_CHANGED (val1 = param index, valf = float)
-		(( opcode == 5 )) || continue
+		(( opcode == 5 )) || [[ -n "$plugin_id" ]] || continue
 
 		case "${plugin_id}:${val1}" in
 			"${id_comp1}:4")
@@ -137,7 +139,7 @@ main() {
 				;;
 			"${id_sbc}:0")
 				[[ -n "$touch_lock" && -e "$touch_lock" ]] && continue
-				_float_to_micros micros "$valf"
+				_float_to_micros micros "$valf" || continue
 				# Scale -20.0..+20.0 (-20000000..+20000000) to Carla's 0..127 CC range
 				cc=$(( ((micros + 20000000) * 127 + 20000000) / 40000000 ))
 				(( cc < 0 )) && cc=0
@@ -149,7 +151,7 @@ main() {
 				fi
 				;;
 			"${id_sbc}:3")
-				_float_to_micros micros "$valf"
+				_float_to_micros micros "$valf" || continue
 				# Scale -1.0..+1.0 (-1000000..+1000000) to 0..127 with rounding
 				pan_cc=$(( ((micros + 1000000) * 127 + 1000000) / 2000000 ))
 				(( pan_cc < 0 )) && pan_cc=0
