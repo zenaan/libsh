@@ -18,7 +18,7 @@ LibSH is a GNU Bash 4.3+ module/dependency loader and tracker; fast 0-fork, 0-de
 Motivated by yearnings (and prior years test implementations) of and for Bash module support, and the immediate itch scratching of a yt-dlp wrapper and connecting a PreSonus Faderport Classic V1 midi device to a Linux Carla effects rack.
 
 * **Zero-dependency, strict-mode core:** `libsh.bash` requires no external binaries and runs cleanly under fail-fast strict mode (`set -euo pipefail`) by default.
-* **Cozy ergonomics & git-style routing:** Source `libsh.bash` and import modules immediately via a single top-level `libsh` dispatcher or the zero-friction `,` shorthand (with sub-command `source` or `.`), e.g., `, . core/msg media/video/recode`) without polluting the global namespace.
+* **Cozy ergonomics & git-style routing:** Source `libsh.bash` and import modules via `libsh` dispatcher or the zero-friction cozy `,` shorthand (with sub-command `source` or `.` idiom), e.g., `, . core/msg media/video/recode`) - no global namespace pollution.
 * **Lean & performance-first:** Only actively used modules are included to avoid bloat, and new modules are accepted only when they are robust and fast—elegance is welcome where performance is never sacrificed.
 * **Near-zero subshell overhead:** Startup uses at most **one subshell** to resolve `LIBSH_HOME` (or **zero subshells** if `LIBSH_HOME` is already pre-set), while include guards (`libsh guard && return 0`) and cached imports execute purely in-process.
 * **Multi-key zero-fork caching (`_LIBSH_REQ_TARGET` & `_LIBSH_LOADED`):** The first `libsh source` caches the request key, canonical path, and logical stem so every subsequent import anywhere in the dependency graph resolves immediately with **zero subshells, zero loops, and zero disk stats**.
@@ -109,8 +109,8 @@ set -euo pipefail
   || . "/usr/share/libsh/libsh.bash" \
   || exit 1
 
-# Import modules using either in shorthand or canonical form:
-, . core/msg               # shorthand
+# Import modules using either cozy shorthand idiom or canonical forms:
+, . core/msg               # idiomatic
 libsh source media/audio   # canonical
 
 # --- Main script logic ---
@@ -223,7 +223,7 @@ Loads one or more modules with zero-subshell caching. Extensions are inferred au
 * **Caller-anchored search (`libsh source --rel _codecs`):** Resolves relative to the physical directory of the file calling `libsh source`. Ideal for private sub-libraries sitting alongside a parent module.
 
 #### `libsh guard`
-Zero-boilerplate include guard for library files. Computes the caller's canonical guard variable from `BASH_SOURCE` without subshells:
+Zero-boilerplate include guard for library files. Computes the caller's canonical guard variable (see below) from `BASH_SOURCE` without subshells:
 ```bash
 libsh guard && return 0
 ```

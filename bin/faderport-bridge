@@ -21,12 +21,15 @@ _self="${BASH_SOURCE[0]}"
 #   || . "/opt/libsh/libsh.bash" \
 #   || exit 1
 
-libsh source core/msg core/trap audio/faderport
-
 # Notes:
 #  - Bridges FaderPort 10-bit fader -> Carla master volume CC (capped at MAX_DB).
 #  - Inspect incoming FaderPort MIDI events: aseqdump -p "FaderPort"
 #  - Inspect outgoing MIDI Through events:  aseqdump -p "Midi Through"
+
+libsh source core/msg core/trap audio/faderport
+
+readonly APP_NAME="${0##*/}"
+readonly FADERPORT_BRIDGE_VERSION="0.1.0"
 
 last=-1
 aseqdump_pid=""
@@ -154,6 +157,20 @@ handle_button() {
 }
 
 main() {
+	case "${1:-}" in
+		version|-V)
+			printf '%s' "$FADERPORT_BRIDGE_VERSION"
+			return 0
+			;;
+		help|-h|--help)
+			msg_text  "faderport-bridge $FADERPORT_BRIDGE_VERSION (LibSH $LIBSH_VERSION)"
+			msg_text  ""
+			msg_usage "Usage:" "$APP_NAME" "[ help | version ]"
+			msg_text  "faderport-bridge takes no arguments"
+			return 0
+			;;
+	esac
+
 	local cmd=""
 	for cmd in aseqdump aseqsend; do
 		command -v "$cmd" >/dev/null 2>&1 || msg_fatal "Missing required dependency:" "$cmd"

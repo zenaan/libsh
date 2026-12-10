@@ -446,6 +446,13 @@ _libsh_list() {
     esac
 }
 
+_libsh_usage() {
+	{
+		printf 'libsh %s (GNU Bash %s)\n' "$LIBSH_VERSION" "$BASH_VERSION"
+		printf 'Usage: libsh <.|source|guard|reload|ls|list> [sub-cmd...|args...]\n'
+	} >&2
+}
+
 # @description Core LibSH module loader and dependency manager dispatcher.
 #   Also exposed via the zero-friction `,` alias for `libsh` and `.` alias for
 #   `source` (e.g `, . core/msg` is identical to `libsh source core/msg`).
@@ -466,20 +473,24 @@ _libsh_list() {
 # @exitcode 1 Invalid subcommand, missing module, circular dependency detected, or first-time `libsh guard` pass.
 libsh() {
 	if [[ $# -eq 0 ]]; then
-		printf 'Usage: libsh <.|source|guard|reload|ls|list> [args...]\n' >&2
+		_libsh_usage
 		return 1
 	fi
 	local subcmd="$1"
 	shift
 	case "$subcmd" in
-		.|source|use) _libsh_source    "$@" ;;
+		.|source|use) _libsh_source "$@" ;;
 		guard)    _libsh_guard  "$@" ;;
 		reload)   _libsh_reload "$@" ;;
 		list|ls)  _libsh_list   "$@" ;;
-		version|--version|-V)
-			printf 'libsh %s (GNU Bash %s)\n' "$LIBSH_VERSION" "$BASH_VERSION"
+		help|--help|-h)
+			_libsh_usage "$@"
+			return 0
 			;;
-
+		version|--version|-V)
+			printf '%s' "$LIBSH_VERSION"
+			return 0
+			;;
 		*)	printf 'libsh: unknown command: %s\n' "$subcmd" >&2;
 			return 1 ;;
 	esac

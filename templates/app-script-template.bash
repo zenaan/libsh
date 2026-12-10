@@ -6,7 +6,7 @@
 
 set -euo pipefail
 
-# An exemplary app template for standalone scripts using an installed LibSH,
+# An exemple app template for standalone scripts using an installed LibSH,
 # with in-repo bootstrap included as a commented-out block for apps distributed
 # inside a LibSH checkout.
 
@@ -24,7 +24,8 @@ set -euo pipefail
 # # shellcheck source=../libsh.bash
 # . "${_self%/*}/../libsh.bash" && unset _self
 
-libsh source core/msg core/trap
+#, . core/msg core/trap           # idiomatic form
+libsh source core/msg core/trap   # canonical form
 
 readonly APP_NAME="${0##*/}"
 
@@ -49,7 +50,7 @@ main() {
 				export DEBUG=1
 				shift
 				;;
-			-h|--help)
+			help|-h|--help)
 				usage
 				return 0
 				;;

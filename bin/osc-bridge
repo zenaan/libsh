@@ -23,6 +23,9 @@ _self="${BASH_SOURCE[0]}"
 
 libsh source core/trap core/msg audio/faderport
 
+readonly APP_NAME="${0##*/}"
+readonly OSC_BRIDGE_VERSION="0.1.0"
+
 CARLA_OSC_URL="${CARLA_OSC_URL:-osc.tcp://127.0.0.1:22752}"
 LISTENER_PORT="${LISTENER_PORT:-9752}"
 LISTENER_URL="osc.tcp://127.0.0.1:${LISTENER_PORT}/"
@@ -69,6 +72,20 @@ _float_to_micros() {
 }
 
 main() {
+	case "${1:-}" in
+		version|-V)
+			printf '%s' "$OSC_BRIDGE_VERSION"
+			return 0
+			;;
+		help|-h|--help)
+			msg_text  "osc-bridge $OSC_BRIDGE_VERSION (LibSH $LIBSH_VERSION)"
+			msg_text  ""
+			msg_usage "Usage:" "$APP_NAME" "[ help | version ]"
+			msg_text  "osc-bridge takes no arguments"
+			return 0
+			;;
+	esac
+
 	local cmd=""
 	for cmd in oscsend oscdump stdbuf; do
 		command -v "$cmd" >/dev/null 2>&1 || msg_fatal "Missing required dependency:" "$cmd"

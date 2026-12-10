@@ -24,10 +24,12 @@ _self="${BASH_SOURCE[0]}"
 libsh source core/msg audio/faderport
 
 readonly APP_NAME="${0##*/}"
+readonly ZUDIO_VERSION="0.1.0"
 
-zudio_help() {
+_zudio_usage() {
 	msg_text  "License: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT"
-	msg_text ""
+	msg_text  "zudio $ZUDIO_VERSION (LibSH $LIBSH_VERSION)"
+	msg_text  ""
 	msg_usage "Usage:" "$APP_NAME" "{target} {command}"
 	msg_text  "Targets: sink | pan | mute | channel | compressor1"
 	msg_text  "  $APP_NAME sink        { USB_DAC | DELL_Speakerphone | Built-in_audio | NuraPhones }"
@@ -39,14 +41,18 @@ zudio_help() {
 
 main() {
 	case "${1:-}" in
-		-h|--help|help)
-			zudio_help
+		version|-V)
+			printf '%s' "$ZUDIO_VERSION"
+			return 0
+			;;
+		help|-h|--help)
+			_zudio_usage
 			return 0
 			;;
 	esac
 
 	if (( $# < 2 )); then
-		zudio_help >&2
+		zudio_usage >&2
 		printf '\n' >&2
 		msg_fatal -e 7 "Insufficient arguments:" "expected {target} {command}"
 	fi
