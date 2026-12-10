@@ -1,0 +1,461 @@
+# SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
+# SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
+
+# POSIX compliant check: Ensure Bash 4.3+ (required for 'local -n' namerefs and 'declare -gA')
+if [ -z "${BASH_VERSION:-}" ] || \
+   [ "${BASH_VERSINFO[0]}" -lt 4 ] || \
+   { [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${BASH_VERSINFO[1]}" -lt 3 ]; }; then
+	printf 'FATAL: libsh.bash requires Bash 4.3 or newer (running: %s)\n' \
+		"${BASH_VERSION:-non-bash shell}" >&2
+	# shellcheck disable=SC2317
+	return 1 2>/dev/null || exit 1
+fi
+
+# Guard against double sourcing
+[[ -n "${_LIBSH_CORE_LOADED:-}" ]] && return 0
+readonly _LIBSH_CORE_LOADED=1
+
+# Resolve the canonical physical file path (directory + filename) into a nameref variable.
+# Usage: _libsh_resolve_path <out_var_name> <file_path>
+_libsh_resolve_path() {
+	local -n __libsh_out_path="$1"
+	local src="$2" dir="" base=""
+
+	# If the file itself is a symlink, resolve its final physical target first
+	if [[ -L "$src" ]]; then
+		src="$(readlink -f -- "$src")" || return 1
+	fi
+
+	if [[ "$src" == */* ]]; then
+		dir="${src%/*}"
+		dir="${dir:-/}"
+		base="${src##*/}"
+	else
+		dir="$PWD"
+		base="$src"
+	fi
+
+	# Canonicalise intermediate directory symlinks and relative segments (.. / .)
+	if [[ "$dir" != /* || "$dir" == *..* || "$dir" == *./* || -L "$dir" ]]; then
+		dir="$(cd -P -- "$dir" 2>/dev/null && printf '%s' "$PWD")" || return 1
+	fi
+
+	__libsh_out_path="${dir}/${base}"
+}
+
+# 1. Resolve LIBSH_HOME if unset (canonical physical path) i.e caller relies on fallback
+if [[ -z "${LIBSH_HOME:-}" ]]; then
+	_libsh_root_file=""
+	_libsh_resolve_path _libsh_root_file "${BASH_SOURCE[0]}" || return 1 2>/dev/null || exit 1
+	LIBSH_HOME="${_libsh_root_file%/*}"
+	unset _libsh_root_file
+fi
+readonly LIBSH_HOME
+export LIBSH_HOME
+
+# 2. Initialize LIBSH_PATH if unset (preserves developer overrides)
+: "${LIBSH_PATH:="$LIBSH_HOME/lib"}"
+export LIBSH_PATH
+
+# Registry of already-loaded libraries:
+#   - Physical path key -> 1
+#   - Logical stem key (path without .bash/.sh) -> actual loaded physical path
+#   - Request alias key -> 1
+declare -gA _LIBSH_LOADED=()
+declare -gA _LIBSH_REQ_TARGET=()   # Maps request key (e.g. "core/msg") -> canonical target path
+declare -gA _LIBSH_DEP_SEEN=()     # Deduplicates "caller|target" edges
+declare -ga _LIBSH_LOAD_ORDER=()
+declare -ga _LIBSH_DEPS=()
+declare -gA _LIBSH_LOADING=()      # Maps canonical path -> 1 while actively sourcing
+declare -ga _LIBSH_LOAD_STACK=()   # Ordered active import chain for cycle diagnostics
+
+_libsh_record_edge() {
+	local caller="$1" target="$2"
+	local edge_key="${caller}|${target}"
+
+	if [[ -z "${_LIBSH_DEP_SEEN[$edge_key]:-}" ]]; then
+		_LIBSH_DEP_SEEN["$edge_key"]=1
+		_LIBSH_DEPS+=("${caller} -> ${target}")
+	fi
+}
+
+# Compute the canonical hierarchical guard variable name for a file path into a nameref.
+# Strips LIBSH_HOME (or matching LIBSH_PATH prefix) and normalises to _LIBSH_GUARD_<PATH>.
+#
+# Checks LIBSH_PATH directories first, and falls back to LIBSH_HOME only if no LIBSH_PATH entry matched.
+_libsh_guard_varname() {
+	local -n __libsh_out_guard="$1"
+	local file_path="$2"
+	local rel="$file_path"
+	local matched=0
+
+	# 1. Strip matching LIBSH_PATH directory prefix first (e.g. $LIBSH_HOME/lib/)
+	if [[ -n "${LIBSH_PATH:-}" ]]; then
+		local -a extra_dirs=()
+		local dir=""
+		IFS=':' read -ra extra_dirs <<< "$LIBSH_PATH"
+		for dir in "${extra_dirs[@]}"; do
+			[[ -z "$dir" ]] && continue
+			dir="${dir%/}"
+			if [[ "$rel" == "${dir}/"* ]]; then
+				rel="${rel#"${dir}/"}"
+				matched=1
+				break
+			fi
+		done
+	fi
+
+	# 2. Fallback: strip LIBSH_HOME prefix if not inside LIBSH_PATH
+	if (( ! matched )) && [[ -n "${LIBSH_HOME:-}" && "$rel" == "${LIBSH_HOME}/"* ]]; then
+		rel="${rel#"${LIBSH_HOME}/"}"
+	fi
+
+	# Strip extension (.bash / .sh)
+	rel="${rel%.*}"
+
+	# Replace non-alphanumeric chars (/, -, .) with underscores and uppercase
+	rel="${rel//[^a-zA-Z0-9_]/_}"
+	__libsh_out_guard="_LIBSH_GUARD_${rel^^}"
+}
+
+
+# Library include-guard helper (zero-fork when already loaded, reload-friendly).
+# Usage at top of any library file:
+#   libsh_guard && return 0
+_libsh_guard() {
+	local caller_file="" guard_var="" bash_source=""
+	_libsh_caller bash_source
+	_libsh_resolve_path caller_file "$bash_source" || return 1
+	_libsh_guard_varname guard_var "$caller_file"
+
+	# Return 0 ("already included -> caller should return 0") if guard is set
+	[[ -n "${!guard_var:-}" ]] && return 0
+
+	# Otherwise mark as included and return 1 ("proceed with loading file")
+	printf -v "$guard_var" '1'
+	return 1
+}
+
+# Internal helper: resolve a library path across LIBSH_PATH into a nameref
+_libsh_find_lib() {
+	local -n __libsh_found_path="$1"
+	local req="$2"
+	local candidate="" search_dir="" ext=""
+	local -a search_dirs=()
+	local -a candidates=()
+
+	if [[ "$req" == /* ]]; then
+		local dir_part="${req%/*}"
+		search_dirs=("${dir_part:-/}")
+		req="${req##*/}"
+	elif [[ -n "${LIBSH_PATH:-}" ]]; then
+		IFS=':' read -ra search_dirs <<< "$LIBSH_PATH"
+	fi
+
+	# Build extension candidates: explicit extension first, otherwise try .bash then .sh
+	if [[ "$req" == *.bash || "$req" == *.sh ]]; then
+		candidates=("$req")
+	else
+		candidates=("${req}.bash" "${req}.sh")
+	fi
+
+	for search_dir in "${search_dirs[@]}"; do
+		[[ -z "$search_dir" ]] && continue
+		for ext in "${candidates[@]}"; do
+			candidate="${search_dir}/${ext}"
+			if [[ -r "$candidate" ]]; then
+				if _libsh_resolve_path __libsh_found_path "$candidate"; then
+					return 0
+				fi
+			fi
+		done
+	done
+
+	return 1
+}
+
+# Internal helper: check physical/stem cache, warn on cross-extension collision, and source
+_libsh_commit_and_source() {
+	local target="$1"
+	local alias_key="$2"
+	local caller="$3"
+
+	# Always record the dependency edge for this caller -> target
+	_libsh_record_edge "$caller" "$target"
+
+	# 1. Detect circular dependency (target is currently mid-load on the call stack)
+	if [[ -n "${_LIBSH_LOADING[$target]:-}" ]]; then
+		local chain="" item=""
+		for item in "${_LIBSH_LOAD_STACK[@]}"; do
+			chain+="${chain:+ -> }${item}"
+		done
+		printf 'FATAL: Circular dependency detected: %s -> %s\n' \
+			"$chain" "$target" >&2
+		return 1
+	fi
+
+	# 2. Exact same physical file already fully loaded -> silent fast return
+	if [[ -n "${_LIBSH_LOADED[$target]:-}" ]]; then
+		_LIBSH_REQ_TARGET["$alias_key"]="$target"
+		_LIBSH_LOADED["$alias_key"]=1
+		return 0
+	fi
+
+	# 3. Check logical library stem (e.g. /opt/lib/core/posix-helper without .bash/.sh)
+	local stem="${target%.*}"
+	local existing="${_LIBSH_LOADED[$stem]:-}"
+	if [[ -n "$existing" ]]; then
+		printf 'WARN:  libsh skipping "%s" (already satisfied by "%s")\n' \
+			"$target" "$existing" >&2
+		_LIBSH_REQ_TARGET["$alias_key"]="$target"
+		_LIBSH_LOADED["$alias_key"]=1
+		return 0
+	fi
+
+	# 4. Push onto active load stack before sourcing
+	_LIBSH_LOADING["$target"]=1
+	_LIBSH_LOAD_STACK+=("$target")
+
+	# shellcheck source=/dev/null
+	if ! . "$target"; then
+		unset '_LIBSH_LOADING[$target]'
+		unset '_LIBSH_LOAD_STACK[-1]'
+		return 1
+	fi
+
+	# 5. Pop active load stack and commit caches only after clean load
+	unset '_LIBSH_LOADING[$target]'
+	unset '_LIBSH_LOAD_STACK[-1]'
+
+	_LIBSH_REQ_TARGET["$alias_key"]="$target"
+	_LIBSH_LOADED["$target"]=1
+	_LIBSH_LOADED["$stem"]="$target"
+	_LIBSH_LOADED["$alias_key"]=1
+
+	_LIBSH_LOAD_ORDER+=("$target")
+}
+
+# Walk to find the actual source call, rather than libsh.bash
+#
+# • Remember that if you ever split libsh itself into multiple core files (e.g.
+# libsh.bash sourcing libsh-reload.bash), _libsh_caller checking [[ "$src" !=
+# "${BASH_SOURCE[0]}" ]] will only skip libsh.bash. Keep all core dispatcher
+# functions inside libsh.bash so ${BASH_SOURCE[0]} stays accurate.
+#
+_libsh_caller() {
+    local -n __out="$1"
+    local src=""
+    for src in "${BASH_SOURCE[@]}"; do
+        if [[ "$src" != "${BASH_SOURCE[0]}" ]]; then
+            __out="$src"
+            return 0
+        fi
+    done
+    __out="<main>"
+}
+
+# Load a library via LIBSH_HOME or LIBSH_PATH - infers .bash then .sh if omitted
+# (zero subshells on cached or direct hits)
+_libsh_use() {
+	local rel=0
+
+	case "${1:-}" in
+		-r|--rel)
+			rel=1
+			shift
+			;;
+	esac
+
+	if [[ $# -eq 0 ]]; then
+		printf 'Usage: libsh use [-r|--rel] <module>...\n' >&2
+		return 1
+	fi
+
+	if (( rel )); then
+		local mod=""
+		for mod in "$@"; do
+			_libsh_use_rel "$mod" || return 1
+		done
+		return 0
+	fi
+
+	local req="" target="" bash_source=""
+	for req in "$@"; do
+		[[ -z "$bash_source" ]] && _libsh_caller bash_source
+
+		# Fast-path: already resolved this request key
+		target="${_LIBSH_REQ_TARGET[$req]:-}"
+		if [[ -n "$target" ]]; then
+			_libsh_record_edge "$bash_source" "$target"
+			continue
+		fi
+
+		if ! _libsh_find_lib target "$req"; then
+			printf 'FATAL: libsh use cannot locate "%s" (LIBSH_PATH=%s)\n' \
+				"$req" "${LIBSH_PATH:-<unset>}" >&2
+			return 1
+		fi
+
+		_libsh_commit_and_source "$target" "$req" "$bash_source" || return 1
+	done
+}
+
+# Load a library relative to the directory of the calling file - infers .bash then .sh if omitted
+# (zero subshells on normal paths)
+_libsh_use_rel() {
+	local req="$1" caller_file="" bash_source=""
+	_libsh_caller bash_source
+	if [[ "$bash_source" == "<main>" ]]; then
+		printf 'FATAL: libsh use --rel cannot be used from an interactive shell.\n' >&2
+		return 1
+	fi
+	_libsh_resolve_path caller_file "$bash_source" || return 1
+
+	local base="${caller_file%/*}/${req}"
+	local target=""
+
+	# Fast-path cache hit on raw relative key
+	local cached_target="${_LIBSH_REQ_TARGET[$base]:-}"
+	if [[ -n "$cached_target" ]]; then
+		_libsh_record_edge "$bash_source" "$cached_target"
+		return 0
+	fi
+
+	if [[ "$base" == *.bash || "$base" == *.sh ]]; then
+		[[ -r "$base" ]] && target="$base"
+	elif [[ -r "${base}.bash" ]]; then
+		target="${base}.bash"
+	elif [[ -r "${base}.sh" ]]; then
+		target="${base}.sh"
+	fi
+
+	if [[ -z "$target" ]]; then
+		printf 'FATAL: libsh use rel cannot read "%s" (.bash/.sh)\n' "$base" >&2
+		return 1
+	fi
+
+	local canonical_target=""
+	_libsh_resolve_path canonical_target "$target" || return 1
+
+	_libsh_commit_and_source "$canonical_target" "$base" "$bash_source"
+}
+
+# Reload a specific library (by request name or path) or '--all' for interactive debugging.
+# Note: Only works cleanly for libraries whose include guards and variables are not 'readonly'.
+_libsh_reload() {
+	local req="${1:-}"
+
+	if [[ -z "$req" ]]; then
+		printf 'Usage: libsh reload <lib_name_or_path | --all>\n' >&2
+		return 1
+	fi
+
+	# Reload every currently loaded library in exact load order
+	if [[ "$req" == "--all" ]]; then
+		local -a snapshot=("${_LIBSH_LOAD_ORDER[@]}")
+		local mod=""
+		for mod in "${snapshot[@]}"; do
+			_libsh_reload "$mod" || return 1
+		done
+		return 0
+	fi
+
+	# Resolve target path
+	local target=""
+	if ! _libsh_find_lib target "$req"; then
+		printf 'FATAL: libsh reload cannot locate "%s"\n' "$req" >&2
+		return 1
+	fi
+
+	local stem="${target%.*}"
+
+	# Evict all cache entries pointing to this target or its stem
+	local key=""
+	for key in "${!_LIBSH_LOADED[@]}"; do
+		if [[ "$key" == "$target" || "$key" == "$stem" || "${_LIBSH_LOADED[$key]}" == "$target" ]]; then
+			unset '_LIBSH_LOADED[$key]'  # advanced unset usage :)
+		fi
+	done
+	for key in "${!_LIBSH_REQ_TARGET[@]}"; do
+		if [[ "$key" == "$target" || "$key" == "$stem" || "${_LIBSH_REQ_TARGET[$key]}" == "$target" ]]; then
+			unset '_LIBSH_REQ_TARGET[$key]'
+			unset '_LIBSH_LOADED[$key]'
+		fi
+	done
+
+	# Also clear conventional non-readonly per-file guard (e.g. _LIBSH_AUDIO_INCLUDED)
+	local guard_var=""
+	_libsh_guard_varname guard_var "$target"
+	unset "$guard_var" 2>/dev/null || true
+
+	# Remove old entry from _LIBSH_LOAD_ORDER so it doesn't duplicate on re-add
+	local -a new_order=()
+	local item=""
+	for item in "${_LIBSH_LOAD_ORDER[@]}"; do
+		[[ "$item" != "$target" ]] && new_order+=("$item")
+	done
+	_LIBSH_LOAD_ORDER=("${new_order[@]}")
+
+	printf 'INFO:  Reloading "%s"\n' "$target" >&2
+	local bash_source=""
+	_libsh_caller bash_source
+	_libsh_commit_and_source "$target" "$req" "${bash_source:-<interactive>}"
+}
+
+# Print all loaded libraries in exact chronological load order
+_libsh_list_loaded() {
+	local mod=""
+	printf 'LIBSH_HOME: %s\n' "$LIBSH_HOME"
+	printf 'LIBSH_PATH: %s\n' "${LIBSH_PATH:-<unset>}"
+	printf 'Loaded libraries (%d):\n' "${#_LIBSH_LOAD_ORDER[@]}"
+	for mod in "${_LIBSH_LOAD_ORDER[@]}"; do
+		printf '  - %s\n' "$mod"
+	done
+}
+
+# Print the full dependency graph showing which file required each library
+_libsh_list_tree() {
+	local edge=""
+	printf 'Dependency graph (%d edges):\n' "${#_LIBSH_DEPS[@]}"
+	for edge in "${_LIBSH_DEPS[@]}"; do
+		printf '  %s\n' "$edge"
+	done
+}
+
+_libsh_list() {
+    local subcmd="${1:-}"
+    shift || return 1
+
+    case "$subcmd" in
+        loaded) _libsh_list_loaded "$@" ;;
+        tree) _libsh_list_tree "$@" ;;
+        *) [[ -z "$subcmd" ]] || printf 'libsh list: unknown sub-command: %s\n' "$subcmd" >&2; return 1 ;;
+    esac
+}
+
+# Core dispatcher
+libsh() {
+	if [[ $# -eq 0 ]]; then
+		printf 'Usage: libsh <use|guard|reload|ls|list> [args...]\n' >&2
+		return 1
+	fi
+	local subcmd="$1"
+	shift
+	case "$subcmd" in
+		use)      _libsh_use    "$@" ;;
+		guard)    _libsh_guard  "$@" ;;
+		reload)   _libsh_reload "$@" ;;
+		list|ls)  _libsh_list   "$@" ;;
+		*)      printf 'libsh: unknown command: %s\n' "$subcmd" >&2; return 1 ;;
+	esac
+}
+
+# Zero-friction shorthand (works in both scripts and interactive shells)
+,() { libsh "$@"; }
+
+# Enable tab-completion in interactive shells
+if [[ $- == *i* && -r "$LIBSH_HOME/etc/libsh.bash-completions" ]]; then
+	# shellcheck source=etc/libsh.bash-completions
+	. "$LIBSH_HOME/etc/libsh.bash-completions"
+fi
+

@@ -1,0 +1,286 @@
+<!--
+SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
+SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
+-->
+
+# LibSH — The GNU Bash Library Loader
+
+**LibSH** fast zero-fork GNU Bash 4.3+ module/dependency loader and tracker.
+
+Motivated by yearnings (and prior years test implementations) of and for Bash module support, and the immediate itch scratching of a yt-dlp wrapper and connecting a PreSonus Faderport Classic V1 midi device to a Linux Carla effects rack.
+
+* **Zero-dependency, strict-mode core:** `libsh.bash` requires no external binaries and runs cleanly under fail-fast strict mode (`set -euo pipefail`) by default.
+* **Cozy ergonomics & git-style routing:** Source `libsh.bash` and import modules immediately via a single top-level `libsh` dispatcher or the zero-friction `,` shorthand (e.g., `, use core/msg media/video/recode`) without polluting the global namespace.
+* **Lean & performance-first:** Only actively used modules are included to avoid bloat, and new modules are accepted only when they are robust and fast—elegance is welcome where performance is never sacrificed.
+* **Near-zero subshell overhead:** Startup uses at most **one subshell** to resolve `LIBSH_HOME` (or **zero subshells** if `LIBSH_HOME` is already pre-set), while include guards (`libsh guard && return 0`) and cached imports execute purely in-process.
+* **Multi-key zero-fork caching (`_LIBSH_REQ_TARGET` & `_LIBSH_LOADED`):** The first `libsh use` caches the request key, canonical path, and logical stem so every subsequent import anywhere in the dependency graph resolves immediately with **zero subshells, zero loops, and zero disk stats**.
+* **Pure-Bash canonicalization & symlink deduplication:** Resolves symlinks across directory and file components via built-in `cd -P --` only when symlinks or `.`/`..` segments are present—avoiding external `realpath` forks while ensuring two symlinked paths to the same physical file are never parsed twice.
+* **Deterministic `LIBSH_PATH` overrides:** Searches colon-separated directories in `LIBSH_PATH` (defaulting to `$LIBSH_HOME/lib`) strictly left-to-right like `PYTHONPATH`, letting project-local overrides take priority over shared system libraries.
+* **Nested hierarchies & safe path handling:** Supports arbitrary folder trees (`core/`, `media/audio/`) alongside caller-relative imports (`libsh use --rel`), passing `--` to every `cd` and path operation so filenames starting with `-` are handled safely.
+* **Zero-subshell circular dependency detection:** Tracks in-flight imports via an active load stack (`_LIBSH_LOADING` & `_LIBSH_LOAD_STACK`) separate from completed loads, aborting immediately with the exact import chain (e.g., `alpha.bash -> beta.bash -> alpha.bash`) and cleaning up stack state on failure.
+* **Dependency introspection & live hot-reloading:** Inspect exact chronological load order (`libsh list loaded`), view parent-to-child import trees (`libsh list tree`), or reload modified modules live during development (`libsh reload`).
+* **Isolated end-to-end test suite:** Automated tests verify syntax integrity and catch environment or variable leakage immediately.
+* **POSIX .sh support:** Defaults to .bash module load, falls back to .sh, guidance on POSIX module writing (see below).
+* **GPLv3 / LGPLv3 / MIT triple licensed:** Our intention is clear, our conscience knows good from evil, and we choose to do good in the world.
+
+### Core Foundations (The Three Pillars)
+
+LibSH keeps its core deliberately minimal, providing the three essential primitives every non-trivial Bash script needs:
+
+1. **Module Loader (`libsh.bash`):** Fast, zero-fork-on-hit library resolution (`libsh use`), relative helper imports (`libsh use --rel`), include guards (`libsh guard`), and interactive reloading (`libsh reload`).
+2. **Structured Messaging (`core/msg`):** Stream-aware, theme-adaptive (`dark`/`light` + `NO_COLOR`/`FORCE_COLOR`) diagnostic logging (`msg_info`, `msg_warn`, `msg_error`, `msg_debug`, `msg_cmd`) and clean termination (`msg_fatal -e <code>`).
+3. **Composable Cleanup (`core/trap`):** A LIFO `EXIT` cleanup stack (`trap_on_exit`) with automatic `INT`/`TERM` signal forwarding so multiple modules can register teardown handlers without overwriting one another.
+
+---
+
+## Bundled CLI Tools
+
+In addition to the core `libsh.bash` library, this repository includes four standalone utilities in `bin/` (every library module so far is motivated by actual usage):
+
+| Script | Description |
+| :--- | :--- |
+| [`bin/zudio`](bin/tool-one) | Simple audio switcher (hardware device, A/B x4 channel chooser, mute toggle, volume, pan, compressor. |
+| [`bin/faderport-bridge`](bin/tool-one) | Connect a PreSonus Faderport Classic V1 midi device, to a Carla effects rack on Linux.  |
+| [`bin/osc-bridge`](bin/tool-one) | Connect a Carla effects rack to the Faderport. |
+| [`bin/ytdlpz`](bin/tool-one) | A yt-dlp wrapper. |
+
+`zudio` and `ytdlpz` have `--help | -h | help` for usage details, or see [docs/cli-apps.md](docs/cli-apps.md) for full examples.
+
+---
+
+## LibSH Quick Start & Usage
+
+### 0. Simple usage for a quick hack:
+
+```bash
+#!/usr/bin/env bash
+
+. ~/libsh/libsh.bash
+, use core/msg
+
+readonly APP_NAME="${0##*/}"
+
+target="not sure"
+
+msg_info "Starting" "$APP_NAME" "on target: $target"
+msg_text "Ooh, it's about to get interesting.."
+```
+
+---
+
+### 1. Environment Variables (Optional)
+The LibSH .../libsh.bash library script, when sourced/loaded, automatically detects `LIBSH_HOME` (the directory containing libsh.bash) and initializes `LIBSH_PATH="$LIBSH_HOME/lib"`, so zero configuration is required for standard installs. Either variable can be overridden:
+
+```bash
+export LIBSH_HOME="/usr/local/share/libsh"    # site-wide install
+export LIBSH_HOME="/opt/libsh"                # self-contained bundle install
+export LIBSH_HOME="$HOME/.local/share/libsh"  # self-contained bundle user install
+export LIBSH_HOME="$HOME/dev/l/libsh"         # active development checkout
+
+# Optional: colon-separated search paths (defaults to "$LIBSH_HOME/lib")
+export LIBSH_PATH="$LIBSH_HOME/lib:$HOME/.local/share/extra-libs"
+```
+
+> **Note:** `LIBSH_PATH` should point to library module directories (such as `$LIBSH_HOME/lib`), and NOT to the top-level `$LIBSH_HOME` root directory itself.
+
+---
+
+### 2. Sourcing LibSH in Application Scripts
+In a local script (e.g., `bin/do-cool-stuff`), source `libsh.bash` directly or use the standard 4-line fallback chain for publicly distributed and root/`udev` scripts:
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Standard fallback chain for distributed apps and root/udev scripts
+# shellcheck source=/dev/null
+. "${LIBSH_HOME:-${XDG_DATA_HOME:-${HOME:+$HOME/.local/share}}/libsh}/libsh.bash" 2>/dev/null \
+  || . "/usr/local/share/libsh/libsh.bash" 2>/dev/null \
+  || . "/opt/libsh/libsh.bash" 2>/dev/null \
+  || . "/usr/share/libsh/libsh.bash" \
+  || exit 1
+
+# Import modules using either `,` (shorthand) or `libsh` (canonical)
+, use core/msg
+libsh use media/audio
+
+# --- Main script logic ---
+msg_info "Starting cool encoder" "v1.0"
+```
+
+#### Path Priority Order
+
+| Priority | Path | Managed By | Purpose |
+| :--- | :--- | :--- | :--- |
+| **1 (Highest)** | `$LIBSH_HOME` | User / Project | Active development, testing, and per-project overrides |
+| **2** | `${XDG_DATA_HOME:-$HOME/.local/share}/libsh` | User | User-installed personal libraries |
+| **3** | `/usr/local/share/libsh/` | Local Admin | Site-wide manual installs and local overrides |
+| **4** | `/opt/libsh/` | Third-Party / Admin | Self-contained bundle or root/`udev` scripts |
+| **5** | `/usr/share/libsh/` | OS Package Manager | Base distro-packaged modules (`.deb`, `.rpm`) |
+
+> **Why both `/opt/libsh` and `/usr/local/share/libsh`?** User scripts resolve via `$HOME/.local/share/libsh`, while root/`udev` scripts resolve via `/usr/local/share/libsh` (standard FHS system-wide install) or `/opt/libsh` (self-contained local install). You can omit `/usr/share/libsh` unless building/using `.deb`/`.rpm` system packages.
+
+---
+
+### 3. Usage Example, Output Warnings (`core/msg`) and Composable Cleanup Traps (`core/trap`)
+
+In Bash, setting `trap 'cleanup_a' EXIT` followed later by `trap 'cleanup_b' EXIT` silently overwrites the first handler. `core/trap` provides a composable LIFO (last-in, first-out) cleanup stack so multiple libraries and your main script can register teardown callbacks independently without clobbering one another:
+
+* **Solves Single-Trap Overwrites:** Multiple modules can call `trap_on_exit <fn>` safely in the same process.
+* **LIFO Teardown Order:** Callbacks execute in reverse registration order, tearing down dependent resources cleanly (for example, stopping a background daemon before deleting its runtime directory).
+* **Standardized Signal Forwarding:** Automatically installs `INT` (`exit 130`) and `TERM` (`exit 143`) traps so `Ctrl-C` and `kill` always run the full `EXIT` cleanup stack.
+* **Exit-Code & Error Resilient:** Preserves the script's original exit status and ensures a failing command inside one callback never prevents earlier callbacks from running under `set -e`.
+
+#### Usage Example
+
+```bash
+#!/usr/bin/env bash           # MacOS-friendly
+set -euo pipefail             # optional, for the masochists :)
+
+# My shiny new do-something-cool app (alright, alright, it's a script)
+
+. path/to/LibSH/libsh.bash    # load LibSH - sets LIBSH_HOME and LIBSH_PATH if not overridden
+
+, use core/trap core/msg      # use a library module
+
+TMP_DIR="\$(mktemp -d)"
+cleanup_tmp() { rm -rf -- "\$TMP_DIR"; }
+
+trap_on_exit cleanup_tmp      # using core/trap
+
+msg_error "Well well," "well, how the things," "cool..."
+```
+
+---
+
+### 4. Writing Library Modules & Nested Dependencies
+Place `libsh guard && return 0` at the top of every library file so it can never be parsed twice—even if sourced directly via `.` as well as imported via `libsh use`.
+
+Inside nested libraries, use `libsh use` for public cross-folder modules and `libsh use --rel` (`-r`) for private sibling helpers:
+
+```bash
+# lib/audio/faderport.bash
+libsh guard && return 0
+
+libsh use core/msg          # load public cross-folder dependency
+, use --rel _codecs         # load private sibling helper (lib/audio/_codecs.bash or .sh)
+
+audio_convert() {
+	msg_info "Converting track" "$1"
+	_codec_run_ffmpeg "$1"
+}
+```
+
+If you later move `lib/audio/` to `lib/plugins/audio/`, `, use --rel _codecs` continues working without touching a single line of code.
+
+---
+
+### 5. Library Structure & Module Layout
+
+LibSH favours a flat, top-level domain layout (in the LibSH project, in folder `lib/`) rather than deeply nested category trees:
+
+* **Keep `core/` for universal primitives:** Foundational helpers such as `core/msg` and `core/env` live in `core/` so every script and higher-level module can rely on them with minimal typing.
+* **Use flat top-level domain folders:** Domains like `audio/`, `video/`, `image/`, `shm/`, `text/`, and `web/` sit directly in `LIBSH_PATH`. A flat first-level layout gives an immediate overview with a plain `ls` and avoids unnecessary nesting (`media/audio/...`).
+* **Split large modules with `_private` helpers first:** Before introducing subdirectories, factor internal helpers into underscore-prefixed sibling files (for example, `lib/audio/_pw_nodes.bash`) and load them with `libsh use --rel _pw_nodes`.
+
+---
+
+### 6. Enabling Bash Completions
+LibSH registers interactive autocompletions for `libsh` and `,` when loaded in an interactive shell. To enable lazy-loaded completions across sessions:
+
+```bash
+DIR="${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion/completions"
+mkdir -p "$DIR"
+ln -s "$LIBSH_HOME/etc/libsh.bash-completions" "$DIR/libsh"
+ln -s libsh "$DIR/,"
+```
+
+---
+
+## API Reference
+
+### Environment Variables
+* **`LIBSH_HOME`**: Resolved once on `libsh.bash` load to the canonical physical directory containing `libsh.bash`, then marked `readonly` and exported.
+* **`LIBSH_PATH`**: Colon-delimited list of module search directories. Defaults to `"$LIBSH_HOME/lib"` if unset and exported.
+
+### Core Commands (`libsh <command>` or `, <command>`)
+
+#### `libsh use [-r|--rel] <module>...`
+Loads one or more modules with zero-subshell caching. Extensions are inferred automatically if omitted (tries `.bash`, then `.sh`).
+* **Global search (`libsh use core/msg`):** Searches directories in `LIBSH_PATH` in order. Use this for public libraries across folders to avoid brittle `../../` relative paths.
+* **Caller-anchored search (`libsh use --rel _codecs`):** Resolves relative to the physical directory of the file calling `libsh use`. Ideal for private sub-libraries sitting alongside a parent module.
+
+#### `libsh guard`
+Zero-boilerplate include guard for library files. Computes the caller's canonical guard variable from `BASH_SOURCE` without subshells:
+```bash
+libsh guard && return 0
+```
+* Returns `0` if the file has already been included (causing the caller to return immediately).
+* Sets the guard variable and returns `1` on first load so file execution proceeds.
+
+#### `libsh list loaded`
+Prints `LIBSH_HOME`, `LIBSH_PATH`, and every loaded library in exact chronological load order.
+
+#### `libsh list tree`
+Prints the full deduplicated parent-to-child dependency graph (`caller -> target`) across all imports.
+
+#### `libsh reload <module_or_path | --all>`
+Evicts a module (or `--all` loaded modules in load order) from LibSH's internal caches, clears its non-readonly include guard variable, and re-sources it from disk.
+
+##### Making Libraries Reload-Friendly
+1. **Use `libsh guard && return 0`** (or plain non-readonly `_LIBSH_GUARD_*=1` in POSIX `.sh` files). Because `readonly` variables cannot be unset in Bash, `readonly` include guards will block `libsh reload`.
+2. **Guard `readonly` constants** inside modules with `[[ -v VAR ]]` (Bash 4.2+) so re-sourcing does not emit `readonly variable` errors:
+   ```bash
+   [[ -v _C_ERR ]] || readonly _C_ERR=$'\033[1;31;40m'
+   ```
+
+---
+
+### Standardized Guard Variable Naming Convention
+For POSIX `.sh` libraries that cannot call `libsh guard` (or when inspecting guard state directly), LibSH maps any file path `<rel_path>` relative to its `LIBSH_PATH` root (falling back to `LIBSH_HOME`) as follows:
+1. Strip the `.bash` or `.sh` extension (`core/msg.bash` -> `core/msg`).
+2. Replace every non-alphanumeric character (`/`, `-`, `.`) with `_` and uppercase (`CORE_MSG`).
+3. Prefix with `_LIBSH_GUARD_` -> **`_LIBSH_GUARD_CORE_MSG`**.
+
+---
+
+## Testing
+Run the isolated end-to-end test suite from the repository root:
+
+```bash
+./tests/check.bash        # run shellchecks and all tests
+./tests/test_libsh.bash   # run only the libsh.bash tests
+```
+
+---
+
+## Conventions & Suggestions
+* **Suggestions are not mandates.**
+* **File extensions:** Libraries are internal rather than user-facing, so include extensions to assist editors, syntax highlighting, and linters (`ShellCheck`):
+  * `.bash` for libraries requiring GNU Bash features.
+  * `.sh` for POSIX-compliant shell libraries.
+  * No extension for user-facing executables in `bin/`.
+
+---
+
+## Auto-Generating Developer Reference Docs
+To auto-generate a Markdown **Developer Reference** (`docs/reference.md`) directly from structured comments in `libsh.bash` and `lib/**/*.bash`, use **`shdoc`** (pure `gawk`, zero heavy dependencies):
+
+```bash
+shdoc < libsh.bash > docs/reference.md
+```
+
+Annotate functions with `# @description`, `# @arg`, `# @option`, `# @exitcode`, and `# @stdout` blocks to keep developer documentation synced with the codebase.
+
+---
+
+## License
+
+This project is triple-licensed under your choice of:
+
+* **GNU General Public License v3.0 or later** ([LICENSE-GPL](LICENSE-GPL) or https://gnu.org)
+* **GNU Lesser General Public License v3.0 or later** ([LICENSE-LGPL](LICENSE-LGPL) or https://gnu.org)
+* **MIT License** ([LICENSE-MIT](LICENSE-MIT) or https://opensource.org)
+
+You may use, modify, and distribute this library under the terms of any one of these licenses.
+

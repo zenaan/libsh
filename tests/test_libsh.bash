@@ -1,0 +1,270 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
+# SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
+
+set -euo pipefail
+
+# _______________ PART 1, sandbox setup:
+
+# Locate project root relative to this test script
+_SELF="${BASH_SOURCE[0]}"
+[[ -L "$_SELF" ]] && _SELF="$(readlink -f -- "$_SELF")"
+[[ "$_SELF" != */* ]] && _SELF="./$_SELF"
+PROJECT_ROOT="$(cd -P -- "${_SELF%/*}/.." && printf '%s' "$PWD")"
+
+PASS_COUNT=0
+FAIL_COUNT=0
+
+assert_eq() {
+	local desc="$1" expected="$2" actual="$3"
+	if [[ "$expected" == "$actual" ]]; then
+		printf '  [PASS] %s\n' "$desc"
+		((PASS_COUNT += 1))
+	else
+		printf '  [FAIL] %s\n         expected: %q\n         actual:   %q\n' \
+			"$desc" "$expected" "$actual" >&2
+		((FAIL_COUNT += 1))
+	fi
+}
+
+assert_contains() {
+	local desc="$1" needle="$2" haystack="$3"
+	if [[ "$haystack" == *"$needle"* ]]; then
+		printf '  [PASS] %s\n' "$desc"
+		((PASS_COUNT += 1))
+	else
+		printf '  [FAIL] %s\n         missing substring: %q\n         actual output:\n%s\n' \
+			"$desc" "$needle" "$haystack" >&2
+		((FAIL_COUNT += 1))
+	fi
+}
+
+# Create isolated temp sandbox and clean up on exit
+SANDBOX="$(mktemp -d)"
+trap 'rm -rf -- "$SANDBOX"' EXIT
+
+mkdir -p "$SANDBOX/proj/bin" "$SANDBOX/proj/lib/core" "$SANDBOX/proj/lib/audio" "$SANDBOX/ext_lib"
+
+# Copy core libsh.bash into sandbox root (LIBSH_HOME) and modules into lib/
+cp "$PROJECT_ROOT/libsh.bash"         "$SANDBOX/proj/"
+cp "$PROJECT_ROOT/lib/core/msg.bash"  "$SANDBOX/proj/lib/core/"
+
+# Create sibling helper and parent module using libsh guard
+cat > "$SANDBOX/proj/lib/audio/_codecs.bash" <<'EOF'
+libsh guard && return 0
+CODEC_LOAD_COUNT=$(( ${CODEC_LOAD_COUNT:-0} + 1 ))
+codec_name() { printf 'opus'; }
+EOF
+
+cat > "$SANDBOX/proj/lib/audio/faderport.bash" <<'EOF'
+libsh guard && return 0
+AUDIO_LOAD_COUNT=$(( ${AUDIO_LOAD_COUNT:-0} + 1 ))
+, use core/msg
+, use --rel _codecs
+audio_info() { msg_info "Codec:" "$(codec_name)"; }
+EOF
+
+# Create a >1 level deep module hierarchy (media/audio/dsp/eq.bash)
+mkdir -p "$SANDBOX/proj/lib/media/audio/dsp"
+cat > "$SANDBOX/proj/lib/media/audio/dsp/_filters.bash" <<'EOF'
+libsh guard && return 0
+eq_filter() { printf 'lowpass'; }
+EOF
+
+cat > "$SANDBOX/proj/lib/media/audio/dsp/eq.bash" <<'EOF'
+libsh guard && return 0
+EQ_LOAD_COUNT=$(( ${EQ_LOAD_COUNT:-0} + 1 ))
+, use --rel _filters
+eq_preset() { printf 'eq:%s' "$(eq_filter)"; }
+EOF
+
+# Create two modules with identical basenames in different folders (core/utils.bash vs audio/utils.bash)
+cat > "$SANDBOX/proj/lib/core/utils.bash" <<'EOF'
+libsh guard && return 0
+core_util() { printf 'core-util'; }
+EOF
+
+cat > "$SANDBOX/proj/lib/audio/utils.bash" <<'EOF'
+libsh guard && return 0
+audio_util() { printf 'audio-util'; }
+EOF
+
+# Create a POSIX .sh library using the canonical hierarchical guard variable
+cat > "$SANDBOX/proj/lib/core/posix-only.sh" <<'EOF'
+[ -n "${_LIBSH_GUARD_CORE_POSIX_ONLY:-}" ] && return 0
+_LIBSH_GUARD_CORE_POSIX_ONLY=1
+posix_fn() { printf 'posix-ok'; }
+EOF
+
+# Create a dual-extension module (.bash + .sh) to test module-stem collision warning
+cat > "$SANDBOX/proj/lib/core/dual-mod.bash" <<'EOF'
+libsh guard && return 0
+dual_fn() { printf 'bash-impl'; }
+EOF
+
+cat > "$SANDBOX/proj/lib/core/dual-mod.sh" <<'EOF'
+[ -n "${_LIBSH_GUARD_CORE_DUAL_MOD:-}" ] && return 0
+_LIBSH_GUARD_CORE_DUAL_MOD=1
+dual_fn() { printf 'sh-impl'; }
+EOF
+
+# Create a reloadable module to test libsh reload with libsh guard
+cat > "$SANDBOX/proj/lib/core/reloadable.bash" <<'EOF'
+libsh guard && return 0
+reload_ver() { printf 'v1'; }
+EOF
+
+# Create an external module in LIBSH_PATH
+cat > "$SANDBOX/ext_lib/ext-mod.bash" <<'EOF'
+libsh guard && return 0
+ext_hello() { printf 'hello-from-ext'; }
+EOF
+
+# Create an entry script exercising all features
+cat > "$SANDBOX/proj/bin/app.bash" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+# shellcheck source=/dev/null
+. "${LIBSH_HOME:-${XDG_DATA_HOME:-${HOME:+$HOME/.local/share}}/libsh}/libsh.bash" 2>/dev/null \
+  || . "/opt/libsh/libsh.bash" \
+  || exit 1
+
+# Require modules multiple times (both with and without extensions, via libsh and ',')
+libsh use core/msg
+, use audio/faderport.bash
+, use core/msg.bash
+libsh use --rel ../lib/audio/faderport
+
+# Direct sourcing after libsh use must also be blocked by libsh guard
+. "${LIBSH_HOME}/lib/audio/faderport.bash"
+
+printf 'AUDIO_LOADS=%d CODEC_LOADS=%d\n' "$AUDIO_LOAD_COUNT" "$CODEC_LOAD_COUNT"
+audio_info
+msg_text "plain-stdout-line"
+
+if [[ -n "${TEST_SAME_BASENAME:-}" ]]; then
+	, use core/utils audio/utils
+	printf 'UTILS=%s+%s\n' "$(core_util)" "$(audio_util)"
+	printf 'GUARDS=%s,%s\n' "${_LIBSH_GUARD_CORE_UTILS:-0}" "${_LIBSH_GUARD_AUDIO_UTILS:-0}"
+fi
+
+if [[ -n "${TEST_DEEP:-}" ]]; then
+	, use media/audio/dsp/eq
+	, use media/audio/dsp/eq.bash
+	printf 'DEEP=%s LOADS=%d GUARD=%s\n' \
+		"$(eq_preset)" "$EQ_LOAD_COUNT" "${_LIBSH_GUARD_MEDIA_AUDIO_DSP_EQ:-0}"
+fi
+
+if [[ -n "${TEST_EXT:-}" ]]; then
+	, use ext-mod
+	printf 'EXT=%s\n' "$(ext_hello)"
+fi
+
+if [[ -n "${TEST_POSIX:-}" ]]; then
+	, use core/posix-only
+	printf 'POSIX=%s\n' "$(posix_fn)"
+fi
+
+if [[ -n "${TEST_STEM_WARN:-}" ]]; then
+	, use core/dual-mod
+	, use core/dual-mod.sh
+	printf 'DUAL=%s\n' "$(dual_fn)"
+fi
+
+if [[ -n "${TEST_RELOAD:-}" ]]; then
+	, use core/reloadable
+	before="$(reload_ver)"
+	# Modify the file on disk and reload it
+	cat > "${LIBSH_HOME}/lib/core/reloadable.bash" <<'MODEOF'
+libsh guard && return 0
+reload_ver() { printf 'v2'; }
+MODEOF
+	libsh reload core/reloadable
+	after="$(reload_ver)"
+	printf 'RELOAD=%s->%s\n' "$before" "$after"
+fi
+
+if [[ -n "${TEST_TREE:-}" ]]; then
+	libsh list loaded
+	libsh list tree
+fi
+EOF
+chmod +x "$SANDBOX/proj/bin/app.bash"
+
+
+# _______________ PART 2, run tests
+
+# Point LIBSH_HOME at the isolated sandbox for all test runs
+export LIBSH_HOME="$SANDBOX/proj"
+unset LIBSH_PATH
+
+printf 'Running libsh end-to-end test suite...\n'
+
+# Test 1: Direct execution from project root
+out="$("$SANDBOX/proj/bin/app.bash" 2>&1)" || true
+assert_contains "1. Direct execution runs cleanly" "plain-stdout-line" "$out"
+
+# Test 2: Execution via 'bash app.bash' (no slash in $0 / BASH_SOURCE) from inside bin/
+out="$(cd "$SANDBOX/proj/bin" && bash app.bash 2>&1)" || true
+assert_contains "2. 'bash app.bash' without slash works" "plain-stdout-line" "$out"
+
+# Test 3: Execution via symlinked binary in another directory
+ln -s "$SANDBOX/proj/bin/app.bash" "$SANDBOX/symlinked-app"
+out="$("$SANDBOX/symlinked-app" 2>&1)" || true
+assert_contains "3. Symlinked binary resolves LIBSH_HOME" "plain-stdout-line" "$out"
+
+# Test 4: Execution through a symlinked parent directory (both stdout & stderr piped)
+ln -s "$SANDBOX/proj" "$SANDBOX/proj-link"
+out="$("$SANDBOX/proj-link/bin/app.bash" 2>&1)" || true
+assert_contains "4. Symlinked parent directory resolves cleanly" "plain-stdout-line" "$out"
+
+# Test 5: Deduplication (each module parsed strictly once despite multiple requires + direct source)
+assert_contains "5. Modules sourced only once" "AUDIO_LOADS=1 CODEC_LOADS=1" "$out"
+
+# Test 5b: Deeply nested (>1 level) module loading, relative helper, and hierarchical guard
+out="$(TEST_DEEP=1 "$SANDBOX/proj/bin/app.bash" 2>&1)" || true
+assert_contains "5b. Deep (>1 level) module loads with relative helper and guard" \
+	"DEEP=eq:lowpass LOADS=1 GUARD=1" "$out"
+
+# Test 6: Non-TTY pipe strips ANSI escape codes automatically
+if [[ "$out" == *$'\033'* ]]; then
+	assert_eq "6. Non-TTY output contains no ANSI escapes" "no-ansi" "has-ansi"
+else
+	assert_eq "6. Non-TTY output contains no ANSI escapes" "no-ansi" "no-ansi"
+fi
+
+# Test 7: Trailing whitespace stripped when optional args omitted
+single_arg_out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , use core/msg; msg_info "OnlyOneArg"' 2>&1)"
+assert_eq "7. No trailing whitespace on single-arg msg_info" "INFO:  OnlyOneArg" "$single_arg_out"
+
+# Test 8: LIBSH_PATH lookup (with extensionless request)
+out="$(LIBSH_PATH="$SANDBOX/proj/lib:$SANDBOX/ext_lib" TEST_EXT=1 "$SANDBOX/proj/bin/app.bash" 2>&1)" || true
+assert_contains "8. LIBSH_PATH resolves external library" "EXT=hello-from-ext" "$out"
+
+# Test 9: Introspection helpers (libsh list loaded & libsh list tree)
+out="$(TEST_TREE=1 "$SANDBOX/proj/bin/app.bash" 2>&1)" || true
+assert_contains "9a. libsh list loaded reports 3 loaded modules" "Loaded libraries (3):" "$out"
+assert_contains "9b. Full dependency graph records app -> msg edge" "app.bash -> $SANDBOX/proj/lib/core/msg.bash" "$out"
+assert_contains "9c. Full dependency graph records audio -> msg edge" "faderport.bash -> $SANDBOX/proj/lib/core/msg.bash" "$out"
+
+# Test 10: Extensionless .sh POSIX fallback inference (when no .bash exists)
+out="$(TEST_POSIX=1 "$SANDBOX/proj/bin/app.bash" 2>&1)" || true
+assert_contains "10. Extensionless use falls back to .sh when no .bash exists" "POSIX=posix-ok" "$out"
+
+# Test 11 & 12: .bash takes precedence over .sh, and stem collision warns and skips .sh
+out="$(TEST_STEM_WARN=1 "$SANDBOX/proj/bin/app.bash" 2>&1)" || true
+assert_contains "11. Cross-extension stem collision emits warning" "WARN:  libsh skipping" "$out"
+assert_contains "12. Extensionless use prefers .bash over .sh and preserves it" "DUAL=bash-impl" "$out"
+
+# Test 13: Interactive module hot-reloading via libsh reload (with libsh guard)
+out="$(TEST_RELOAD=1 "$SANDBOX/proj/bin/app.bash" 2>&1)" || true
+assert_contains "13. libsh reload hot-reloads updated function" "RELOAD=v1->v2" "$out"
+
+# Test 14 & 15: Same-basename modules across different folders get distinct hierarchical guards
+out="$(TEST_SAME_BASENAME=1 "$SANDBOX/proj/bin/app.bash" 2>&1)" || true
+assert_contains "14. Same-basename modules in different folders both load" "UTILS=core-util+audio-util" "$out"
+assert_contains "15. Hierarchical guard variables set independently" "GUARDS=1,1" "$out"
+
+printf '\nSummary: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
+(( FAIL_COUNT == 0 ))
+

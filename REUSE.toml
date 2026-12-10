@@ -1,0 +1,14 @@
+version = 1
+
+[[annotations]]
+path = ["bin/**", "etc/**", "lib/**", "tests/**", "templates/**", "docs/**", "README.md", "REUSE.toml", ".gitignore", ".shellcheckrc"]
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 Zenaan Harkness <queries@freedbms.net>"
+SPDX-License-Identifier = "GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT"
+
+[[annotations]]
+path = ["LICENSE-GPL", "LICENSE-LGPL", "LICENSE-MIT"]
+precedence = "override"
+SPDX-FileCopyrightText = "NONE"
+SPDX-License-Identifier = "GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT"
+

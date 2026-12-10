@@ -1,0 +1,388 @@
+# SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
+# SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
+
+# LibSH audio/audio - Carla MIDI control, PipeWire sink routing, and shared audio state
+#
+# Functions:
+#  - dev2idx <out_var> <device_name>
+#  - select_hw_sink <device_name>
+#  - get_volume / set_volume <0..MAX_CC|init> [source]
+#  - get_stereo_pan / stereo_pan <0..127|left|right|center|hard-left|hard-right|init>
+#  - get_mute / set_mute <on|off|toggle|init>
+#  - get_compressor1 / set_compressor1 <on|off|toggle|init>
+#  - get_abx_channel / set_abx_channel <0..4|toggle|init>
+
+libsh guard && return 0
+
+libsh use core/msg shm/state audio/pw
+
+# Top-of-fader ceiling in dB (range on Stereo Balance: -20.0 to +20.0)
+: "${MAX_DB:=6.0}"
+
+# MIDI Through / Carla ALSA sequencer target port
+: "${CARLA_PORT:=Midi Through}"
+
+export CARLA_SINK="carla-virtual-sink"
+
+# --- Defaults
+DEFAULT_VOLUME=0
+PAN_VAL_CENTER=64
+DEFAULT_PAN=$PAN_VAL_CENTER
+: "${PAN_STEP:=1}"
+DEFAULT_MUTE=0
+DEFAULT_COMP1=1
+DEFAULT_CHANNEL1=2
+DEFAULT_CHANNEL2=1
+
+# --- Shared tmpfs state files (persist across short-lived CLI invocations)
+STATE_FILE_PREFIX="${XDG_RUNTIME_DIR:-/dev/shm}/${USER}-audio"
+PAN_STATE_FILE="${STATE_FILE_PREFIX}-pan_val"
+MUTE_STATE_FILE="${STATE_FILE_PREFIX}-mute_state"
+COMP1_STATE_FILE="${STATE_FILE_PREFIX}-compressor1_state"
+VOLUME_STATE_FILE="${STATE_FILE_PREFIX}-volume_val"
+CHANNEL_STATE_FILE="${STATE_FILE_PREFIX}-channel_state"
+export FADER_TOUCH_LOCK="${STATE_FILE_PREFIX}-fader_touched"
+
+# Convert MAX_DB (-20.0 .. +20.0) into a 0..127 MIDI CC ceiling (where 0 dB = 64)
+MAX_CC=$(awk -v db="$MAX_DB" 'BEGIN {
+	val = int(((db + 20.0) / 40.0) * 127 + 0.5)
+	if (val < 0) val = 0
+	if (val > 127) val = 127
+	print val
+}')
+
+# Carla plugin MIDI channels (B0 = Ch 1 .. B7 = Ch 8) & CCs
+# shellcheck disable=SC2034
+{
+	CARLA_MCHAN_MASTER_VOL=B0
+	CARLA_MCHAN_ABX=B1
+	CARLA_MCHAN_EQ=B2
+	CARLA_MCHAN_COMP1=B3
+	CARLA_MCHAN_BASS=B4
+	CARLA_MCHAN_EXCITE=B5
+	CARLA_MCHAN_STEREO=B6
+	CARLA_MCHAN_COMP2=B7
+	CARLA_CC_MASTER_VOL=50
+}
+
+CARLA_CC_MASTER_VOL=50
+
+# Ensure Midi-Bridge -> Carla:events-in link is active
+pw-link "Midi-Bridge:Midi Through Port-0 (capture)" "Carla:events-in" 2>/dev/null || true
+
+# Hardware device registry & O(1) lookup map
+declare -a dev_names=( "USB_DAC" "DELL_Speakerphone" "Built-in_audio" "NuraPhones" )
+
+declare -A dev_idx=()
+for _audio_i in "${!dev_names[@]}"; do
+	dev_idx["${dev_names[$_audio_i]}"]=$_audio_i
+done
+unset _audio_i
+
+declare -a dev2qpw=(
+	"$HOME/etc/qpwgraph/carla+USB-DAC-analog.qpwgraph"
+	"$HOME/etc/qpwgraph/carla+DELL_Speakerphone-analog.qpwgraph"
+	"$HOME/etc/qpwgraph/carla+Built-in_audio-Duplex.qpwgraph"
+	"$HOME/etc/qpwgraph/carla+NuraPhones.qpwgraph"
+)
+
+# shellcheck disable=SC2034
+declare -a dev2alsa=(
+	"alsa_output.usb-262a_USB_HIFI_Audio-01.analog-stereo"
+	"alsa_output.usb-DELL_Dell_Speakerphone_SP3022_0-02.analog-stereo"
+	"alsa_output.pci-0000_00_1f.3.analog-stereo"
+	"bluez_output.F4_0E_11_72_25_42.1"
+)
+
+# shellcheck disable=SC2034
+declare -a dev2name=(
+	"USB HIFI Audio"
+	"Dell Speakerphone SP3022"
+	"Built-in Audio"
+	"nuraphone 359 [LE]"
+)
+
+declare -a dev2channel=( "2" "2" "2" "2" )
+
+# Resolve device name to array index (zero subshells)
+dev2idx() {
+	if [[ -z "${1:-}" || "$1" == "_out_idx" ]]; then
+		msg_error "audio/audio dev2idx():" "missing or invalid index varname."
+		return 1
+	fi
+	local -n _out_idx="$1"
+	local target="${2:-}"
+
+	if [[ -n "$target" && -v dev_idx[$target] ]]; then
+		_out_idx=${dev_idx[$target]}
+		return 0
+	fi
+
+	msg_error "Audio hardware device name" "'$target'" "not found; valid names: ${dev_names[*]}"
+	return 2
+}
+
+# No-op LED hook overridden when audio/faderport is loaded
+set_led() { return 0; }
+
+# LSP A/B Tester x4 Stereo channel names (populated from active .carxp preset)
+declare -a abx_channel_names=("Mute" "Channel 1" "Channel 2" "Channel 3" "Channel 4")
+
+load_abx_channel_names() {
+	local desktop_file="$HOME/.local/share/applications/carla.desktop"
+	abx_channel_names=("Mute" "Channel 1" "Channel 2" "Channel 3" "Channel 4")
+	[[ -r "$desktop_file" ]] || return 0
+
+	local carxp_file=""
+	carxp_file="$(grep -oP '^Exec=.*?(?:[[:space:]]|["'\''])\K[^"'\''[:space:]]+\.carxp' "$desktop_file" || true)"
+	carxp_file="${carxp_file/#\~/$HOME}"
+	[[ -r "$carxp_file" ]] || return 0
+
+	local -a parsed=()
+	mapfile -t parsed < <(python3 -c '
+import sys, base64, struct, xml.etree.ElementTree as ET
+
+tree = ET.parse(sys.argv[1])
+names = ["Mute", "Channel 1", "Channel 2", "Channel 3", "Channel 4"]
+
+for plugin in tree.findall(".//Plugin"):
+    uri = plugin.findtext("./Info/URI") or ""
+    if "ab_tester_x4_stereo" in uri:
+        for cd in plugin.findall(".//CustomData"):
+            if (cd.findtext("Key") or "").endswith("/KVT"):
+                raw = base64.b64decode((cd.findtext("Value") or "").strip())
+                for i in range(1, 5):
+                    needle = f"/channel/{i}/name\x00".encode("utf-8")
+                    idx = raw.find(needle)
+                    if idx != -1:
+                        pos = idx + ((len(needle) + 7) & ~7)
+                        val_size, _ = struct.unpack_from("<II", raw, pos + 8)
+                        label = raw[pos + 16 : pos + 16 + val_size].rstrip(b"\x00").decode("utf-8")
+                        if label:
+                            names[i] = label
+                break
+        break
+
+print("\n".join(names))
+' "$carxp_file")
+
+	(( ${#parsed[@]} == 5 )) && abx_channel_names=("${parsed[@]}")
+	return 0
+}
+
+load_abx_channel_names
+
+apply_graph() {
+	qpwgraph -a -m "$1" >/dev/null 2>&1 &
+}
+
+get_sink_id() {
+	local pat="$1"
+	wpctl status | awk -v pat="$pat" '
+		/├─ Sinks:/ { in_sinks=1; next }
+		/├─ Sources:|└─/ { in_sinks=0 }
+		in_sinks && $0 ~ pat {
+			match($0, /[0-9]+/)
+			print substr($0, RSTART, RLENGTH)
+			exit
+		}
+	'
+}
+
+route_carla_to() {
+	local sink_pattern="$1"
+	local target_id=""
+
+	target_id="$(get_sink_id "$sink_pattern")"
+	if [[ -z "$target_id" ]]; then
+		msg_warn "Audio sink matching" "'$sink_pattern'" "not found"
+		return 1
+	fi
+
+	wpctl set-default "$target_id"
+
+	local src="" dst=""
+	pw-link -l | awk '
+		/^[^[:space:]]/ { src = ($0 ~ /^Carla:audio-out/ ? $0 : ""); next }
+		/^[[:space:]]*\|-> / && src != "" { print src, $2 }
+	' | while read -r src dst; do
+		pw-link -d "$src" "$dst" 2>/dev/null || true
+	done
+}
+
+select_hw_sink() {
+	local target="${1:-}" idx=0
+	dev2idx idx "$target" || return $?
+	apply_graph "${dev2qpw[$idx]}"
+	set_abx_channel "${dev2channel[$idx]}"
+}
+
+_CARLA_SINK_ID=""
+_CACHED_VOL=""
+
+get_abx_channel() { state_get "$1" "$CHANNEL_STATE_FILE" "$DEFAULT_CHANNEL1"; }
+get_compressor1() { state_get "$1" "$COMP1_STATE_FILE" "$DEFAULT_COMP1"; }
+get_stereo_pan()  { state_get "$1" "$PAN_STATE_FILE" "$DEFAULT_PAN"; }
+get_mute()        { state_get "$1" "$MUTE_STATE_FILE" "$DEFAULT_MUTE"; }
+
+get_volume() {
+	state_get "$1" "$VOLUME_STATE_FILE" "$DEFAULT_VOLUME" || return $?
+	local -n _ref="$1"
+	_CACHED_VOL="$_ref"
+}
+
+# Resolve binary toggle (on|1|off|0|toggle|init), persist state, and update LED.
+# Returns: 0 = changed/init (apply audio/MIDI action), 1 = unchanged (no-op), 2 = bad input.
+_step_toggle_state() {
+	local -n _val_ref="$1"
+	local action="$2" state_file="$3" default_val="$4" led_note="$5" label="$6"
+	local prev=0
+
+	state_get _val_ref "$state_file" "$default_val" || return 2
+	prev="$_val_ref"
+
+	case "$action" in
+		on|1)   _val_ref=1 ;;
+		off|0)  _val_ref=0 ;;
+		toggle) _val_ref=$(( 1 - _val_ref )) ;;
+		init)   prev=-1 ;;
+		*)      return 2 ;;
+	esac
+	(( _val_ref == prev )) && return 1
+
+	state_set "$state_file" "$_val_ref"
+	[[ -n "$led_note" ]] && set_led "$led_note" "$_val_ref"
+	printf '%s - %s - %s\n' "$label" "$action" "$_val_ref"
+	return 0
+}
+
+# Volume state (0..MAX_CC, 64=0dB)
+set_volume() {
+	local target="${1:-}"
+	local source="${2:-script}"
+	local vol=0 previous=0 hex="" fp_hex=""
+
+	if [[ "$source" == "from_fader" && -n "$_CACHED_VOL" ]]; then
+		vol="$_CACHED_VOL"
+	else
+		get_volume vol || return 1
+	fi
+
+	case "$target" in
+		init)
+			previous=-1
+			;;
+		''|*[!0-9]*)
+			return 1
+			;;
+		*)
+			(( target < 0 || target > MAX_CC )) && return 1
+			previous="$vol"
+			vol="$target"
+			;;
+	esac
+
+	(( vol == previous )) && [[ "$source" != "from_carla_clamped" ]] && return 0
+	_CACHED_VOL="$vol"
+
+	if [[ "$source" != "from_carla" ]]; then
+		printf -v hex "%02X" "$vol"
+		aseqsend -p "$CARLA_PORT" "$CARLA_MCHAN_MASTER_VOL $CARLA_CC_MASTER_VOL $hex"
+	fi
+
+	if (( vol != previous )) && [[ "$source" != "from_fader" && -n "${FP_PORT:-}" ]] && declare -F _fp_vol_to_hex >/dev/null; then
+		_fp_vol_to_hex fp_hex "$vol"
+		aseqsend -p "$FP_PORT" "$fp_hex"
+	fi
+
+	state_set "$VOLUME_STATE_FILE" "$vol"
+	printf 'Volume - %s - %s\n' "$target" "$vol"
+}
+
+# Pan state (0 left .. 127 right; 64=center)
+stereo_pan() {
+	local action="${1:-}"
+	local previous=0 pan=0 hex="" state=0
+	local step="${PAN_STEP:-1}"
+
+	get_stereo_pan pan || return 1
+	previous="$pan"
+
+	case "$action" in
+		right)      pan=$(( pan + step > 127 ? 127 : pan + step )) ;;
+		left)       pan=$(( pan - step < 0 ? 0 : pan - step )) ;;
+		center)     pan=$PAN_VAL_CENTER ;;
+		hard-right) pan=127 ;;
+		hard-left)  pan=0 ;;
+		init)       previous=-1 ;;
+		*)
+			if [[ "$action" =~ ^[0-9]+$ ]] && (( action >= 0 && action <= 127 )); then
+				pan="$action"
+			else
+				return 1
+			fi
+			;;
+	esac
+	(( pan == previous )) && return 0
+
+	(( pan == PAN_VAL_CENTER )) && state=1
+	printf -v hex "%02X" "$pan"
+	aseqsend -p "$CARLA_PORT" "$CARLA_MCHAN_MASTER_VOL 0A $hex"
+
+	state_set "$PAN_STATE_FILE" "$pan"
+	set_led 17 "$state"
+	printf 'Pan - %s - %s\n' "$action" "$pan"
+}
+
+# Mute state (1 = muted, 0 = unmuted)
+set_mute() {
+	local muted=0 rc=0
+	_step_toggle_state muted "${1:-}" "$MUTE_STATE_FILE" "$DEFAULT_MUTE" 18 "Mute" || rc=$?
+	(( rc != 0 )) && return $(( rc == 1 ? 0 : 1 ))
+
+	if [[ -z "$_CARLA_SINK_ID" ]]; then
+		get_carla_sink_id _CARLA_SINK_ID || true
+	fi
+
+	wpctl set-mute @DEFAULT_AUDIO_SINK@ "$muted" &
+	if [[ -n "$_CARLA_SINK_ID" ]]; then
+		wpctl set-mute "$_CARLA_SINK_ID" "$muted" &
+	fi
+}
+
+# Compressor1 state (1 = active, 0 = bypassed)
+set_compressor1() {
+	local enabled=0 rc=0 hex=""
+	_step_toggle_state enabled "${1:-}" "$COMP1_STATE_FILE" "$DEFAULT_COMP1" 1 "Compressor1" || rc=$?
+	(( rc != 0 )) && return $(( rc == 1 ? 0 : 1 ))
+
+	(( enabled )) && hex="7F" || hex="00"
+	aseqsend -p "$CARLA_PORT" "$CARLA_MCHAN_COMP1 11 $hex"
+}
+
+# LSP A/B Tester x4 Stereo channel state (0=mute, 1..4)
+set_abx_channel() {
+	local action="${1:-}"
+	local channel=0 previous=0 cc=0 hex=""
+
+	get_abx_channel channel || return 1
+	previous="$channel"
+
+	case "$action" in
+		toggle) channel=$(( channel == DEFAULT_CHANNEL2 ? DEFAULT_CHANNEL1 : DEFAULT_CHANNEL2 )) ;;
+		[0-4])  channel="$action" ;;
+		init)   previous=-1 ;;
+		*)      return 1 ;;
+	esac
+	(( channel == previous )) && return 0
+
+	cc=$(( channel * 26 ))
+	printf -v hex "%02X" "$cc"
+	aseqsend -p "$CARLA_PORT" "$CARLA_MCHAN_ABX 10 $hex"
+
+	state_set "$CHANNEL_STATE_FILE" "$channel"
+	set_led 22 $(( channel == DEFAULT_CHANNEL1 ))
+	(( previous != -1 )) && set_mute off
+	printf 'LSP A/B Channel - %s - channel=%s - %s\n' "$action" "$channel" "${abx_channel_names[$channel]}"
+}
+

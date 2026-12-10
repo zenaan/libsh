@@ -1,0 +1,67 @@
+# SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
+# SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
+
+# Bash completion for `libsh` and `,`
+
+__libsh_complete() {
+	local cur="${COMP_WORDS[COMP_CWORD]}"
+	local cword=$COMP_CWORD
+
+	# 1. Complete top-level subcommand
+	if [[ $cword -eq 1 ]]; then
+		mapfile -t COMPREPLY < <(compgen -W "use reload list dump" -- "$cur")
+		return 0
+	fi
+
+	local subcmd="${COMP_WORDS[1]}"
+
+	case "$subcmd" in
+		use|reload)
+			# Allow `libsh use -r <Tab>` or `libsh use --rel <Tab>`
+			if [[ "$subcmd" == "use" && $cword -eq 2 && "$cur" == -* ]]; then
+				mapfile -t COMPREPLY < <(compgen -W "-r --rel" -- "$cur")
+				return 0
+			fi
+
+			local -a search_paths=()
+			if [[ -n "${LIBSH_PATH:-}" ]]; then
+				IFS=':' read -ra search_paths <<< "$LIBSH_PATH"
+			elif [[ -n "${LIBSH_HOME:-}" && -d "$LIBSH_HOME/lib" ]]; then
+				search_paths=("$LIBSH_HOME/lib")
+			fi
+
+			local -a modules=()
+			local dir="" file="" rel=""
+			for dir in "${search_paths[@]}"; do
+				dir="${dir%/}"
+				[[ -d "$dir" ]] || continue
+
+				while IFS= read -r -d '' file; do
+					rel="${file#"$dir/"}"
+					rel="${rel%.*}"
+					modules+=("$rel")
+				done < <(find -L "$dir" -maxdepth 4 -type f ! -name ".*" \( -name "*.bash" -o -name "*.sh" \) -print0 2>/dev/null)
+			done
+
+			if (( ${#modules[@]} > 0 )); then
+				mapfile -t COMPREPLY < <(compgen -W "${modules[*]}" -- "$cur")
+			fi
+			return 0
+			;;
+		list)
+			if [[ $cword -eq 2 ]]; then
+				mapfile -t COMPREPLY < <(compgen -W "loaded" -- "$cur")
+			fi
+			return 0
+			;;
+		dump)
+			if [[ $cword -eq 2 ]]; then
+				mapfile -t COMPREPLY < <(compgen -W "use_tree" -- "$cur")
+			fi
+			return 0
+			;;
+	esac
+}
+
+complete -F __libsh_complete libsh ,
+

@@ -1,0 +1,285 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
+# SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
+#
+# faderport-bridge - connect a PreSonus Faderport Classic V1 (midi device) to a Linux Carla effects rack.
+# There are no options.
+# It depends on LibSH.
+
+set -euo pipefail
+
+# Bootstrap libsh relative to this executable (supports symlinks and $PATH)
+_self="${BASH_SOURCE[0]}"
+[[ -L "$_self" ]] && _self="$(readlink -f -- "$_self")"
+[[ "$_self" != */* ]] && _self="./$_self"
+# shellcheck source=../libsh.bash
+. "${_self%/*}/../libsh.bash" && unset _self
+
+# In an independently distributed script depending on a LibSH install, use the following:
+# . "${LIBSH_HOME:-${XDG_DATA_HOME:-${HOME:+$HOME/.local/share}}/libsh}/libsh.bash" 2>/dev/null \
+#   || . "/usr/local/share/libsh/libsh.bash" 2>/dev/null \
+#   || . "/opt/libsh/libsh.bash" \
+#   || exit 1
+
+libsh use core/msg core/trap audio/faderport
+
+# Notes:
+#  - Bridges FaderPort 10-bit fader -> Carla master volume CC (capped at MAX_DB).
+#  - Inspect incoming FaderPort MIDI events: aseqdump -p "FaderPort"
+#  - Inspect outgoing MIDI Through events:  aseqdump -p "Midi Through"
+
+last=-1
+aseqdump_pid=""
+aseqdump_fd=""
+fader_touched=0
+connected=0
+
+_cleanup_bridge() {
+	rm -f -- "$FADER_TOUCH_LOCK"
+	if [[ -n "$aseqdump_pid" ]]; then
+		kill "$aseqdump_pid" 2>/dev/null || true
+		aseqdump_pid=""
+	fi
+	if [[ -n "$aseqdump_fd" ]]; then
+		exec {aseqdump_fd}<&- 2>/dev/null || true
+		aseqdump_fd=""
+	fi
+	if (( fader_touched )) && [[ -n "${_CACHED_VOL:-}" ]]; then
+		state_set "$VOLUME_STATE_FILE" "$_CACHED_VOL"
+	fi
+}
+
+handle_button() {
+	local note="$1"
+	local state="$2"   # 1 = pressed, 0 = released
+	local extra="${3:-}"
+
+	# Toggle momentary button LEDs (0..23)
+	if (( note >= 0 && note <= 23 )) && [[ "${fp_note_toggles[$note]:-0}" == "1" ]]; then
+		set_led "$note" "$state"
+	fi
+
+	if [[ "$last" != "$note" && -v fp_notes["$note"] ]]; then
+		msg_debug "fp $note:" "${fp_notes["$note"]}"
+	fi
+
+	case "$note" in
+		127) # Capacitive fader cap touch sensor
+			if (( state == 1 )); then
+				msg_debug "${fp_notes["200"]}" "tap (vol=$extra)"
+			else
+				msg_debug "${fp_notes["200"]}" "release (vol=$extra)"
+			fi
+			;;
+
+		150) # Rotary knob turned right/clockwise
+			stereo_pan right
+			;;
+
+		151) # Rotary knob turned left/counterclockwise
+			stereo_pan left
+			;;
+
+		18)  # Mute
+			(( state == 1 )) && set_mute toggle
+			;;
+		17)  # Solo -> Pan center
+			if (( state == 1 )); then
+				stereo_pan center
+				msg_info "Pan" "center"
+			fi
+			;;
+		16)  # Rec
+			;;
+
+		19)  # <
+			(( state == 1 )) && playerctl previous &
+			;;
+		20)  # Bank
+			;;
+		21)  # >
+			(( state == 1 )) && playerctl next &
+			;;
+		22)  # Output -> A/B Tester channel toggle
+			(( state == 1 )) && set_abx_channel toggle
+			;;
+
+		10)  # Read
+			;;
+		9)   # Write
+			;;
+		8)   # Touch
+			;;
+		23)  # Off
+			;;
+
+		11)  # Mix
+			;;
+		12)  # Proj
+			;;
+		13)  # Trns
+			;;
+		14)  # Undo
+			;;
+
+		2)   # Shift
+			;;
+		1)   # Punch -> toggle Compressor 1
+			(( state == 1 )) && set_compressor1 toggle
+			;;
+		0)   # User
+			;;
+		15)  # Loop
+			;;
+
+		3)   # <<
+			;;
+		4)   # >>
+			;;
+		5)   # [] (Stop)
+			(( state == 1 )) && playerctl stop &
+			;;
+		6)   # > (Play/Pause)
+			(( state == 1 )) && playerctl play-pause &
+			;;
+		7)   # O (Rec)
+			;;
+
+		*)
+			msg_warn "Unmapped FaderPort note:" "$note (state=$state)"
+			;;
+	esac
+
+	last="$note"
+}
+
+main() {
+	local cmd=""
+	for cmd in aseqdump aseqsend; do
+		command -v "$cmd" >/dev/null 2>&1 || msg_fatal "Missing required dependency:" "$cmd"
+	done
+
+	trap_on_exit _cleanup_bridge
+
+	local _banner="" fp_port_id=""
+	local _src="" ev="" sub="" _ch="" _k1="" arg1="" _k2="" arg2=""
+	local vol=0 fader_msb=0 val10=0 scaled_volume=0 note_num="" state=0
+
+	# Hotplug / detect / replug loop
+	while true; do
+		exec {aseqdump_fd}< <(exec aseqdump -p "$FP_PORT")
+		aseqdump_pid=$!
+
+		# Fail fast: aseqdump prints "Waiting for data..." on connect, or hits EOF on error
+		if ! IFS= read -r -t 2 -u "$aseqdump_fd" _banner || [[ "$_banner" != "Waiting for data."* ]]; then
+			exec {aseqdump_fd}<&- 2>/dev/null || true
+			wait "$aseqdump_pid" 2>/dev/null || true
+			aseqdump_fd=""
+			aseqdump_pid=""
+
+			if (( connected )); then
+				msg_warn "Disconnected from" "'$FP_PORT'" "(waiting to reconnect...)"
+				connected=0
+			fi
+			sleep 2
+			continue
+		fi
+
+		connected=1
+		fader_touched=0
+		fader_msb=0
+		fp_port_id="$(aseqsend -l | awk '/FaderPort/ {print $1; exit}')"
+		msg_info "Connected to" "'$FP_PORT'" "(${fp_port_id:-unknown port})"
+
+		# Re-initialize Native Mode, motor fader position, and LEDs
+		if fp_init; then
+			fp_init_states
+		fi
+
+		while read -r -u "$aseqdump_fd" _src ev sub _ch _k1 arg1 _k2 arg2; do
+			# 1. Track capacitive touch on fader cap (Polyphonic aftertouch note 127, or fallback Note 104)
+			if [[ ( "$ev" == "Polyphonic" && "$sub" == "aftertouch" && "$arg1" == "127," ) || ( "$ev" == "Note" && "$arg1" == "104," ) ]]; then
+				if [[ "$sub" != "off" && "${arg2:-0}" =~ ^[0-9]+$ ]] && (( arg2 > 0 )); then
+					fader_touched=1
+					: > "$FADER_TOUCH_LOCK"
+					get_volume vol
+				else
+					fader_touched=0
+					rm -f -- "$FADER_TOUCH_LOCK"
+					vol="${_CACHED_VOL:-$DEFAULT_VOLUME}"
+					state_set "$VOLUME_STATE_FILE" "$vol"
+				fi
+				handle_button 127 "$fader_touched" "$vol"
+				continue
+			fi
+
+			# 2. Handle 10-bit fader movement ONLY while touched
+			if [[ "$ev" == "Control" && "$sub" == "change" ]]; then
+				if [[ "$arg1" == "0," && "${arg2:-}" =~ ^[0-9]+$ ]]; then
+					fader_msb="$arg2"
+					continue
+				elif [[ "$arg1" == "32," && "${arg2:-}" =~ ^[0-9]+$ ]]; then
+					(( fader_touched == 0 )) && continue
+
+					val10=$(( (fader_msb << 3) | (arg2 >> 4) ))
+					(( val10 > 1000 )) && val10=1000
+
+					if (( val10 <= 784 )); then
+						scaled_volume=$(( (val10 * 64 + 392) / 784 ))
+					else
+						scaled_volume=$(( 64 + ((val10 - 784) * (MAX_CC - 64) + 108) / 216 ))
+					fi
+					(( scaled_volume > MAX_CC )) && scaled_volume="$MAX_CC"
+
+					set_volume "$scaled_volume" "from_fader"
+					continue
+				fi
+
+			# 3. Handle button presses (Polyphonic aftertouch)
+			elif [[ "$ev" == "Polyphonic" && "$sub" == "aftertouch" ]]; then
+				note_num="${arg1%,}"
+				[[ "$note_num" =~ ^[0-9]+$ ]] || continue
+				if [[ "${arg2:-0}" =~ ^[0-9]+$ ]] && (( arg2 > 0 )); then
+					state=1
+				else
+					state=0
+				fi
+				handle_button "$note_num" "$state"
+
+			# 4. Handle rotary "pan" knob
+			elif [[ "$ev" == "Pitch" && "$sub" == "bend" ]]; then
+				[[ "${arg1:-}" =~ ^-?[0-9]+$ ]] || continue
+				if (( arg1 > 0 )); then
+					handle_button 151 1
+				elif (( arg1 < 0 )); then
+					handle_button 150 1
+				fi
+
+			# 5. Handle button presses fallback (Note on/off)
+			elif [[ "$ev" == "Note" && ( "$sub" == "on" || "$sub" == "off" ) ]]; then
+				note_num="${arg1%,}"
+				[[ "$note_num" =~ ^[0-9]+$ ]] || continue
+				if [[ "$sub" == "on" && "${arg2:-0}" =~ ^[0-9]+$ ]] && (( arg2 > 0 )); then
+					state=1
+				else
+					state=0
+				fi
+				handle_button "$note_num" "$state"
+			fi
+		done
+
+		# Inner loop exited (USB unplugged): flush uncommitted touch state and clean up FD
+		if (( fader_touched )) && [[ -n "${_CACHED_VOL:-}" ]]; then
+			state_set "$VOLUME_STATE_FILE" "$_CACHED_VOL"
+		fi
+		fader_touched=0
+		exec {aseqdump_fd}<&- 2>/dev/null || true
+		wait "$aseqdump_pid" 2>/dev/null || true
+		aseqdump_fd=""
+		aseqdump_pid=""
+		sleep 1
+	done
+}
+
+main "$@"
+

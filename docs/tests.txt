@@ -1,0 +1,29 @@
+
+run tests from project dir as
+./tests/test_libsh.bash
+
+to run all tests:
+./tests/check.bash
+
+alt:
+bash [../]tests/test_libsh.bash
+
+run shellchecks and tests as (optionally restricting its search dirs):
+[../]tests/check.bash [only/ these/ dirs/ bin/ lib/ tests/]
+
+Create a git precommit hook for tests:
+cat > .git/hooks/pre-commit <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+exec ./tests/check.bash
+EOF
+chmod +x .git/hooks/pre-commit
+
+_____________________
+check.bash docs:
+How Each Invocation Works
+
+tests/check.bash . -> Checks the entire repo (bin/, lib/, and all other subfolders ...).
+tests/check.bash bin lib tests -> Checks those exact three subfolders.
+tests/check.bash --lint-only core/msg.bash -> Quickly lints a single file you just edited without waiting for the full sandbox test suite.
+____________________

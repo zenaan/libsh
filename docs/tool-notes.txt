@@ -1,0 +1,45 @@
+_____________
+glow - colorize and layout for reading, a markdown file
+
+_____________
+grip (GitHub Readme Instant Preview): A tiny Python CLI tool (pipx install grip) that serves README.md on http://localhost:6419 using GitHub's exact stylesheet.
+grip needs a connection to github - it does cache .css files, but However, it still requires an internet connection to render your Markdown text via GitHub's API.
+How Grip Caching Works
+Local asset cache: On first run, grip downloads GitHub's CSS stylesheets and Octicon font/icon assets into ~/.grip/cache-<version>/. Subsequent launches serve those stylesheets straight from disk without re-downloading them. ￼
+￼
+GitHub
+Clearing the cache: If GitHub updates its CSS or you want a fresh download, run grip --clear to wipe the cached assets. ￼
+￼
+Ubuntu Manpages
+Exporting standalone HTML: You can run grip README.md --export to bake the cached CSS and rendered HTML into a single self-contained README.html file that works completely offline. ￼
+￼
+GitHub
+ +1
+API rate limit note: While the stylesheets are cached locally, grip sends your Markdown content to https://github.com each time you save and refresh. Unauthenticated requests are capped at 60 per hour; if you ever hit that limit during heavy editing, adding a zero-scope GitHub personal access token to ~/.grip/settings.py (PASSWORD = 'your_token') bumps the limit to 5,000 requests per hour. (Alternatively, go-grip is a standalone Go port that renders 100% offline with zero API calls.) ￼
+
+_____________
+Alternatively, go-grip is a standalone Go port that renders 100% offline with zero API calls.
+
+Option 1: Prebuilt Binary (Fastest, No Go Toolchain Required)
+Download the latest Linux release from the chrishrb/go-grip GitHub Releases page (check the exact asset filename for your architecture, e.g., linux_amd64 or linux_arm64, or use the nickfujita/go-grip fork which publishes direct binaries):
+
+mkdir -p ~/.local/bin
+curl -fsSL https://github.com/nickfujita/go-grip/releases/latest/download/go-grip-linux-amd64 -o ~/.local/bin/go-grip
+chmod +x ~/.local/bin/go-grip
+
+Verify it is on your PATH:
+
+go-grip --help
+
+Option 2: Install via Go Toolchain (go install)
+If you already have Go installed on Debian (or want to install it via sudo apt install golang), you can compile and install go-grip in one command:
+bash
+go install https://github.com
+Use code with caution.
+￼
+This places the go-grip binary in ~/go/bin/go-grip (make sure ~/go/bin is in your PATH).
+
+Quick Usage
+Preview README.md: Run go-grip README.md to open http://localhost:6419 in Chrome with live-reload on file save and zero GitHub API calls.
+Browse a whole docs folder: Run go-grip docs/ to serve a GitHub-style directory table with keyboard navigation (j/k, Enter, Backspace).
+

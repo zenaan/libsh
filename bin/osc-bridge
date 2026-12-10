@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
+# SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
+#
+# osc-bridge - connect a Linux Carla effects rack to a PreSonus Faderport Classic V1 (midi device).
+# There are no options.
+# It depends on LibSH.
+
+set -euo pipefail
+
+# Bootstrap libsh relative to this executable (supports symlinks and $PATH)
+_self="${BASH_SOURCE[0]}"
+[[ -L "$_self" ]] && _self="$(readlink -f -- "$_self")"
+[[ "$_self" != */* ]] && _self="./$_self"
+# shellcheck source=../libsh.bash
+. "${_self%/*}/../libsh.bash" && unset _self
+
+# In an independently distributed script depending on a LibSH install, use the following:
+#. "${LIBSH_HOME:-${XDG_DATA_HOME:-${HOME:+$HOME/.local/share}}/libsh}/libsh.bash" 2>/dev/null \
+#  || . "/usr/local/share/libsh/libsh.bash" 2>/dev/null \
+#  || . "/opt/libsh/libsh.bash" \
+#  || exit 1
+
+libsh use core/trap core/msg audio/faderport
+
+CARLA_OSC_URL="${CARLA_OSC_URL:-osc.tcp://127.0.0.1:22752}"
+LISTENER_PORT="${LISTENER_PORT:-9752}"
+LISTENER_URL="osc.tcp://127.0.0.1:${LISTENER_PORT}/"
+
+osc_pid=""
+osc_fd=""
+
+_cleanup_osc() {
+	oscsend "$CARLA_OSC_URL" /unregister s "$LISTENER_URL" 2>/dev/null || true
+	if [[ -n "$osc_pid" ]]; then
+		kill "$osc_pid" 2>/dev/null || true
+		osc_pid=""
+	fi
+	if [[ -n "$osc_fd" ]]; then
+		exec {osc_fd}<&- 2>/dev/null || true
+		osc_fd=""
+	fi
+}
+trap_on_exit _cleanup_osc
+
+# Convert decimal float string (e.g. "-20.000000" or "5") to signed micro-units; zero subshells
+_float_to_micros() {
+	local -n _out_micros="$1"
+	local val="$2" sign=1 int_part="" frac_part=""
+
+	if [[ "$val" == -* ]]; then
+		sign=-1
+		val="${val#-}"
+	fi
+
+	if [[ "$val" == *.* ]]; then
+		int_part="${val%%.*}"
+		frac_part="${val#*.}"
+	else
+		int_part="$val"
+		frac_part=""
+	fi
+
+	: "${int_part:=0}"
+	frac_part="${frac_part}000000"
+	frac_part="${frac_part:0:6}"
+
+	_out_micros=$(( sign * (10#$int_part * 1000000 + 10#$frac_part) ))
+}
+
+main() {
+	local cmd=""
+	for cmd in oscsend oscdump stdbuf; do
+		command -v "$cmd" >/dev/null 2>&1 || msg_fatal "Missing required dependency:" "$cmd"
+	done
+
+	# Clear any stale registration before starting listener
+	oscsend "$CARLA_OSC_URL" /unregister s "$LISTENER_URL" 2>/dev/null || true
+
+	exec {osc_fd}< <(exec stdbuf -o0 oscdump "osc.tcp://:${LISTENER_PORT}")
+	osc_pid=$!
+
+	sleep 0.2
+	oscsend "$CARLA_OSC_URL" /register s "$LISTENER_URL"
+	msg_info "OSC bridge listening on" "$LISTENER_URL" "(Carla: $CARLA_OSC_URL)"
+
+	local id_comp1="" id_abx="" id_sbc=""
+	local _ts="" path="" _types="" opcode="" plugin_id="" val1="" val2="" _val3="" valf="" vals=""
+	local micros=0 cc=0 pan_cc=0
+	local touch_lock="${FADER_TOUCH_LOCK:-}"
+	local max_cc="${MAX_CC:-127}"
+
+	while read -r -u "$_OSC_FD" _ts path _types opcode plugin_id val1 val2 _val3 valf vals; do
+		[[ "$path" == *"/cb" ]] || continue
+		[[ "$opcode" =~ ^[0-9]+$ ]] || continue
+
+		# Opcode 20: ENGINE_CALLBACK_PLUGIN_ADDED (val2 = rack slot index, vals = quoted name)
+		if (( opcode == 20 )); then
+			case "$vals" in
+				'"LSP Compressor Stereo"')    id_comp1="$val2" ;;
+				'"LSP A.B Tester x4 Stereo"') id_abx="$val2" ;;
+				'"Stereo Balance Control"')   id_sbc="$val2" ;;
+			esac
+			continue
+		fi
+
+		# Opcode 5: ENGINE_CALLBACK_PARAMETER_VALUE_CHANGED (val1 = param index, valf = float)
+		(( opcode == 5 )) || continue
+
+		case "${plugin_id}:${val1}" in
+			"${id_comp1}:4")
+				if [[ "$valf" == 1* ]]; then
+					set_compressor1 1
+				else
+					set_compressor1 0
+				fi
+				;;
+			"${id_abx}:3")
+				set_abx_channel "${valf%%.*}"
+				;;
+			"${id_sbc}:0")
+				[[ -n "$touch_lock" && -e "$touch_lock" ]] && continue
+				_float_to_micros micros "$valf"
+				# Scale -20.0..+20.0 (-20000000..+20000000) to Carla's 0..127 CC range
+				cc=$(( ((micros + 20000000) * 127 + 20000000) / 40000000 ))
+				(( cc < 0 )) && cc=0
+				if (( cc > max_cc )); then
+					cc="$max_cc"
+					set_volume "$cc" "from_carla_clamped"
+				else
+					set_volume "$cc" "from_carla"
+				fi
+				;;
+			"${id_sbc}:3")
+				_float_to_micros micros "$valf"
+				# Scale -1.0..+1.0 (-1000000..+1000000) to 0..127 with rounding
+				pan_cc=$(( ((micros + 1000000) * 127 + 1000000) / 2000000 ))
+				(( pan_cc < 0 )) && pan_cc=0
+				(( pan_cc > 127 )) && pan_cc=127
+				stereo_pan "$pan_cc"
+				;;
+		esac
+	done
+}
+
+main "$@"
+

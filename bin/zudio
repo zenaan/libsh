@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
+# SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
+#
+# zudio - simple audio switcher (mute, channel, device etc)
+# See zudio_help() for usage.
+# It depends on LibSH.
+
+set -euo pipefail
+
+# Bootstrap libsh relative to this executable (supports symlinks and $PATH)
+_self="${BASH_SOURCE[0]}"
+[[ -L "$_self" ]] && _self="$(readlink -f -- "$_self")"
+[[ "$_self" != */* ]] && _self="./$_self"
+# shellcheck source=../libsh.bash
+. "${_self%/*}/../libsh.bash" && unset _self
+
+# In an independently distributed script depending on a LibSH install, use the following:
+#. "${LIBSH_HOME:-${XDG_DATA_HOME:-${HOME:+$HOME/.local/share}}/libsh}/libsh.bash" 2>/dev/null \
+#  || . "/usr/local/share/libsh/libsh.bash" 2>/dev/null \
+#  || . "/opt/libsh/libsh.bash" \
+#  || exit 1
+
+libsh use core/msg audio/faderport
+
+readonly APP_NAME="${0##*/}"
+
+zudio_help() {
+	msg_text  "SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT"
+	msg_text ""
+	msg_usage "Usage:" "$APP_NAME" "{target} {command}"
+	msg_text  "Targets: sink | pan | mute | channel | compressor1"
+	msg_text  "  $APP_NAME sink        { USB_DAC | DELL_Speakerphone | Built-in_audio | NuraPhones }"
+	msg_text  "  $APP_NAME pan         { 0..127 | hard-right | hard-left | center | right | left }"
+	msg_text  "  $APP_NAME mute        { on | off | toggle }"
+	msg_text  "  $APP_NAME channel     { 0..4 | toggle }   # 0 mutes A/B Tester, toggle for DEFAULT_CHANNEL1/2"
+	msg_text  "  $APP_NAME compressor1 { on | off | toggle }"
+}
+
+main() {
+	case "${1:-}" in
+		-h|--help|help)
+			zudio_help
+			return 0
+			;;
+	esac
+
+	if (( $# < 2 )); then
+		zudio_help >&2
+		printf '\n' >&2
+		msg_fatal -e 7 "Insufficient arguments:" "expected {target} {command}"
+	fi
+
+	if (( $# > 2 )); then
+		msg_fatal -e 7 "Too many arguments:" "unexpected '$3'"
+	fi
+
+	local target="$1" cmd="$2"
+
+	case "$target" in
+		sink)        select_hw_sink "$cmd" ;;
+		pan)         stereo_pan "$cmd" ;;
+		mute)        set_mute "$cmd" ;;
+		channel)     set_abx_channel "$cmd" ;;
+		compressor1) set_compressor1 "$cmd" ;;
+		*)           msg_fatal -e 1 "Unrecognized target:" "'$target' (run '$APP_NAME --help')" ;;
+	esac
+}
+
+main "$@"
+
