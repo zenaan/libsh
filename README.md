@@ -184,7 +184,26 @@ If you later move `audio/` to `plugins/audio/`, `, . --rel _codecs` continues wo
 
 ---
 
-### 5. Library Structure & Module Layout
+### 5. Module Variable Scoping (`declare -g`)
+
+Because `libsh source` (and `, .`) executes inside a shell function call stack, any `declare` statement inside a module without the `-g` flag creates a **function-local variable** that is destroyed as soon as `libsh source` returns.
+
+* **Always use `-g` for module-level arrays and associative arrays.**
+
+    # Correct: persists in global scope after libsh source returns
+    declare -ga my_list=( "one" "two" )
+    declare -gA my_map=( [a]=1 [b]=2 )
+
+    # Wrong: scoped locally to libsh() and disappears on return
+    declare -a my_list=( "one" "two" )
+    declare -A my_map=()
+
+* **Plain assignments (`VAR=val`) and `readonly` are safe.** Standard assignments without `declare` (such as `DEFAULT_VOLUME=0` or `readonly FOO=1`) automatically bind to global scope unless inside a function.
+* **Keep `local` inside functions.** Only omit `-g` when declaring variables inside a function body where local scope is intended.
+
+---
+
+### 6. Library Structure & Module Layout
 
 LibSH favours a flat, top-level domain layout (in the LibSH project, in folder `lib/`) rather than deeply nested category trees:
 
@@ -194,7 +213,7 @@ LibSH favours a flat, top-level domain layout (in the LibSH project, in folder `
 
 ---
 
-### 6. Enabling Bash Completions
+### 7. Enabling Bash Completions
 
 When `libsh.bash` is sourced in an interactive shell (for example, from your `~/.bashrc` or simply sourcing it), it automatically registers tab-completion for `libsh` and `,`. No extra setup is required.
 

@@ -14,11 +14,11 @@ libsh source core/msg audio/audio
 
 : "${FP_PORT:=FaderPort}"
 
-declare -a _LED_STATE=()
+declare -ga _LED_STATE=()
 
 # PreSonus FaderPort note/control names
 # shellcheck disable=SC2034
-declare -A fp_notes=(
+declare -gA fp_notes=(
 	[0]="Transport User (Next)"
 	[1]="Transport Punch (Prev)"
 	[2]="Transport Shift"
@@ -51,7 +51,7 @@ declare -A fp_notes=(
 
 # FaderPort button behavior: 0 = toggle, 1 = momentary
 # shellcheck disable=SC2034
-declare -A fp_note_toggles=(
+declare -gA fp_note_toggles=(
 	[0]="1"  [1]="0"  [2]="1"  [3]="1"  [4]="1"  [5]="1"  [6]="1"  [7]="1"  [8]="1"  [9]="1"
 	[10]="1" [11]="1" [12]="1" [13]="1" [14]="1" [15]="1" [16]="1" [17]="0" [18]="0" [19]="1"
 	[20]="1" [21]="1" [22]="0" [23]="1"

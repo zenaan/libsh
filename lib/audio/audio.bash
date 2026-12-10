@@ -71,15 +71,15 @@ CARLA_CC_MASTER_VOL=50
 pw-link "Midi-Bridge:Midi Through Port-0 (capture)" "Carla:events-in" 2>/dev/null || true
 
 # Hardware device registry & O(1) lookup map
-declare -a dev_names=( "USB_DAC" "DELL_Speakerphone" "Built-in_audio" "NuraPhones" )
+declare -ga dev_names=( "USB_DAC" "DELL_Speakerphone" "Built-in_audio" "NuraPhones" )
 
-declare -A dev_idx=()
+declare -gA dev_idx=()
 for _audio_i in "${!dev_names[@]}"; do
 	dev_idx["${dev_names[$_audio_i]}"]=$_audio_i
 done
 unset _audio_i
 
-declare -a dev2qpw=(
+declare -ga dev2qpw=(
 	"$HOME/etc/qpwgraph/carla+USB-DAC-analog.qpwgraph"
 	"$HOME/etc/qpwgraph/carla+DELL_Speakerphone-analog.qpwgraph"
 	"$HOME/etc/qpwgraph/carla+Built-in_audio-Duplex.qpwgraph"
@@ -87,7 +87,7 @@ declare -a dev2qpw=(
 )
 
 # shellcheck disable=SC2034
-declare -a dev2alsa=(
+declare -ga dev2alsa=(
 	"alsa_output.usb-262a_USB_HIFI_Audio-01.analog-stereo"
 	"alsa_output.usb-DELL_Dell_Speakerphone_SP3022_0-02.analog-stereo"
 	"alsa_output.pci-0000_00_1f.3.analog-stereo"
@@ -95,14 +95,14 @@ declare -a dev2alsa=(
 )
 
 # shellcheck disable=SC2034
-declare -a dev2name=(
+declare -ga dev2name=(
 	"USB HIFI Audio"
 	"Dell Speakerphone SP3022"
 	"Built-in Audio"
 	"nuraphone 359 [LE]"
 )
 
-declare -a dev2channel=( "2" "2" "2" "2" )
+declare -ga dev2channel=( "2" "2" "2" "2" )
 
 # Resolve device name to array index (zero subshells)
 dev2idx() {
@@ -126,7 +126,7 @@ dev2idx() {
 set_led() { return 0; }
 
 # LSP A/B Tester x4 Stereo channel names (populated from active .carxp preset)
-declare -a abx_channel_names=("Mute" "Channel 1" "Channel 2" "Channel 3" "Channel 4")
+declare -ga abx_channel_names=("Mute" "Channel 1" "Channel 2" "Channel 3" "Channel 4")
 
 load_abx_channel_names() {
 	local desktop_file="$HOME/.local/share/applications/carla.desktop"
@@ -302,6 +302,7 @@ set_volume() {
 # Pan state (0 left .. 127 right; 64=center)
 stereo_pan() {
 	local action="${1:-}"
+	local source="${2:-script}"
 	local previous=0 pan=0 hex="" state=0
 	local step="${PAN_STEP:-1}"
 
@@ -326,8 +327,10 @@ stereo_pan() {
 	(( pan == previous )) && return 0
 
 	(( pan == PAN_VAL_CENTER )) && state=1
-	printf -v hex "%02X" "$pan"
-	aseqsend -p "$CARLA_PORT" "$CARLA_MCHAN_MASTER_VOL 0A $hex"
+	if [[ "$source" != "from_carla" ]]; then
+		printf -v hex "%02X" "$pan"
+		aseqsend -p "$CARLA_PORT" "$CARLA_MCHAN_MASTER_VOL 0A $hex"
+	fi
 
 	state_set "$PAN_STATE_FILE" "$pan"
 	set_led 17 "$state"

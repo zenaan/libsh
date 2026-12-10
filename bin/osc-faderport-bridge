@@ -160,18 +160,20 @@ main() {
 		fi
 
 		# Opcode 5: ENGINE_CALLBACK_PARAMETER_VALUE_CHANGED (val1 = param index, valf = float)
-		(( opcode == 5 )) || [[ -n "$plugin_id" ]] || continue
+		(( opcode == 5 )) || continue
+		[[ -n "$plugin_id" ]] || continue
 
 		case "${plugin_id}:${val1}" in
 			"${id_comp1}:4")
 				if [[ "$valf" == 1* ]]; then
-					set_compressor1 1
+					set_compressor1 1 || true
 				else
-					set_compressor1 0
+					set_compressor1 0 || true
 				fi
 				;;
 			"${id_abx}:3")
-				set_abx_channel "${valf%%.*}"
+				_float_to_micros micros "$valf" || continue
+				set_abx_channel "$(( (micros + 500000) / 1000000 ))" || true
 				;;
 			"${id_sbc}:0")
 				[[ -n "$touch_lock" && -e "$touch_lock" ]] && continue
@@ -181,9 +183,9 @@ main() {
 				(( cc < 0 )) && cc=0
 				if (( cc > max_cc )); then
 					cc="$max_cc"
-					set_volume "$cc" "from_carla_clamped"
+					set_volume "$cc" "from_carla_clamped" || true
 				else
-					set_volume "$cc" "from_carla"
+					set_volume "$cc" "from_carla" || true
 				fi
 				;;
 			"${id_sbc}:3")
@@ -192,7 +194,7 @@ main() {
 				pan_cc=$(( ((micros + 1000000) * 127 + 1000000) / 2000000 ))
 				(( pan_cc < 0 )) && pan_cc=0
 				(( pan_cc > 127 )) && pan_cc=127
-				stereo_pan "$pan_cc"
+				stereo_pan "$pan_cc" "from_carla" || true
 				;;
 		esac
 	done
