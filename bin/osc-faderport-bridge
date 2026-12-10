@@ -5,6 +5,41 @@
 # osc-faderport-bridge - connect a Linux Carla effects rack to a PreSonus Faderport Classic V1 (midi device).
 # There are no options.
 # It depends on LibSH.
+#
+# To upgrade this to support newer Faderport models requires a few steps and needs corresponding devices to test against:
+#
+# . Considerations for Upgrading to Other FaderPort Models
+#
+# With newer PreSonus FaderPort models (such as the FaderPort 2 (2018),
+# FaderPort 8, or FaderPort 16), the main differences you will need to design
+# around are:
+#
+# - Protocol differences (Native MIDI vs. Mackie Control / HUI). The Classic V1
+# uses PreSonus's simple proprietary MIDI byte protocol (often via
+# SysEx/CC/Note messages). Newer FaderPort models (2, 8, and 16) primarily
+# operate in MCU (Mackie Control Universal) or HUI mode over USB MIDI, where
+# faders use 14-bit Pitch Bend messages (0 to 16383) instead of 7-bit CC (0 to
+# 127).
+#
+# - 14-bit vs. 7-bit fader resolution. On FaderPort 2/8/16, scaling
+# -20.0..+20.0 to 0..127 will feel stepped and coarse. You would want
+# osc-bridge (or audio/faderport) to support 14-bit resolution (0..16383) or
+# pass normalised micro-units (-20000000..+20000000) directly to the
+# audio/faderport driver layer so each hardware module scales to its own native
+# bit depth.
+#
+# - Single-channel vs. multi-channel routing (FaderPort 8 & 16). Your current
+# bin/osc-bridge hardcodes single plugin instances (id_comp1, id_abx, id_sbc)
+# for a single master/channel strip. Multi-fader units (FP8/FP16) require
+# mapping fader bank indices (0..7 or 0..15) to multiple Carla channel plugins
+# or mixer strips, plus managing bank-switching state.
+#
+# - Motorised fader touch-lock & feedback loops. Multi-fader surfaces have
+# independent capacitive touch sensors per fader (touch_lock per channel rather
+# than a single global FADER_TOUCH_LOCK file). Without per-fader touch
+# tracking, moving fader 2 while fader 1 is receiving automation from Carla
+# will cause fader fights.
+#
 
 set -euo pipefail
 
