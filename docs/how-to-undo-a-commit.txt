@@ -1,0 +1,31 @@
+To undo your last Git commit, use git reset --soft HEAD~1 if you want to keep
+your changes staged, or git revert HEAD if you have already pushed the commit
+to GitHub and want to undo it safely without rewriting history.
+
+1. If You Have NOT Pushed to GitHub Yet
+	Choose the reset flag based on what you want to happen to your file changes:
+	Keep changes staged (best for fixing a commit message or adding a forgotten file):
+
+	git reset --soft HEAD~1
+	￼
+	Keep changes unstaged in your working directory (default):
+
+	git reset HEAD~1
+	￼
+	Discard the commit and all file changes permanently (destructive):
+
+	git reset --hard HEAD~1
+￼
+2. If You Have ALREADY Pushed to GitHub
+	Safe public undo (creates a new commit that reverses the last one):
+
+	git revert HEAD
+	git push origin main
+	￼
+	Rewrite remote history (only use on solo branches where no one else has pulled):
+
+	git reset --soft HEAD~1
+	# make your edits and re-commit
+	git commit -m "Updated commit message"
+	git push --force-with-lease origin main
+

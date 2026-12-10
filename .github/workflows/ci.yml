@@ -1,0 +1,41 @@
+# SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
+# SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  lint-and-test:
+    name: ShellCheck, REUSE & Test Suite
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install ShellCheck and REUSE
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends shellcheck pipx
+          pipx install reuse
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Verify versions
+        run: |
+          bash --version
+          shellcheck --version
+          reuse --version
+
+      - name: Run REUSE license compliance lint
+        run: reuse lint
+
+      - name: Run ShellCheck and end-to-end test suite
+        run: ./tests/check.bash
