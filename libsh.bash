@@ -14,6 +14,7 @@ fi
 # Guard against double sourcing
 [[ -n "${_LIBSH_CORE_LOADED:-}" ]] && return 0
 readonly _LIBSH_CORE_LOADED=1
+readonly LIBSH_VERSION="0.1.0"
 
 # Resolve the canonical physical file path (directory + filename) into a nameref variable.
 # Usage: _libsh_resolve_path <out_var_name> <file_path>
@@ -446,7 +447,12 @@ libsh() {
 		guard)    _libsh_guard  "$@" ;;
 		reload)   _libsh_reload "$@" ;;
 		list|ls)  _libsh_list   "$@" ;;
-		*)      printf 'libsh: unknown command: %s\n' "$subcmd" >&2; return 1 ;;
+		version|--version|-V)
+			printf 'libsh %s (GNU Bash %s)\n' "$LIBSH_VERSION" "$BASH_VERSION"
+			;;
+
+		*)	printf 'libsh: unknown command: %s\n' "$subcmd" >&2;
+			return 1 ;;
 	esac
 }
 
