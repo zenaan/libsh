@@ -4,9 +4,12 @@ SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 -->
 
 # LibSH — The GNU Bash Library Loader
-[![CI](https://github.com/zenaan/libsh/actions/workflows/ci.yml/badge.svg)](https://github.com/zenaan/libsh/actions/workflows/ci.yml)
+[![CI](https://github.com/zenaan/libsh/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/zenaan/libsh/actions/workflows/ci.yml)
 [![REUSE status](https://api.reuse.software/badge/github.com/zenaan/libsh)](https://api.reuse.software/info/github.com/zenaan/libsh)
 [![License: GPL-3.0 / LGPL-3.0 / MIT](https://img.shields.io/badge/License-GPL--3.0%20%7C%20LGPL--3.0%20%7C%20MIT-blue.svg)](#license)
+[![Bash 4.3+](https://img.shields.io/badge/%23!%2Fusr%2Fbin%2Fenv%20bash-4.3%2B-1f425f.svg?logo=gnubash&logoColor=white)](https://www.gnu.org/software/bash/)
+[![ShellCheck](https://img.shields.io/badge/ShellCheck-passing-brightgreen.svg?logo=gnubash&logoColor=white)](https://www.shellcheck.net/)
+
 
 **LibSH** zero-fork module/dependency loader and tracker.
 
