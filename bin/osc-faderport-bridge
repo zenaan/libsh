@@ -3,10 +3,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 # osc-faderport-bridge - connect a Linux Carla effects rack to a PreSonus Faderport Classic V1 (midi device).
-# There are no options.
+# There are no options but for version|help .
 # It depends on LibSH.
 #
-# To upgrade this to support newer Faderport models requires a few steps and needs corresponding devices to test against:
+# To upgrade this to support newer Faderport models requires a few steps and
+# needs corresponding devices to test against:
 #
 # . Considerations for Upgrading to Other FaderPort Models
 #

@@ -2,8 +2,8 @@
 # SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
-# faderport-bridge - connect a PreSonus Faderport Classic V1 (midi device) to a Linux Carla effects rack.
-# There are no options.
+# faderport-carla-bridge - connect a PreSonus Faderport Classic V1 (midi device) to a Linux Carla effects rack.
+# There are no options but for version|help .
 # It depends on LibSH.
 
 set -euo pipefail
@@ -163,10 +163,10 @@ main() {
 			return 0
 			;;
 		help|-h|--help)
-			msg_text  "faderport-bridge $FADERPORT_BRIDGE_VERSION (LibSH $LIBSH_VERSION)"
+			msg_text  "faderport-carla-bridge $FADERPORT_BRIDGE_VERSION (LibSH $LIBSH_VERSION)"
 			msg_text  ""
 			msg_usage "Usage:" "$APP_NAME" "[ help | version ]"
-			msg_text  "faderport-bridge takes no arguments"
+			msg_text  "faderport-carla-bridge takes no arguments"
 			return 0
 			;;
 	esac
