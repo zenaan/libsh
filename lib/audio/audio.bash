@@ -14,7 +14,7 @@
 
 libsh guard && return 0
 
-libsh use core/msg shm/state audio/pw
+libsh source core/msg shm/state audio/pw
 
 # Top-of-fader ceiling in dB (range on Stereo Balance: -20.0 to +20.0)
 : "${MAX_DB:=6.0}"

@@ -24,7 +24,7 @@ set -euo pipefail
 # # shellcheck source=../libsh.bash
 # . "${_self%/*}/../libsh.bash" && unset _self
 
-libsh use core/msg core/trap
+libsh source core/msg core/trap
 
 readonly APP_NAME="${0##*/}"
 

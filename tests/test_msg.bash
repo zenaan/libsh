@@ -51,7 +51,7 @@ unset LIBSH_PATH NO_COLOR FORCE_COLOR MSG_THEME COLORFGBG DEBUG
 # Runs snippet in an isolated child bash process, populating RUN_OUT and rc
 run_msg() {
 	rc=0
-	RUN_OUT="$(bash -c 'set -euo pipefail; . "'"$SANDBOX"'/proj/libsh.bash"; , use core/msg; '"$1" 2>&1)" || rc=$?
+	RUN_OUT="$(bash -c 'set -euo pipefail; . "'"$SANDBOX"'/proj/libsh.bash"; , source core/msg; '"$1" 2>&1)" || rc=$?
 }
 
 printf 'Running core/msg test suite...\n'
@@ -79,7 +79,7 @@ expected_notrail=$'ERROR: One\nWARN:  Two\nINFO:  Three\nCMD:   ls\nUsage:\nPlai
 assert_eq "2. No trailing whitespace when optional args are omitted" "$expected_notrail" "$RUN_OUT"
 
 # Test 3: Stream routing (diagnostics -> stderr, usage & text -> stdout)
-stdout_only="$(bash -c 'set -euo pipefail; . "'"$SANDBOX"'/proj/libsh.bash"; , use core/msg;
+stdout_only="$(bash -c 'set -euo pipefail; . "'"$SANDBOX"'/proj/libsh.bash"; , source core/msg;
 	msg_error "err-line"
 	msg_warn  "warn-line"
 	msg_info  "info-line"
@@ -91,7 +91,7 @@ stdout_only="$(bash -c 'set -euo pipefail; . "'"$SANDBOX"'/proj/libsh.bash"; , u
 expected_stdout=$'Usage: app [opts]\ntext-line'
 assert_eq "3a. Only msg_usage and msg_text write to stdout" "$expected_stdout" "$stdout_only"
 
-stderr_only="$(bash -c 'set -euo pipefail; . "'"$SANDBOX"'/proj/libsh.bash"; , use core/msg;
+stderr_only="$(bash -c 'set -euo pipefail; . "'"$SANDBOX"'/proj/libsh.bash"; , source core/msg;
 	msg_error "err-line"
 	msg_warn  "warn-line"
 	msg_info  "info-line"

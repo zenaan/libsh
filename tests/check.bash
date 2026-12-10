@@ -13,7 +13,7 @@ TESTS_DIR="$(cd -P -- "${_self%/*}" && printf '%s' "$PWD")"
 # shellcheck source=../libsh.bash
 . "${TESTS_DIR}/../libsh.bash" && unset _self
 
-libsh use core/msg
+libsh source core/msg
 
 run_shellcheck() {
 	if ! command -v shellcheck >/dev/null 2>&1; then

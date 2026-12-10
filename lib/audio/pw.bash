@@ -14,7 +14,7 @@
 
 libsh guard && return 0
 
-libsh use core/msg
+libsh source core/msg
 
 get_hardware_sink_id() {
 	if [[ -z "${1:-}" || "$1" == "_out_id" ]]; then

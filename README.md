@@ -12,13 +12,13 @@ LibSH is a GNU Bash 4.3+ module/dependency loader and tracker; fast 0-fork, 0-de
 Motivated by yearnings (and prior years test implementations) of and for Bash module support, and the immediate itch scratching of a yt-dlp wrapper and connecting a PreSonus Faderport Classic V1 midi device to a Linux Carla effects rack.
 
 * **Zero-dependency, strict-mode core:** `libsh.bash` requires no external binaries and runs cleanly under fail-fast strict mode (`set -euo pipefail`) by default.
-* **Cozy ergonomics & git-style routing:** Source `libsh.bash` and import modules immediately via a single top-level `libsh` dispatcher or the zero-friction `,` shorthand (e.g., `, use core/msg media/video/recode`) without polluting the global namespace.
+* **Cozy ergonomics & git-style routing:** Source `libsh.bash` and import modules immediately via a single top-level `libsh` dispatcher or the zero-friction `,` shorthand (with sub-command `source` or `.`), e.g., `, . core/msg media/video/recode`) without polluting the global namespace.
 * **Lean & performance-first:** Only actively used modules are included to avoid bloat, and new modules are accepted only when they are robust and fast—elegance is welcome where performance is never sacrificed.
 * **Near-zero subshell overhead:** Startup uses at most **one subshell** to resolve `LIBSH_HOME` (or **zero subshells** if `LIBSH_HOME` is already pre-set), while include guards (`libsh guard && return 0`) and cached imports execute purely in-process.
-* **Multi-key zero-fork caching (`_LIBSH_REQ_TARGET` & `_LIBSH_LOADED`):** The first `libsh use` caches the request key, canonical path, and logical stem so every subsequent import anywhere in the dependency graph resolves immediately with **zero subshells, zero loops, and zero disk stats**.
+* **Multi-key zero-fork caching (`_LIBSH_REQ_TARGET` & `_LIBSH_LOADED`):** The first `libsh source` caches the request key, canonical path, and logical stem so every subsequent import anywhere in the dependency graph resolves immediately with **zero subshells, zero loops, and zero disk stats**.
 * **Pure-Bash canonicalization & symlink deduplication:** Resolves symlinks across directory and file components via built-in `cd -P --` only when symlinks or `.`/`..` segments are present—avoiding external `realpath` forks while ensuring two symlinked paths to the same physical file are never parsed twice.
 * **Deterministic `LIBSH_PATH` overrides:** Searches colon-separated directories in `LIBSH_PATH` (defaulting to `$LIBSH_HOME/lib`) strictly left-to-right like `PYTHONPATH`, letting project-local overrides take priority over shared system libraries.
-* **Nested hierarchies & safe path handling:** Supports arbitrary folder trees (`core/`, `media/audio/`) alongside caller-relative imports (`libsh use --rel`), passing `--` to every `cd` and path operation so filenames starting with `-` are handled safely.
+* **Nested hierarchies & safe path handling:** Supports arbitrary folder trees (`core/`, `media/audio/`) alongside caller-relative imports (`libsh source --rel`), passing `--` to every `cd` and path operation so filenames starting with `-` are handled safely.
 * **Zero-subshell circular dependency detection:** Tracks in-flight imports via an active load stack (`_LIBSH_LOADING` & `_LIBSH_LOAD_STACK`) separate from completed loads, aborting immediately with the exact import chain (e.g., `alpha.bash -> beta.bash -> alpha.bash`) and cleaning up stack state on failure.
 * **Dependency introspection & live hot-reloading:** Inspect exact chronological load order (`libsh list loaded`), view parent-to-child import trees (`libsh list tree`), or reload modified modules live during development (`libsh reload`).
 * **Isolated end-to-end test suite:** Automated tests verify syntax integrity and catch environment or variable leakage immediately.
@@ -30,7 +30,7 @@ Motivated by yearnings (and prior years test implementations) of and for Bash mo
 
 LibSH keeps its core deliberately minimal, providing the three essential primitives every non-trivial Bash script needs:
 
-1. **Module Loader (`libsh.bash`):** Fast, zero-fork-on-hit library resolution (`libsh use`), relative helper imports (`libsh use --rel`), include guards (`libsh guard`), and interactive reloading (`libsh reload`).
+1. **Module Loader (`libsh.bash`):** Fast, zero-fork-on-hit library resolution (`libsh source`), relative helper imports (`libsh source --rel`), include guards (`libsh guard`), and interactive reloading (`libsh reload`).
 2. **Structured Messaging (`core/msg`):** Stream-aware, theme-adaptive (`dark`/`light` + `NO_COLOR`/`FORCE_COLOR`) diagnostic logging (`msg_info`, `msg_warn`, `msg_error`, `msg_debug`, `msg_cmd`) and clean termination (`msg_fatal -e <code>`).
 3. **Composable Cleanup (`core/trap`):** A LIFO `EXIT` cleanup stack (`trap_on_exit`) with automatic `INT`/`TERM` signal forwarding so multiple modules can register teardown handlers without overwriting one another.
 
@@ -59,7 +59,7 @@ In addition to the core `libsh.bash` library, this repository includes four stan
 #!/usr/bin/env bash
 
 . ~/libsh/libsh.bash
-, use core/msg
+, . core/msg
 
 readonly APP_NAME="${0##*/}"
 
@@ -103,9 +103,9 @@ set -euo pipefail
   || . "/usr/share/libsh/libsh.bash" \
   || exit 1
 
-# Import modules using either `,` (shorthand) or `libsh` (canonical)
-, use core/msg
-libsh use media/audio
+# Import modules using either in shorthand or canonical form:
+, . core/msg               # shorthand
+libsh source media/audio   # canonical
 
 # --- Main script logic ---
 msg_info "Starting cool encoder" "v1.0"
@@ -144,7 +144,7 @@ set -euo pipefail             # optional, for the masochists :)
 
 . path/to/LibSH/libsh.bash    # load LibSH - sets LIBSH_HOME and LIBSH_PATH if not overridden
 
-, use core/trap core/msg      # use ('import') library modules
+, . core/trap core/msg        # import library modules, '.' is alias of 'source'
 
 TMP_DIR="\$(mktemp -d)"
 cleanup_tmp() { rm -rf -- "\$TMP_DIR"; }
@@ -157,16 +157,16 @@ msg_error "Well well," "well, how the things," "cool..."
 ---
 
 ### 4. Writing Library Modules & Nested Dependencies
-Place `libsh guard && return 0` at the top of every library file so it can never be parsed twice—even if sourced directly via `.` as well as imported via `libsh use`.
+Place `libsh guard && return 0` at the top of every library file so it can never be parsed twice—even if sourced directly via `.` as well as imported via `libsh source`.
 
-Inside nested libraries, use `libsh use` for public cross-folder modules and `libsh use --rel` (`-r`) for private sibling helpers:
+Inside nested libraries, use `libsh source` for public cross-folder modules and `libsh source --rel` (`-r`) for private sibling helpers:
 
 ```bash
 # audio/faderport.bash
 libsh guard && return 0
 
-libsh use core/msg          # load public cross-folder dependency
-, use --rel _codecs         # load private sibling helper (audio/_codecs.bash or .sh)
+libsh source core/msg          # load public cross-folder dependency
+, . --rel _codecs              # load private sibling helper (audio/_codecs.bash or .sh)
 
 audio_convert() {
 	msg_info "Converting track" "$1"
@@ -174,7 +174,7 @@ audio_convert() {
 }
 ```
 
-If you later move `audio/` to `plugins/audio/`, `, use --rel _codecs` continues working without touching a single line of code.
+If you later move `audio/` to `plugins/audio/`, `, . --rel _codecs` continues working without touching a single line of code.
 
 ---
 
@@ -184,7 +184,7 @@ LibSH favours a flat, top-level domain layout (in the LibSH project, in folder `
 
 * **Keep `core/` for universal primitives:** Foundational helpers such as `core/msg` and `core/env` live in `core/` so every script and higher-level module can rely on them with minimal typing.
 * **Use flat top-level domain folders:** Domains like `audio/`, `video/`, `image/`, `shm/`, `text/`, and `web/` sit directly in `LIBSH_PATH`. A flat first-level layout gives an immediate overview with a plain `ls` and avoids unnecessary nesting (`media/audio/...`).
-* **Split large modules with `_private` helpers first:** Before introducing subdirectories, factor internal helpers into underscore-prefixed sibling files (for example, `audio/_pw_nodes.bash`) and load them with `libsh use --rel _pw_nodes`.
+* **Split large modules with `_private` helpers first:** Before introducing subdirectories, factor internal helpers into underscore-prefixed sibling files (for example, `audio/_pw_nodes.bash`) and load them with `libsh source --rel _pw_nodes`.
 
 ---
 
@@ -211,10 +211,10 @@ ln -s libsh "\$DIR/,"
 
 ### Core Commands (`libsh <command>` or `, <command>`)
 
-#### `libsh use [-r|--rel] <module>...`
+#### `libsh source [-r|--rel] <module>...` `, . [-r|--rel] <module>...`
 Loads one or more modules with zero-subshell caching. Extensions are inferred automatically if omitted (tries `.bash`, then `.sh`).
-* **Global search (`libsh use core/msg`):** Searches directories in `LIBSH_PATH` in order. Use this for public libraries across folders to avoid brittle `../../` relative paths.
-* **Caller-anchored search (`libsh use --rel _codecs`):** Resolves relative to the physical directory of the file calling `libsh use`. Ideal for private sub-libraries sitting alongside a parent module.
+* **Global search (`libsh source core/msg`):** Searches directories in `LIBSH_PATH` in order. Use this for public libraries across folders to avoid brittle `../../` relative paths.
+* **Caller-anchored search (`libsh source --rel _codecs`):** Resolves relative to the physical directory of the file calling `libsh source`. Ideal for private sub-libraries sitting alongside a parent module.
 
 #### `libsh guard`
 Zero-boilerplate include guard for library files. Computes the caller's canonical guard variable from `BASH_SOURCE` without subshells:

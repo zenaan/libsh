@@ -58,10 +58,10 @@ printf 'Running circular dependency test suite...\n'
 # 1. Direct self-dependency (self_loop -> self_loop)
 cat > "$SANDBOX/proj/lib/self_loop.bash" <<'EOF'
 libsh guard && return 0
-libsh use self_loop
+libsh source self_loop
 EOF
 
-run_libsh 'libsh use self_loop'
+run_libsh 'libsh source self_loop'
 assert_eq "1a. Direct self-dependency exits with status 1" "1" "$rc"
 assert_contains "1b. Reports circular dependency error header" \
 	"Circular dependency detected:" "$RUN_OUT"
@@ -71,15 +71,15 @@ assert_contains "1c. Reports self-loop import chain" \
 # 2. Two-module cycle (alpha -> beta -> alpha)
 cat > "$SANDBOX/proj/lib/alpha.bash" <<'EOF'
 libsh guard && return 0
-libsh use beta
+libsh source beta
 EOF
 
 cat > "$SANDBOX/proj/lib/beta.bash" <<'EOF'
 libsh guard && return 0
-libsh use alpha
+libsh source alpha
 EOF
 
-run_libsh 'libsh use alpha'
+run_libsh 'libsh source alpha'
 assert_eq "2a. Two-step cycle exits with status 1" "1" "$rc"
 assert_contains "2b. Reports full two-step import chain" \
 	"alpha.bash -> $SANDBOX/proj/lib/beta.bash -> $SANDBOX/proj/lib/alpha.bash" "$RUN_OUT"
@@ -87,15 +87,15 @@ assert_contains "2b. Reports full two-step import chain" \
 # 3. Relative import cycle (rel_a -> --rel rel_b -> --rel rel_a)
 cat > "$SANDBOX/proj/lib/rel_a.bash" <<'EOF'
 libsh guard && return 0
-libsh use --rel rel_b
+libsh source --rel rel_b
 EOF
 
 cat > "$SANDBOX/proj/lib/rel_b.bash" <<'EOF'
 libsh guard && return 0
-libsh use --rel rel_a
+libsh source --rel rel_a
 EOF
 
-run_libsh 'libsh use rel_a'
+run_libsh 'libsh source rel_a'
 assert_eq "3a. Relative import cycle exits with status 1" "1" "$rc"
 assert_contains "3b. Reports full relative import chain" \
 	"rel_a.bash -> $SANDBOX/proj/lib/rel_b.bash -> $SANDBOX/proj/lib/rel_a.bash" "$RUN_OUT"
@@ -104,7 +104,7 @@ assert_contains "3b. Reports full relative import chain" \
 RUN_OUT="$(
 	bash -c '
 		. "'"$SANDBOX"'/proj/libsh.bash"
-		libsh use alpha 2>/dev/null || true
+		libsh source alpha 2>/dev/null || true
 		printf "loading=%d stack=%d loaded=%d" \
 			"${#_LIBSH_LOADING[@]}" "${#_LIBSH_LOAD_STACK[@]}" "${#_LIBSH_LOADED[@]}"
 	'

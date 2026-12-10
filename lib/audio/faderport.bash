@@ -10,7 +10,7 @@
 
 libsh guard && return 0
 
-libsh use core/msg audio/audio
+libsh source core/msg audio/audio
 
 : "${FP_PORT:=FaderPort}"
 

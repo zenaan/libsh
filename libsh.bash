@@ -4,8 +4,8 @@
 # @file libsh.bash
 # @brief Fast zero-fork GNU Bash 4.3+ module/dependency loader and tracker.
 # @description
-#   Provides hierarchical module importing (`libsh use`), relative helper
-#   loading (`libsh use --rel`), zero-boilerplate include guards (`libsh guard`),
+#   Provides hierarchical module importing (`libsh source | .`), relative helper
+#   loading (`libsh source --rel`), zero-boilerplate include guards (`libsh guard`),
 #   circular dependency detection, dependency graph inspection (`libsh {list|tree}`),
 #   and interactive module reloading (`libsh reload`).
 
@@ -265,7 +265,7 @@ _libsh_caller() {
 
 # Load a library via LIBSH_HOME or LIBSH_PATH - infers .bash then .sh if omitted
 # (zero subshells on cached or direct hits)
-_libsh_use() {
+_libsh_source() {
 	local rel=0
 
 	case "${1:-}" in
@@ -276,14 +276,14 @@ _libsh_use() {
 	esac
 
 	if [[ $# -eq 0 ]]; then
-		printf 'Usage: libsh use [-r|--rel] <module>...\n' >&2
+		printf 'Usage: libsh source [-r|--rel] <module>...\n' >&2
 		return 1
 	fi
 
 	if (( rel )); then
 		local mod=""
 		for mod in "$@"; do
-			_libsh_use_rel "$mod" || return 1
+			_libsh_source_rel "$mod" || return 1
 		done
 		return 0
 	fi
@@ -300,7 +300,7 @@ _libsh_use() {
 		fi
 
 		if ! _libsh_find_lib target "$req"; then
-			printf 'FATAL: libsh use cannot locate "%s" (LIBSH_PATH=%s)\n' \
+			printf 'FATAL: libsh source (.) cannot locate "%s" (LIBSH_PATH=%s)\n' \
 				"$req" "${LIBSH_PATH:-<unset>}" >&2
 			return 1
 		fi
@@ -311,11 +311,11 @@ _libsh_use() {
 
 # Load a library relative to the directory of the calling file - infers .bash then .sh if omitted
 # (zero subshells on normal paths)
-_libsh_use_rel() {
+_libsh_source_rel() {
 	local req="$1" caller_file="" bash_source=""
 	_libsh_caller bash_source
 	if [[ "$bash_source" == "<main>" ]]; then
-		printf 'FATAL: libsh use --rel cannot be used from an interactive shell.\n' >&2
+		printf 'FATAL: libsh source --rel cannot be used from an interactive shell.\n' >&2
 		return 1
 	fi
 	_libsh_resolve_path caller_file "$bash_source" || return 1
@@ -339,7 +339,7 @@ _libsh_use_rel() {
 	fi
 
 	if [[ -z "$target" ]]; then
-		printf 'FATAL: libsh use rel cannot read "%s" (.bash/.sh)\n' "$base" >&2
+		printf 'FATAL: libsh source --rel cannot read "%s" (.bash/.sh)\n' "$base" >&2
 		return 1
 	fi
 
@@ -433,30 +433,30 @@ _libsh_list_tree() {
 
 _libsh_list() {
 	if [[ $# -eq 0 ]]; then
-		printf 'Usage: libsh list <used|tree>  # "loaded" is an alias for "used"\n' >&2
+		printf 'Usage: libsh list <.|sourced|tree>  # "loaded" and "." are alias for "sourced"\n' >&2
 		return 1
 	fi
     local subcmd="${1:-}"
     shift || return 1
 
     case "$subcmd" in
-        used|loaded|use) _libsh_list_loaded "$@" ;;
+        sourced|loaded|source) _libsh_list_loaded "$@" ;;
         tree) _libsh_list_tree "$@" ;;
         *) [[ -z "$subcmd" ]] || printf 'libsh list: unknown sub-command: %s\n' "$subcmd" >&2; return 1 ;;
     esac
 }
 
 # @description Core LibSH module loader and dependency manager dispatcher.
-#   Also exposed via the zero-friction `,` shorthand function (for example,
-#   `, use core/msg` is identical to `libsh use core/msg`).
+#   Also exposed via the zero-friction `,` alias for `libsh` and `.` alias for
+#   `source` (e.g `, . core/msg` is identical to `libsh source core/msg`).
 #
 # @example
 #   . /path/to/libsh.bash
-#   libsh use core/msg core/trap
-#   , use shm/state
+#   , . core/msg core/trap shm/state
+#   , list .
 #   , list tree
 #
-# @arg $1 string Subcommand: `use`, `guard`, `reload`, `list` (`ls`), or `version` (`--version`, `-V`).
+# @arg $1 string Subcommand: `source` (`.`), `guard`, `reload`, `list` (`ls`), or `version` (`--version`, `-V`).
 # @arg $@ any Additional arguments passed to the chosen subcommand.
 #
 # @stdout Version string when called with `version`, or dependency output when called with `list`.
@@ -466,13 +466,13 @@ _libsh_list() {
 # @exitcode 1 Invalid subcommand, missing module, circular dependency detected, or first-time `libsh guard` pass.
 libsh() {
 	if [[ $# -eq 0 ]]; then
-		printf 'Usage: libsh <use|guard|reload|ls|list> [args...]\n' >&2
+		printf 'Usage: libsh <.|source|guard|reload|ls|list> [args...]\n' >&2
 		return 1
 	fi
 	local subcmd="$1"
 	shift
 	case "$subcmd" in
-		use)      _libsh_use    "$@" ;;
+		.|source|use) _libsh_source    "$@" ;;
 		guard)    _libsh_guard  "$@" ;;
 		reload)   _libsh_reload "$@" ;;
 		list|ls)  _libsh_list   "$@" ;;
@@ -489,8 +489,11 @@ libsh() {
 # @description Zero-friction shorthand alias for `libsh`, works in both scripts and (relevantly) interactive shells.
 #
 # @example
-#   , use core/msg
+#   , source core/msg
 #   , reload core/msg
+#   , . core/msg
+#   , ls .
+#   , ls tree
 #
 # @arg $@ any Subcommand and arguments forwarded directly to `libsh`.
 # @see libsh

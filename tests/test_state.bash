@@ -54,7 +54,7 @@ run_state() {
 	rc=0
 	RUN_OUT="$(
 		{
-			printf 'set -euo pipefail\n. "%s/proj/libsh.bash"\nlibsh use shm/state\n' "$SANDBOX"
+			printf 'set -euo pipefail\n. "%s/proj/libsh.bash"\nlibsh source shm/state\n' "$SANDBOX"
 			cat
 		} | bash -s 2>&1
 	)" || rc=$?

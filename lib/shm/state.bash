@@ -21,7 +21,7 @@
 
 libsh guard && return 0
 
-libsh use core/msg
+libsh source core/msg
 
 # Read state from <state_file> into <out_var>, initializing with <default_val>
 # if missing or empty. Zero subshells on normal reads.

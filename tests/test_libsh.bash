@@ -59,8 +59,8 @@ EOF
 cat > "$SANDBOX/proj/lib/audio/faderport.bash" <<'EOF'
 libsh guard && return 0
 AUDIO_LOAD_COUNT=$(( ${AUDIO_LOAD_COUNT:-0} + 1 ))
-, use core/msg
-, use --rel _codecs
+, source core/msg
+, source --rel _codecs
 audio_info() { msg_info "Codec:" "$(codec_name)"; }
 EOF
 
@@ -74,7 +74,7 @@ EOF
 cat > "$SANDBOX/proj/lib/media/audio/dsp/eq.bash" <<'EOF'
 libsh guard && return 0
 EQ_LOAD_COUNT=$(( ${EQ_LOAD_COUNT:-0} + 1 ))
-, use --rel _filters
+, source --rel _filters
 eq_preset() { printf 'eq:%s' "$(eq_filter)"; }
 EOF
 
@@ -130,12 +130,12 @@ set -euo pipefail
   || exit 1
 
 # Require modules multiple times (both with and without extensions, via libsh and ',')
-libsh use core/msg
-, use audio/faderport.bash
-, use core/msg.bash
-libsh use --rel ../lib/audio/faderport
+libsh source core/msg
+, source audio/faderport.bash
+, source core/msg.bash
+libsh source --rel ../lib/audio/faderport
 
-# Direct sourcing after libsh use must also be blocked by libsh guard
+# Direct sourcing after libsh source must also be blocked by libsh guard
 . "${LIBSH_HOME}/lib/audio/faderport.bash"
 
 printf 'AUDIO_LOADS=%d CODEC_LOADS=%d\n' "$AUDIO_LOAD_COUNT" "$CODEC_LOAD_COUNT"
@@ -143,36 +143,36 @@ audio_info
 msg_text "plain-stdout-line"
 
 if [[ -n "${TEST_SAME_BASENAME:-}" ]]; then
-	, use core/utils audio/utils
+	, source core/utils audio/utils
 	printf 'UTILS=%s+%s\n' "$(core_util)" "$(audio_util)"
 	printf 'GUARDS=%s,%s\n' "${_LIBSH_GUARD_CORE_UTILS:-0}" "${_LIBSH_GUARD_AUDIO_UTILS:-0}"
 fi
 
 if [[ -n "${TEST_DEEP:-}" ]]; then
-	, use media/audio/dsp/eq
-	, use media/audio/dsp/eq.bash
+	, source media/audio/dsp/eq
+	, source media/audio/dsp/eq.bash
 	printf 'DEEP=%s LOADS=%d GUARD=%s\n' \
 		"$(eq_preset)" "$EQ_LOAD_COUNT" "${_LIBSH_GUARD_MEDIA_AUDIO_DSP_EQ:-0}"
 fi
 
 if [[ -n "${TEST_EXT:-}" ]]; then
-	, use ext-mod
+	, source ext-mod
 	printf 'EXT=%s\n' "$(ext_hello)"
 fi
 
 if [[ -n "${TEST_POSIX:-}" ]]; then
-	, use core/posix-only
+	, source core/posix-only
 	printf 'POSIX=%s\n' "$(posix_fn)"
 fi
 
 if [[ -n "${TEST_STEM_WARN:-}" ]]; then
-	, use core/dual-mod
-	, use core/dual-mod.sh
+	, source core/dual-mod
+	, source core/dual-mod.sh
 	printf 'DUAL=%s\n' "$(dual_fn)"
 fi
 
 if [[ -n "${TEST_RELOAD:-}" ]]; then
-	, use core/reloadable
+	, source core/reloadable
 	before="$(reload_ver)"
 	# Modify the file on disk and reload it
 	cat > "${LIBSH_HOME}/lib/core/reloadable.bash" <<'MODEOF'
@@ -234,7 +234,7 @@ else
 fi
 
 # Test 7: Trailing whitespace stripped when optional args omitted
-single_arg_out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , use core/msg; msg_info "OnlyOneArg"' 2>&1)"
+single_arg_out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , source core/msg; msg_info "OnlyOneArg"' 2>&1)"
 assert_eq "7. No trailing whitespace on single-arg msg_info" "INFO:  OnlyOneArg" "$single_arg_out"
 
 # Test 8: LIBSH_PATH lookup (with extensionless request)
@@ -249,12 +249,12 @@ assert_contains "9c. Full dependency graph records audio -> msg edge" "faderport
 
 # Test 10: Extensionless .sh POSIX fallback inference (when no .bash exists)
 out="$(TEST_POSIX=1 "$SANDBOX/proj/bin/app.bash" 2>&1)" || true
-assert_contains "10. Extensionless use falls back to .sh when no .bash exists" "POSIX=posix-ok" "$out"
+assert_contains "10. Extensionless source falls back to .sh when no .bash exists" "POSIX=posix-ok" "$out"
 
 # Test 11 & 12: .bash takes precedence over .sh, and stem collision warns and skips .sh
 out="$(TEST_STEM_WARN=1 "$SANDBOX/proj/bin/app.bash" 2>&1)" || true
 assert_contains "11. Cross-extension stem collision emits warning" "WARN:  libsh skipping" "$out"
-assert_contains "12. Extensionless use prefers .bash over .sh and preserves it" "DUAL=bash-impl" "$out"
+assert_contains "12. Extensionless source prefers .bash over .sh and preserves it" "DUAL=bash-impl" "$out"
 
 # Test 13: Interactive module hot-reloading via libsh reload (with libsh guard)
 out="$(TEST_RELOAD=1 "$SANDBOX/proj/bin/app.bash" 2>&1)" || true

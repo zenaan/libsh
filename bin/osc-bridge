@@ -21,7 +21,7 @@ _self="${BASH_SOURCE[0]}"
 #  || . "/opt/libsh/libsh.bash" \
 #  || exit 1
 
-libsh use core/trap core/msg audio/faderport
+libsh source core/trap core/msg audio/faderport
 
 CARLA_OSC_URL="${CARLA_OSC_URL:-osc.tcp://127.0.0.1:22752}"
 LISTENER_PORT="${LISTENER_PORT:-9752}"

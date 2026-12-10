@@ -9,16 +9,16 @@ __libsh_complete() {
 
 	# 1. Complete top-level subcommand
 	if [[ $cword -eq 1 ]]; then
-		mapfile -t COMPREPLY < <(compgen -W "use guard reload list ls version --version -V" -- "$cur")
+		mapfile -t COMPREPLY < <(compgen -W ". source guard reload list ls version --version -V" -- "$cur")
 		return 0
 	fi
 
 	local subcmd="${COMP_WORDS[1]}"
 
 	case "$subcmd" in
-		use|reload)
-			# Allow `libsh use -r <Tab>` or `libsh use --rel <Tab>`
-			if [[ "$subcmd" == "use" && $cword -eq 2 && "$cur" == -* ]]; then
+		.|source|reload)
+			# Allow `libsh source -r <Tab>` or `libsh source --rel <Tab>`
+			if [[ "$subcmd" == "." || "$subcmd" == "source" && $cword -eq 2 && "$cur" == -* ]]; then
 				mapfile -t COMPREPLY < <(compgen -W "-r --rel" -- "$cur")
 				return 0
 			fi

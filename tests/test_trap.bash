@@ -51,7 +51,7 @@ unset LIBSH_PATH
 # Runs snippet in an isolated child bash process, populating RUN_OUT and rc
 run_trap() {
 	rc=0
-	RUN_OUT="$(bash -c 'set -euo pipefail; . "'"$SANDBOX"'/proj/libsh.bash"; libsh use core/trap; '"$1" 2>&1)" || rc=$?
+	RUN_OUT="$(bash -c 'set -euo pipefail; . "'"$SANDBOX"'/proj/libsh.bash"; libsh source core/trap; '"$1" 2>&1)" || rc=$?
 }
 
 printf 'Running core/trap test suite...\n'

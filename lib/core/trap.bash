@@ -8,7 +8,8 @@
 #  - trap_init                    Install EXIT/INT/TERM handlers - called automatically by trap_on_exit()
 #
 # Usage example:
-#   libsh use "core/trap"
+#   libsh source core/trap  # (canonical)
+#   , . core/trap           # (alternative short form)
 #   cleanup_tmp() { rm -rf -- "$TMP_DIR"; }
 #   trap_on_exit cleanup_tmp
 

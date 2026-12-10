@@ -21,7 +21,7 @@ _self="${BASH_SOURCE[0]}"
 #  || . "/opt/libsh/libsh.bash" \
 #  || exit 1
 
-libsh use core/msg audio/faderport
+libsh source core/msg audio/faderport
 
 readonly APP_NAME="${0##*/}"
 
