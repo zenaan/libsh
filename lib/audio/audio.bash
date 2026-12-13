@@ -267,22 +267,23 @@ _step_toggle_state() {
 	return 0
 }
 
-# apply volume to carla rack
+# Apply volume to Carla rack
 set_volume_rack() {
-	local vol="${1:-DEFAULT_VOLUME}"
+	local vol="${1:-$DEFAULT_VOLUME}"
 	local hex=""
-	if carla_check_port; then
+	(( ${carla_connected:-1} == 1 )) && {
 		printf -v hex "%02X" "$vol"
 		_carla_midi_send "$CARLA_MCHAN_MASTER_VOL $CARLA_CC_MASTER_VOL $hex" || true
-	fi
+	}
 }
 
-# apply volume to faderport
+# Apply volume to FaderPort motor fader
 set_volume_fader() {
-	local vol="${1:-DEFAULT_VOLUME}"
-	if (( vol != previous )) && [[ "$source" != "from_fader" && -n "${FP_PORT:-}" ]] && declare -F _fp_vol_to_hex >/dev/null; then
+	local vol="${1:-$DEFAULT_VOLUME}"
+	local fp_hex=""
+	if [[ -n "${FP_PORT:-}" ]] && declare -F _fp_vol_to_hex >/dev/null; then
 		_fp_vol_to_hex fp_hex "$vol"
-		_carla_midi_send "$fp_hex" || true
+		aseqsend -p "$FP_PORT" "$fp_hex" 2>/dev/null || true
 	fi
 }
 
@@ -317,26 +318,24 @@ set_volume() {
 	state_set "$VOLUME_STATE_FILE" "$vol"
 	printf 'Volume - %s - %s\n' "$target" "$vol"
 
-	if [[ $source != from_rack ]]; then
-		set_volume_rack "$vol" || true
-	elif [[ $source != from_fader ]]; then
-		set_volume_fader "$vol" || true
-	fi
+	[[ $source != from_rack && $source != from_rack_clamped ]] && { set_volume_rack "$vol" || true; }
+	[[ $source != from_fader ]] && { set_volume_fader "$vol" || true; }
+	return 0
 }
 
 # apply stereo pan to carla rack
 stereo_pan_rack() {
-	local pan="${1:-DEFAULT_PAN}"
+	local pan="${1:-$DEFAULT_PAN}"
 	local hex=""
-	if carla_check_port; then
+	(( ${carla_connected:-1} == 1 )) && {
 		printf -v hex "%02X" "$pan"
 		_carla_midi_send "$CARLA_MCHAN_MASTER_VOL 0A $hex" || true
-	fi
+	}
 }
 
 # apply stereo pan to faderport
 stereo_pan_fader() {
-	local pan="${1:-DEFAULT_PAN}"
+	local pan="${1:-$DEFAULT_PAN}"
 	local state=0
 	(( pan == PAN_VAL_CENTER )) && state=1
 	set_led 17 "$state"
@@ -371,30 +370,28 @@ stereo_pan() {
 	state_set "$PAN_STATE_FILE" "$pan"
 	printf 'Pan - %s - %s\n' "$action" "$pan"
 
-	if [[ $source != from_rack ]]; then
-		stereo_pan_rack "$pan" || true
-	elif [[ $source != from_fader ]]; then
-		stereo_pan_fader "$pan" || true
-	fi
+	[[ $source != from_rack ]] && { stereo_pan_rack "$pan" || true; }
+	stereo_pan_fader "$pan" || true
+	return 0
 }
 
 # apply mute to carla rack/os - need config on destination
 set_mute_rack() {
-	local muted="${1:-DEFAULT_MUTE}"
+	local muted="${1:-$DEFAULT_MUTE}"
 	if [[ -z "$_CARLA_SINK_ID" ]]; then
 		# is this necessary?
 		get_carla_sink_id _CARLA_SINK_ID || true
 	fi
 	wpctl set-mute @DEFAULT_AUDIO_SINK@ "$muted" &
-	if carla_check_port; then
+	(( ${carla_connected:-1} == 1 )) && {
 		[[ -z "$_CARLA_SINK_ID" ]] && { get_carla_sink_id _CARLA_SINK_ID || true; }
 		[[ -n "$_CARLA_SINK_ID" ]] && wpctl set-mute "$_CARLA_SINK_ID" "$muted" &
-	fi
+	}
 }
 
 # apply mute to faderport
 set_mute_fader() {
-	local muted="${1:-DEFAULT_MUTE}"
+	local muted="${1:-$DEFAULT_MUTE}"
 	set_led 18 "$muted"
 }
 
@@ -407,26 +404,24 @@ set_mute() {
 	_step_toggle_state muted "$action" "$MUTE_STATE_FILE" "$DEFAULT_MUTE" "Mute" || rc=$?
 	(( rc != 0 )) && return $(( rc == 1 ? 0 : 1 ))
 
-	if [[ $source != from_rack ]]; then
-		set_mute_rack "$muted" || true
-	elif [[ $source != from_fader ]]; then
-		set_mute_fader "$muted" || true
-	fi
+	[[ $source != from_rack ]] && { set_mute_rack "$muted" || true; }
+	set_mute_fader "$muted" || true
+	return 0
 }
 
 # apply compressor1 to carla rack
 set_compressor1_rack() {
-	local enabled="${1:-DEFAULT_COMP1}"
+	local enabled="${1:-$DEFAULT_COMP1}"
 	local hex=""
-	if carla_check_port; then
+	(( ${carla_connected:-1} == 1 )) && {
 		(( enabled )) && hex="7F" || hex="00"
 		_carla_midi_send "$CARLA_MCHAN_COMP1 11 $hex" || true
-	fi
+	}
 }
 
 # apply compressor1 to faderport
 set_compressor1_fader() {
-	local enabled="${1:-DEFAULT_COMP1}"
+	local enabled="${1:-$DEFAULT_COMP1}"
 	set_led 1 "$enabled"
 }
 
@@ -439,28 +434,25 @@ set_compressor1() {
 	_step_toggle_state enabled "$action" "$COMP1_STATE_FILE" "$DEFAULT_COMP1" "Compressor1" || rc=$?
 	(( rc != 0 )) && return $(( rc == 1 ? 0 : 1 ))
 
-	if [[ $source != from_rack ]]; then
-		set_compressor1_rack "$enabled" || true
-	elif [[ $source != from_fader ]]; then
-		set_compressor1_fader "$enabled" || true
-	fi
+	[[ $source != from_rack ]] && { set_compressor1_rack "$enabled" || true; }
+	set_compressor1_fader "$enabled" || true
+	return 0
 }
 
 # apply channel to carla rack
 set_abx_channel_rack() {
-	local channel="${1:-DEFAULT_CHANNEL1}"
+	local channel="${1:-$DEFAULT_CHANNEL1}"
 	local cc=0 hex=""
-
-	if carla_check_port; then
+	(( ${carla_connected:-1} == 1 )) && {
 		cc=$(( channel * 26 ))
 		printf -v hex "%02X" "$cc"
 		_carla_midi_send "$CARLA_MCHAN_ABX 10 $hex" || true
-	fi
+	}
 }
 
 # apply channel to faderport
 set_abx_channel_fader() {
-	local channel="${1:-DEFAULT_CHANNEL1}"
+	local channel="${1:-$DEFAULT_CHANNEL1}"
 	set_led 22 $(( channel == DEFAULT_CHANNEL1 ))
 }
 
@@ -483,12 +475,10 @@ set_abx_channel() {
 	state_set "$CHANNEL_STATE_FILE" "$channel"
 	printf 'LSP A/B Channel - %s - channel=%s - %s\n' "$action" "$channel" "${abx_channel_names[$channel]}"
 
-	if [[ $source != from_rack ]]; then
-		set_abx_channel_rack "$channel" || true
-	elif [[ $source != from_fader ]]; then
-		set_abx_channel_fader "$channel" || true
-	fi
+	[[ $source != from_rack ]] && { set_abx_channel_rack "$channel" || true; }
+	set_abx_channel_fader "$channel" || true
 
-	(( previous != -1 )) && set_mute off
+	(( previous != -1 )) && set_mute off "from_script"
+	return 0
 }
 

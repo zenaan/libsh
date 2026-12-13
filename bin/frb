@@ -1,0 +1,546 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
+# SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
+
+# frb - unified Faderport Classic V1 - Carla (OSC) - util script - bridge script.
+# Connect a PreSonus Faderport Classic V1 (midi device) to a Linux Carla effects rack.
+# There are no options but for version|help .
+
+# Dependendencies: libsh aseqdump aseqsend oscdump oscsend pw-link stdbuf
+
+# Architecture overview:
+#
+# 4 clear links, 1 event-driven multiplexed stream (zero polling)
+#
+# Combining fprack-bridge and oscfp-bridge into a single frb daemon eliminates
+# cross-process races, duplicate carla_check_port polling, and split state caches.
+# (LibSH shm/state still provides atomic tmpfs state files for external CLI tools.)
+#
+# Instead of polling file descriptors with `read -t`, three blocking kernel-scheduled
+# producers feed tagged lines (`FP ...`, `OSC ...`, `TICK`) into a single pipe:
+#
+# Link        Direction  Transport                           Health / Reconnect Rule
+# ----------  ---------  ----------------------------------  -------------------------------------------------------
+# frb > rack  Outbound   aseqsend -p "$CARLA_PORT" + pw-link Checked on TICK; re-syncs all 5 states when Carla starts.
+# frb < rack  Inbound    oscdump TCP listener -> OSC stream  Stays open permanently; re-sends /register on Carla 0->1.
+# frb > fp    Outbound   aseqsend -p "$FP_PORT"              Kept alive by _fp_keepalive_usb_out; inits on FP connect.
+# frb < fp    Inbound    aseqdump -p "$FP_PORT" -> FP stream Self-healing subshell emits FP CONNECTED / DISCONNECTED.
+
+# Notes:
+#  - Bridges FaderPort 10-bit fader -> Carla master volume CC (capped at MAX_DB).
+#
+#  - Inspect incoming FaderPort MIDI events: aseqdump -p "FaderPort"
+#
+#  - Inspect outgoing MIDI Through events:  aseqdump -p "Midi Through"
+#
+#  - Zero polling in the main loop: read -r tag payload <&"$mux_fd" blocks
+#    inside the Linux kernel until aseqdump or oscdump flushes a line—giving
+#    instant fader response with near-zero idle CPU.
+#
+#  - All state lives in one process: Because handle_fp_event, handle_osc_event,
+#    and _sync_carla_links all run inside the main shell (the background
+#    subshells only forward raw text lines), fader_touched, _CACHED_VOL,
+#    fp_connected, carla_connected, and _LED_STATE never go out of sync or
+#    suffer cross-process races.
+#
+#  - Clean self-healing hotplug: Unplugging/replugging the FaderPort or
+#    closing/reopening Carla automatically tears down and rebuilds just that
+#    link (CONNECTED / DISCONNECTED or _sync_carla_links) and re-syncs all 5
+#    parameters (volume, pan, mute, compressor1, abx_channel).
+
+set -euo pipefail
+
+# Bootstrap libsh relative to this executable (supports symlinks and $PATH)
+_self="${BASH_SOURCE[0]}"
+[[ -L "$_self" ]] && _self="$(readlink -f -- "$_self")"
+[[ "$_self" != */* ]] && _self="./$_self"
+# shellcheck source=../libsh.bash
+. "${_self%/*}/../libsh.bash" && unset _self
+
+# In an independently distributed script depending on a LibSH install, use the following:
+# . "${LIBSH_HOME:-${XDG_DATA_HOME:-${HOME:+$HOME/.local/share}}/libsh}/libsh.bash" 2>/dev/null \
+#   || . "/usr/local/share/libsh/libsh.bash" 2>/dev/null \
+#   || . "/opt/libsh/libsh.bash" \
+#   || exit 1
+
+libsh source core/msg core/trap audio/faderport
+
+readonly APP_NAME="${0##*/}"
+readonly FRB_VERSION="0.2.0"
+
+CARLA_OSC_URL="${CARLA_OSC_URL:-osc.tcp://127.0.0.1:22752}"
+LISTENER_PORT="${LISTENER_PORT:-9752}"
+LISTENER_URL="osc.tcp://127.0.0.1:${LISTENER_PORT}/"
+CARLA_HEALTH_INTERVAL="${CARLA_HEALTH_INTERVAL:-2}"
+
+# Connection states: -1 = initial, 0 = disconnected, 1 = connected
+fp_connected=-1
+carla_connected=-1
+
+# FaderPort input state
+last_note=-1
+fader_touched=0
+fader_msb=0
+
+# Carla OSC plugin slot IDs (populated via ENGINE_CALLBACK_PLUGIN_ADDED)
+id_comp1=""
+id_abx=""
+id_sbc=""
+
+# Multiplexed stream FD and background producer PIDs
+mux_fd=""
+osc_feeder_pid=""
+fp_feeder_pid=""
+tick_feeder_pid=""
+
+_cleanup_frb() {
+	rm -f -- "$FADER_TOUCH_LOCK"
+	oscsend "$CARLA_OSC_URL" /unregister s "$LISTENER_URL" 2>/dev/null || true
+
+	local pid=""
+	for pid in "$osc_feeder_pid" "$fp_feeder_pid" "$tick_feeder_pid"; do
+		if [[ -n "$pid" ]]; then
+			pkill -P "$pid" 2>/dev/null || true
+			kill "$pid" 2>/dev/null || true
+		fi
+	done
+
+	if [[ -n "$mux_fd" ]]; then
+		exec {mux_fd}<&- 2>/dev/null || true
+		mux_fd=""
+	fi
+
+	if (( fader_touched )) && [[ -n "${_CACHED_VOL:-}" ]]; then
+		state_set "$VOLUME_STATE_FILE" "$_CACHED_VOL"
+	fi
+}
+
+# Keep PipeWire's USB-MIDI OUT stream awake so FaderPort LEDs & motor fader work even when Carla is closed
+_fp_keepalive_usb_out() {
+	local line="" fp_in=""
+	while IFS= read -r line; do
+		if [[ "$line" == *"$FP_PORT"* && "$line" == *"(playback)"* ]]; then
+			fp_in="$line"
+			break
+		fi
+	done < <(pw-link -i 2>/dev/null)
+
+	if [[ -n "$fp_in" ]]; then
+		pw-link "Midi-Bridge:Midi Through Port-1 (capture)" "$fp_in" 2>/dev/null || true
+	fi
+	return 0
+}
+
+# Link health: frb > rack & frb < rack
+_sync_carla_links() {
+	if carla_check_port; then
+		if (( carla_connected != 1 )); then
+			msg_info "Connected to Carla" "(Carla:events-in via '$CARLA_PORT')"
+			carla_connected=1
+			id_comp1=""
+			id_abx=""
+			id_sbc=""
+			#sleep 0.2
+			#oscsend "$CARLA_OSC_URL" /unregister s "$LISTENER_URL" 2>/dev/null || true
+			oscsend "$CARLA_OSC_URL" /register s "$LISTENER_URL" 2>/dev/null || true
+
+			if (( fp_connected == 1 )); then
+				fp_init_states || true
+			fi
+		fi
+	else
+		if (( carla_connected == 1 )); then
+			msg_warn "Disconnected from Carla" "(Carla:events-in lost; waiting for Carla...)"
+			carla_connected=0
+			(( fp_connected == 1 )) && _fp_keepalive_usb_out
+		elif (( carla_connected == -1 )); then
+			msg_warn "Carla not running:" "'Carla:events-in' not found (waiting for Carla...)"
+			carla_connected=0
+		fi
+	fi
+	return 0
+}
+
+handle_button() {
+	local note="$1"
+	local state="$2"   # 1 = pressed, 0 = released
+	local extra="${3:-}"
+
+	# Momentary button LEDs (0..23)
+	if (( note >= 0 && note <= 23 )) && [[ "${fp_note_toggles[$note]:-0}" == "1" ]]; then
+		set_led "$note" "$state"
+	fi
+
+	if (( state == 1 )) && [[ "$last_note" != "$note" && -v fp_notes["$note"] ]]; then
+		msg_info "fp $note:" "${fp_notes["$note"]}"
+	elif (( ${DEBUG:-0} > 0 )) && [[ -v fp_notes["$note"] ]]; then
+		msg_debug "fp $note:" "${fp_notes["$note"]}"
+	fi
+
+	case "$note" in
+		# Capacitive fader cap touch sensor:
+		127) if (( state == 1 )); then
+				msg_debug "${fp_notes["200"]}" "tap (vol=$extra)"
+			else
+				msg_debug "${fp_notes["200"]}" "release (vol=$extra)"
+			fi
+			;;
+		150) stereo_pan right "from_fader" ;;                                   # Rotary knob turned right/clockwise
+		151) stereo_pan left "from_fader" ;;                                    # Rotary knob turned left/counterclockwise
+		18)  (( state == 1 )) && set_mute toggle "from_fader" ;;                # Mute
+		17)  (( state == 1 )) && { stereo_pan center "from_fader"; msg_info "Pan" "center"; } ;; # Solo -> Pan center
+		#16)  (( state == 1 )) && : ;;                                          # Rec
+		19)  (( state == 1 )) && playerctl previous & ;;                        # <
+		#20)  (( state == 1 )) && : ;;                                          # Bank
+		21)  (( state == 1 )) && playerctl next & ;;                            # >
+		22)  (( state == 1 )) && set_abx_channel toggle "from_fader" ;;         # Output -> A/B Tester channel toggle
+		#10)  (( state == 1 )) && : ;;                                          # Read
+		#9)   (( state == 1 )) && : ;;                                          # Write
+		#8)   (( state == 1 )) && : ;;                                          # Touch
+		#23)  (( state == 1 )) && : ;;                                          # Off
+		#11)  (( state == 1 )) && : ;;                                          # Mix
+		#12)  (( state == 1 )) && : ;;                                          # Proj
+		#13)  (( state == 1 )) && : ;;                                          # Trns
+		#14)  (( state == 1 )) && : ;;                                          # Undo
+		#2)   (( state == 1 )) && : ;;                                          # Shift
+		1)   (( state == 1 )) && set_compressor1 toggle "from_fader" ;;         # Punch -> toggle Compressor 1
+		#0)   (( state == 1 )) && : ;;                                          # User
+		#15)  (( state == 1 )) && : ;;                                          # Loop
+		#3)   (( state == 1 )) && : ;;                                          # <<
+		#4)   (( state == 1 )) && : ;;                                          # >>
+		5)   (( state == 1 )) && playerctl stop & ;;                            # [] (Stop)
+		6)   (( state == 1 )) && playerctl play-pause & ;;                      # > (Play/Pause)
+		#7)   (( state == 1 )) && : ;;                                          # O (Rec)
+		0|2|3|4|7|8|9|10|11|12|13|14|15|16|20|23) ;; # WARNING: remove any note here when enabled above
+		*)   msg_warn "Unmapped FaderPort note:" "$note (state=$state)" ;;
+	esac
+
+	last_note="$note"
+	return 0
+}
+
+# Handle inbound events from frb < fp
+handle_fp_event() {
+	local payload="$1"
+
+	case "$payload" in
+		"CONNECTED "*)
+			local port_info="${payload#CONNECTED }"
+			fp_connected=1
+			fader_touched=0
+			fader_msb=0
+			msg_info "Connected to FaderPort" "'$FP_PORT'" "(${port_info:-active})"
+			_fp_keepalive_usb_out
+			fp_init && { fp_init_states || true; }
+			return 0
+			;;
+		"DISCONNECTED")
+			if (( fader_touched )) && [[ -n "${_CACHED_VOL:-}" ]]; then
+				set_volume "$_CACHED_VOL" "from_fader" >/dev/null || true
+			fi
+			fader_touched=0
+			rm -f -- "$FADER_TOUCH_LOCK"
+			if (( fp_connected == 1 )); then
+				msg_warn "Disconnected from FaderPort" "'$FP_PORT'" "(waiting to reconnect...)"
+			elif (( fp_connected == -1 )); then
+				msg_warn "Unable to connect to" "'$FP_PORT'" "(not found or busy; waiting...)"
+			fi
+			fp_connected=0
+			return 0
+			;;
+	esac
+
+	local _src="" ev="" sub="" _ch="" _k1="" arg1="" _k2="" arg2=""
+	local vol=0 val10=0 scaled_volume=0 note_num="" state=0
+	local max_cc=${MAX_CC:-127}
+
+	read -r _src ev sub _ch _k1 arg1 _k2 arg2 <<< "$payload"
+	(( ${DEBUG:-0} > 0 )) && msg_debug "[FP -> FRB]" "$_src | $ev | $sub | $_ch | $_k1 | $arg1 | $_k2 | $arg2"
+
+	# 1. Capacitive touch on fader cap (Polyphonic aftertouch note 127, or fallback Note 104)
+	if [[ ( "$ev" == "Polyphonic" && "$sub" == "aftertouch" && "$arg1" == "127," ) || ( "$ev" == "Note" && "$arg1" == "104," ) ]]; then
+		if [[ "$sub" != "off" && "${arg2:-0}" =~ ^[0-9]+$ ]] && (( arg2 > 0 )); then
+			fader_touched=1
+			: > "$FADER_TOUCH_LOCK"
+			get_volume vol || true
+		else
+			fader_touched=0
+			rm -f -- "$FADER_TOUCH_LOCK"
+			vol="${_CACHED_VOL:-$DEFAULT_VOLUME}"
+			state_set "$VOLUME_STATE_FILE" "$vol"
+		fi
+		handle_button 127 "$fader_touched" "$vol" || true
+		return 0
+	fi
+
+	# 2. 10-bit fader movement ONLY while touched
+	if [[ "$ev" == "Control" && "$sub" == "change" ]]; then
+		if [[ "$arg1" == "0," && "${arg2:-}" =~ ^[0-9]+$ ]]; then
+			fader_msb="$arg2"
+		elif [[ "$arg1" == "32," && "${arg2:-}" =~ ^[0-9]+$ ]]; then
+			(( fader_touched == 0 )) && return 0
+
+			val10=$(( (fader_msb << 3) | (arg2 >> 4) ))
+			(( val10 > 1000 )) && val10=1000
+
+			if (( val10 <= 784 )); then
+				scaled_volume=$(( (val10 * 64 + 392) / 784 ))
+			else
+				scaled_volume=$(( 64 + ((val10 - 784) * (max_cc - 64) + 108) / 216 ))
+			fi
+			(( scaled_volume > max_cc )) && scaled_volume="$max_cc"
+
+			set_volume "$scaled_volume" "from_fader" || true
+		fi
+		return 0
+	fi
+
+	# 3. Button presses (Polyphonic aftertouch)
+	if [[ "$ev" == "Polyphonic" && "$sub" == "aftertouch" ]]; then
+		note_num="${arg1%,}"
+		[[ "$note_num" =~ ^[0-9]+$ ]] || return 0
+		if [[ "${arg2:-0}" =~ ^[0-9]+$ ]] && (( arg2 > 0 )); then
+			state=1
+		else
+			state=0
+		fi
+		handle_button "$note_num" "$state" || true
+		return 0
+	fi
+
+	# 4. Rotary "pan" knob
+	if [[ "$ev" == "Pitch" && "$sub" == "bend" ]]; then
+		[[ "${arg1:-}" =~ ^-?[0-9]+$ ]] || return 0
+		if (( arg1 > 0 )); then
+			handle_button 151 1 || true
+		elif (( arg1 < 0 )); then
+			handle_button 150 1 || true
+		fi
+		return 0
+	fi
+
+	# 5. Button presses fallback (Note on/off)
+	if [[ "$ev" == "Note" && ( "$sub" == "on" || "$sub" == "off" ) ]]; then
+		note_num="${arg1%,}"
+		[[ "$note_num" =~ ^[0-9]+$ ]] || return 0
+		if [[ "$sub" == "on" && "${arg2:-0}" =~ ^[0-9]+$ ]] && (( arg2 > 0 )); then
+			state=1
+		else
+			state=0
+		fi
+		handle_button "$note_num" "$state" || true
+	fi
+	return 0
+}
+
+# Convert decimal float string (e.g. "-20.000000" or "5") to signed micro-units; zero subshells
+_float_to_micros() {
+	local -n _out_micros="$1"
+	local val="$2" sign=1 int_part="" frac_part=""
+	[[ "$val" =~ ^-?[0-9]+(\.[0-9]+)?$ ]] || return 1
+
+	if [[ "$val" == -* ]]; then
+		sign=-1
+		val="${val#-}"
+	fi
+
+	if [[ "$val" == *.* ]]; then
+		int_part="${val%%.*}"
+		frac_part="${val#*.}"
+	else
+		int_part="$val"
+		frac_part=""
+	fi
+
+	: "${int_part:=0}"
+	frac_part="${frac_part}000000"
+	frac_part="${frac_part:0:6}"
+
+	_out_micros=$(( sign * (10#$int_part * 1000000 + 10#$frac_part) ))
+	return 0
+}
+
+# Handle inbound events from frb < rack (Carla OSC)
+handle_osc_event() {
+	local payload="$1"
+	local _ts="" path="" _types="" opcode="" plugin_id="" val1="" val2="" _val3="" valf="" vals=""
+	local micros=0 cc=0 pan_cc=0
+	local max_cc="${MAX_CC:-127}"
+
+	read -r _ts path _types opcode plugin_id val1 val2 _val3 valf vals <<< "$payload"
+	[[ "$path" == *"/cb" ]] || return 0
+	[[ "$opcode" =~ ^[0-9]+$ ]] || return 0
+	(( opcode == 42 )) && return 0
+
+	(( ${DEBUG:-0} > 0 )) && msg_debug "[OSC -> FRB]" "op=$opcode plugin=$plugin_id p1=$val1 p2=$val2 f=$valf s=$vals"
+
+	# Opcode 20: ENGINE_CALLBACK_PLUGIN_ADDED (val2 = rack slot index, vals = quoted name)
+	if (( opcode == 20 )); then
+		case "$vals" in
+			'"LSP Compressor Stereo"')    id_comp1="$val2" ;;
+			'"LSP A.B Tester x4 Stereo"') id_abx="$val2" ;;
+			'"Stereo Balance Control"')   id_sbc="$val2" ;;
+		esac
+		return 0
+	fi
+
+	# Opcode 5: ENGINE_CALLBACK_PARAMETER_VALUE_CHANGED (val1 = param index, valf = float)
+	(( opcode == 5 )) || return 0
+	[[ -n "$plugin_id" ]] || return 0
+
+	case "${plugin_id}:${val1}" in
+		"${id_comp1}:4")
+			if [[ "$valf" == 1* ]]; then
+				set_compressor1 1 "from_rack" || true
+			else
+				set_compressor1 0 "from_rack" || true
+			fi
+			;;
+		"${id_abx}:3")
+			_float_to_micros micros "$valf" || return 0
+			set_abx_channel "$(( (micros + 500000) / 1000000 ))" "from_rack" || true
+			;;
+		"${id_sbc}:0")
+			(( fader_touched )) && return 0
+			_float_to_micros micros "$valf" || return 0
+			cc=$(( ((micros + 20000000) * 127 + 20000000) / 40000000 ))
+			(( cc < 0 )) && cc=0
+			if (( cc > max_cc )); then
+				cc="$max_cc"
+				set_volume "$cc" "from_rack_clamped" || true
+			else
+				set_volume "$cc" "from_rack" || true
+			fi
+			;;
+		"${id_sbc}:3")
+			_float_to_micros micros "$valf" || return 0
+			pan_cc=$(( ((micros + 1000000) * 127 + 1000000) / 2000000 ))
+			(( pan_cc < 0 )) && pan_cc=0
+			(( pan_cc > 127 )) && pan_cc=127
+			stereo_pan "$pan_cc" "from_rack" || true
+			;;
+	esac
+	return 0
+}
+
+# Producer 1: Event-driven Carla OSC stream (blocks in kernel until OSC packet arrives)
+_start_osc_feeder() {
+	local out_fd="$1"
+	(
+		local line=""
+		while IFS= read -r line; do
+			printf 'OSC %s\n' "$line" >&"$out_fd"
+		done < <(exec stdbuf -o0 oscdump "osc.tcp://:${LISTENER_PORT}")
+	) &
+	osc_feeder_pid=$!
+}
+
+# Producer 2: Event-driven FaderPort MIDI stream with USB hotplug recovery
+_start_fp_feeder() {
+	local out_fd="$1"
+	(
+		local banner="" line="" dump_fd="" dump_pid="" port_id=""
+		while true; do
+			exec {dump_fd}< <(exec stdbuf -oL aseqdump -p "$FP_PORT" 2>/dev/null)
+			dump_pid=$!
+
+			if ! IFS= read -r -t 1.5 -u "$dump_fd" banner || [[ "$banner" != "Waiting for data."* ]]; then
+				exec {dump_fd}<&- 2>/dev/null || true
+				pkill -P "$dump_pid" 2>/dev/null || true
+				kill "$dump_pid" 2>/dev/null || true
+				wait "$dump_pid" 2>/dev/null || true
+				printf 'FP DISCONNECTED\n' >&"$out_fd"
+				sleep 2
+				continue
+			fi
+
+			port_id="$(aseqdump -l 2>/dev/null | awk -v p="$FP_PORT" 'index($0, p) {print $1; exit}')"
+			printf 'FP CONNECTED %s\n' "${port_id:-unknown}" >&"$out_fd"
+
+			# Blocks in kernel with 0% CPU until a MIDI event arrives or USB unplugs
+			while IFS= read -r -u "$dump_fd" line; do
+				if [[ "$line" == *"Port unsubscribed"* ]]; then
+					# PipeWire/Carla closing also triggers Port unsubscribed; only disconnect if hardware vanished
+					aseqdump -l 2>/dev/null | grep -q "$FP_PORT" && continue
+					break
+				fi
+				printf 'FP %s\n' "$line" >&"$out_fd"
+			done
+
+			exec {dump_fd}<&- 2>/dev/null || true
+			pkill -P "$dump_pid" 2>/dev/null || true
+			kill "$dump_pid" 2>/dev/null || true
+			wait "$dump_pid" 2>/dev/null || true
+			printf 'FP DISCONNECTED\n' >&"$out_fd"
+			sleep 1
+		done
+	) &
+	fp_feeder_pid=$!
+}
+
+# Producer 3: Low-frequency health tick for Carla connect/disconnect detection
+_start_tick_feeder() {
+	local out_fd="$1"
+	(
+		while sleep "$CARLA_HEALTH_INTERVAL"; do
+			printf 'TICK check\n' >&"$out_fd"
+		done
+	) &
+	tick_feeder_pid=$!
+}
+
+main() {
+	case "${1:-}" in
+		version|-V)
+			printf '%s\n' "$FRB_VERSION"
+			return 0
+			;;
+		help|-h|--help)
+			msg_text  "$APP_NAME $FRB_VERSION (LibSH $LIBSH_VERSION)"
+			msg_text  ""
+			msg_usage "Usage:" "$APP_NAME" "[ help | version ]"
+			msg_text  "$APP_NAME takes no arguments"
+			return 0
+			;;
+	esac
+
+	local cmd=""
+	for cmd in aseqdump aseqsend oscdump oscsend pw-link stdbuf; do
+		command -v "$cmd" >/dev/null 2>&1 || msg_fatal "Missing required dependency:" "$cmd"
+	done
+
+	trap_on_exit _cleanup_frb
+
+	# Create an anonymous pipe (read end = $mux_fd, write end = $mux_wfd)
+	local mux_fifo="" mux_wfd=""
+	mux_fifo="$(mktemp -u "${XDG_RUNTIME_DIR:-/dev/shm}/${APP_NAME}.XXXXXX.fifo")"
+	mkfifo "$mux_fifo"
+	exec {mux_fd}<>"$mux_fifo"
+	exec {mux_wfd}>"$mux_fifo"
+	rm -f -- "$mux_fifo"
+
+	pkill -f "oscdump.*${LISTENER_PORT}" 2>/dev/null || true
+	_start_osc_feeder "$mux_wfd"
+	sleep 0.2
+	_sync_carla_links
+	_start_fp_feeder "$mux_wfd"
+	_start_tick_feeder "$mux_wfd"
+
+	# Close parent's write handle so EOF works cleanly if all producers exit
+	exec {mux_wfd}>&-
+
+	msg_info "OSC bridge listening on" "$LISTENER_URL" "(Carla: $CARLA_OSC_URL)"
+
+	# Main event loop: sleeps in kernel until FP, OSC, or TICK arrives
+	local tag="" payload=""
+	while IFS=' ' read -r tag payload <&"$mux_fd"; do
+		case "$tag" in
+			FP)   handle_fp_event "$payload" ;;
+			OSC)  handle_osc_event "$payload" ;;
+			TICK) _sync_carla_links ;;
+		esac
+	done
+}
+
+main "$@"
+

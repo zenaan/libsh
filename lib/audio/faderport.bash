@@ -75,7 +75,7 @@ set_led() {
 	local note_hex="" state_hex=""
 	printf -v note_hex "%02X" "$led_note"
 	printf -v state_hex "%02X" "$on"
-	echo "______ aseqsend -p \"$FP_PORT\" \"A0 $note_hex $state_hex\""
+	#echo "______ aseqsend -p \"$FP_PORT\" \"A0 $note_hex $state_hex\""
 	if aseqsend -p "$FP_PORT" "A0 $note_hex $state_hex" ; then # 2>/dev/null; then
 		_LED_STATE[note]=$on
 	else
@@ -167,6 +167,25 @@ fp_init_states() {
 	set_led 17 $(( pan == PAN_VAL_CENTER ))
 	set_led 1 "$comp1"
 	set_led 22 $(( channel == DEFAULT_CHANNEL1 ))
+
+	_fp_keepalive_usb_out || true
 	return 0
+}
+
+_fp_keepalive_usb_out() {
+	local fp_in=""
+	# Find PipeWire's FaderPort playback (input) port name dynamically
+	while IFS= read -r line; do
+		if [[ "$line" == *"FaderPort"* && "$line" == *"(playback)"* ]]; then
+			fp_in="$line"
+			break
+		fi
+	done < <(pw-link -i 2>/dev/null)
+
+	if [[ -n "$fp_in" ]]; then
+		#pw-link "Midi-Bridge:Midi Through Port-0 (capture)" "$fp_in" 2>/dev/null || true
+		# Using Port-1 avoids forwarding Carla's Port-0 CC traffic to the FaderPort:
+		pw-link "Midi-Bridge:Midi Through Port-1 (capture)" "$fp_in" 2>/dev/null || true
+	fi
 }
 
