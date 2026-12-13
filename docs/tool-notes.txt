@@ -53,4 +53,31 @@ PS4='+ ${LINENO}: ' bash -x bin/fprack-bridge
 alias rgrep='grep -rnI --exclude="*.swp" --exclude-dir=.git'
 git grep --color... MAX_CC
 ss -tlnp | grep 9752
+git commit --amend --no-edit
+
+Branch:
+Push a temporary WIP branch to GitHub to work with others on it:
+git checkout -b wip/faderport-debug
+git add bin/faderport-carla-bridge lib/audio/
+git commit -m "wip: faderport bridge debugging"
+git push -u origin wip/faderport-debug
+... hack hack fix fix ...
+
+bugs fixed, merge wip into main:
+git status
+./tests/check.bash
+git add -A
+git commit -m "Unify FaderPort and Carla OSC bridges into event-driven frb"
+
+Switch to main and Merge
+git checkout main
+git pull origin main
+git merge wip/faderport-debug
+
+Push main to GitHub
+git push origin main
+
+Clean Up the Temporary Branch (Optional)
+git branch -d wip/faderport-debug
+git push origin --delete wip/faderport-debug
 
