@@ -58,6 +58,10 @@ declare -gA fp_note_toggles=(
 )
 
 # Set FaderPort LED state (0..23), skipping redundant MIDI writes via cache
+# Bug: when carla is not running, aseqsend -p FaderPort "A0 15 01" (both 00 and 01) returns exit code 0 (so set_led never prints "set_led failed"), yet the hardware LED does nothing once Carla is closed
+# Why: When Carla is running, PipeWire's JACK/ALSA MIDI bridge (Midi-Bridge) holds an active isochronous USB-MIDI polling stream open to the FaderPort's USB endpoint (snd-usb-audio). On the PreSonus FaderPort Classic V1 (an older USB 1.1 full-speed MIDI class device), the Linux snd-usb-audio driver suspends/idles outgoing USB OUT URBs unless an active ALSA MIDI client keeps the USB stream awake—which Carla's MIDI bridge was doing!
+# When Carla quits, PipeWire closes Midi-Bridge's connection to the FaderPort, and incoming MIDI (button presses/fader slides) still arrives on the USB IN endpoint while outgoing aseqsend commands sit or drop on the idle USB OUT endpoint.
+# (Bonus insight: if you ever want outgoing LEDs/fader motor to work without Carla running, keeping a dummy ALSA sequencer port or aconnect / pw-link active on Midi-Bridge:FaderPort keeps the USB OUT endpoint awake!)
 set_led() {
 	local note="${1:-}"
 	local on="${2:-0}"
