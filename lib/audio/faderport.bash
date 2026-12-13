@@ -66,13 +66,17 @@ set_led() {
 
 	(( on = on ? 1 : 0 ))
 	[[ "${_LED_STATE[note]:-}" == "$on" ]] && return 0
-	_LED_STATE[note]=$on
 
 	local led_note=$(( (note & ~7) + (7 - (note & 7)) ))
 	local note_hex="" state_hex=""
 	printf -v note_hex "%02X" "$led_note"
 	printf -v state_hex "%02X" "$on"
-	aseqsend -p "$FP_PORT" "A0 $note_hex $state_hex"
+	echo "______ aseqsend -p \"$FP_PORT\" \"A0 $note_hex $state_hex\""
+	if aseqsend -p "$FP_PORT" "A0 $note_hex $state_hex" ; then # 2>/dev/null; then
+		_LED_STATE[note]=$on
+	else
+		msg_warn "set_led failed for note $note on" "'$FP_PORT'"
+	fi
 }
 
 # Convert volume CC (0..MAX_CC) to FaderPort right-justified 10-bit motor fader bytes
@@ -95,6 +99,17 @@ _fp_vol_to_hex() {
 
 # Wake up FaderPort Classic Native Mode ADC and turn off all 24 LEDs
 fp_init() {
+	#if ! aseqsend -p "$FP_PORT" "91 00 64 F0 00 01 06 02 01 01 F7" 2>/dev/null; then
+    #    msg_error "PreSonus FaderPort not found on" "'$FP_PORT'"
+    #    return 1
+    #fi
+    #sleep 0.25
+    #aseqsend -p "$FP_PORT" "A0 00 00 A0 01 00 A0 02 00 A0 03 00 A0 04 00 A0 05 00 A0 06 00 A0 07 00 \
+    #    A0 08 00 A0 09 00 A0 0A 00 A0 0B 00 A0 0C 00 A0 0D 00 A0 0E 00 A0 0F 00 \
+    #    A0 10 00 A0 11 00 A0 12 00 A0 13 00 A0 14 00 A0 15 00 A0 16 00 A0 17 00" 2>/dev/null || true
+
+	#aseqsend -p "$FP_PORT" "91 00 64 F0 00 01 06 02 01 01 F7 A0 00 00 A0 01 00 A0 02 00 A0 03 00 A0 04 00 A0 05 00 A0 06 00 A0 07 00 A0 08 00 A0 09 00 A0 0A 00 A0 0B 00 A0 0C 00 A0 0D 00 A0 0E 00 A0 0F 00 A0 10 00 A0 11 00 A0 12 00 A0 13 00 A0 14 00 A0 15 00 A0 16 00 A0 17 00"
+
 	if ! aseqsend -p "$FP_PORT" "91 00 64 F0 00 01 06 02 01 01 F7 \
 		A0 00 00 A0 01 00 A0 02 00 A0 03 00 A0 04 00 A0 05 00 A0 06 00 A0 07 00 \
 		A0 08 00 A0 09 00 A0 0A 00 A0 0B 00 A0 0C 00 A0 0D 00 A0 0E 00 A0 0F 00 \
@@ -132,7 +147,7 @@ fp_init_states() {
 	carla_midi+=" $CARLA_MCHAN_COMP1 11 $comp_hex"
 	carla_midi+=" $CARLA_MCHAN_ABX 10 $abx_hex"
 
-	aseqsend -p "$CARLA_PORT" "$carla_midi"
+	aseqsend -p "$CARLA_PORT" "$carla_midi" 2>/dev/null || true
 
 	if [[ -z "$_CARLA_SINK_ID" ]]; then
 		get_carla_sink_id _CARLA_SINK_ID || true
@@ -141,7 +156,7 @@ fp_init_states() {
 
 	if [[ -n "$FP_PORT" ]]; then
 		_fp_vol_to_hex fp_hex "$vol"
-		aseqsend -p "$FP_PORT" "$fp_hex"
+		aseqsend -p "$FP_PORT" "$fp_hex" 2>/dev/null || true
 	fi
 
 	set_led 18 "$muted"

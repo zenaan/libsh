@@ -53,6 +53,56 @@ get_hardware_sink_id() {
 	return 1
 }
 
+# old version 1:
+## Check if Carla's PipeWire MIDI input port is active and ensure Midi Through is linked
+#carla_check_port() {
+#	if pw-link -i 2>/dev/null | grep -qx "Carla:events-in"; then
+#		pw-link "Midi-Bridge:Midi Through Port-0 (capture)" "Carla:events-in" 2>/dev/null || true
+#		return 0
+#	fi
+#	_CARLA_SINK_ID=""
+#	return 1
+#}
+
+# new version 2. re `pw-link -i`, note port.alias vs port.name in `pw-cli ls Port` varies across PipeWire versions, whereas pw-link -i always prints the exact Carla:events-in alias.
+#carla_check_port() {
+#	local line="" has_name=0 is_in=0
+#	while IFS= read -r line; do
+#		if [[ "$line" == *"id "* && "$line" == *", type PipeWire:Interface:Port/"* ]]; then
+#			has_name=0
+#			is_in=0
+#		else
+#			if [[ "$line" == *'port.alias = "Carla:events-in"'* || "$line" == *'port.name = "events-in"'* && "$line" == *'Carla'* ]]; then
+#				has_name=1
+#			elif [[ "$line" == *'port.direction = "in"'* ]]; then
+#				is_in=1
+#			fi
+#			if (( has_name && is_in )); then
+#				pw-link "Midi-Bridge:Midi Through Port-0 (capture)" "Carla:events-in" 2>/dev/null || true
+#				return 0
+#			fi
+#		fi
+#	done < <(pw-cli ls Port)
+#
+#	_CARLA_SINK_ID=""
+#	return 1
+#}
+
+# new version 3.
+# Check if Carla's PipeWire MIDI input port is active and ensure Midi Through is linked
+carla_check_port() {
+	local line=""
+	while IFS= read -r line; do
+		if [[ "$line" == *"Carla:events-in"* ]]; then
+			pw-link "Midi-Bridge:Midi Through Port-0 (capture)" "Carla:events-in" 2>/dev/null || true
+			return 0
+		fi
+	done < <(pw-link -i 2>/dev/null)
+
+	_CARLA_SINK_ID=""
+	return 1
+}
+
 get_carla_sink_id() {
 	if [[ -z "${1:-}" || "$1" == "_out_id" ]]; then
 		msg_error "audio/pw get_carla_sink_id():" "missing or invalid ID varname."
@@ -68,7 +118,7 @@ get_carla_sink_id() {
 			has_name=0
 			is_sink=0
 		else
-			if [[ "$line" == *'node.name = "carla-virtual-sink"'* ]]; then
+			if [[ "$line" == *"node.name = \"${CARLA_SINK:-carla-virtual-sink}\""* ]]; then
 				has_name=1
 			elif [[ "$line" == *'media.class = "Audio/Sink"'* ]]; then
 				is_sink=1

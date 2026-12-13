@@ -44,7 +44,7 @@ LibSH keeps its core deliberately minimal, providing the three essential primiti
 
 ## Bundled CLI Tools
 
-In addition to the core `libsh.bash` library, this repository includes four standalone utilities in `bin/` (every library module so far is motivated by actual usage):
+For LibSH development purposes, in addition to the core `libsh.bash` library this repository includes four standalone utilities in `bin/` (library modules so far are motivated by actual usage):
 
 | Script | Description |
 | :--- | :--- |

@@ -166,14 +166,14 @@ main() {
 		case "${plugin_id}:${val1}" in
 			"${id_comp1}:4")
 				if [[ "$valf" == 1* ]]; then
-					set_compressor1 1 || true
+					set_compressor1 1 "from_rack" || true
 				else
-					set_compressor1 0 || true
+					set_compressor1 0 "from_rack" || true
 				fi
 				;;
 			"${id_abx}:3")
 				_float_to_micros micros "$valf" || continue
-				set_abx_channel "$(( (micros + 500000) / 1000000 ))" || true
+				set_abx_channel "$(( (micros + 500000) / 1000000 ))" "from_rack" || true
 				;;
 			"${id_sbc}:0")
 				[[ -n "$touch_lock" && -e "$touch_lock" ]] && continue
@@ -183,9 +183,9 @@ main() {
 				(( cc < 0 )) && cc=0
 				if (( cc > max_cc )); then
 					cc="$max_cc"
-					set_volume "$cc" "from_carla_clamped" || true
+					set_volume "$cc" "from_rack_clamped" || true
 				else
-					set_volume "$cc" "from_carla" || true
+					set_volume "$cc" "from_rack" || true
 				fi
 				;;
 			"${id_sbc}:3")
@@ -194,7 +194,7 @@ main() {
 				pan_cc=$(( ((micros + 1000000) * 127 + 1000000) / 2000000 ))
 				(( pan_cc < 0 )) && pan_cc=0
 				(( pan_cc > 127 )) && pan_cc=127
-				stereo_pan "$pan_cc" "from_carla" || true
+				stereo_pan "$pan_cc" "from_rack" || true
 				;;
 		esac
 	done
