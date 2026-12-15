@@ -117,6 +117,13 @@ fp_init() {
 	done
 }
 
+# Flush stale ALSA sequencer subscriptions in fob-out.py after USB disconnect
+fp_reset_midi_out() {
+	if [[ -n "${out_wfd:-}" ]]; then
+		{ printf 'RESET\n' >&"$out_wfd"; } 2>/dev/null || true
+	fi
+}
+
 # Read/initialize all 5 audio states and sync Carla, PipeWire, motor fader, and LEDs
 fp_init_states() {
 	local muted=0 vol=0 pan=0 comp1=0 channel=0

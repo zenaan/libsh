@@ -79,6 +79,7 @@ asound.snd_seq_port_info_get_name.argtypes = [ctypes.c_void_p]
 asound.snd_seq_port_info_get_name.restype = ctypes.c_char_p
 asound.snd_seq_port_info_get_capability.argtypes = [ctypes.c_void_p]
 asound.snd_seq_subscribe_port.argtypes = [ctypes.c_void_p, ctypes.POINTER(snd_seq_connect_t)]
+asound.snd_seq_unsubscribe_port.argtypes = [ctypes.c_void_p, ctypes.POINTER(snd_seq_connect_t)]
 asound.snd_seq_event_output.argtypes = [ctypes.c_void_p, ctypes.POINTER(snd_seq_event_t)]
 asound.snd_seq_drain_output.argtypes = [ctypes.c_void_p]
 
@@ -94,6 +95,12 @@ my_port = asound.snd_seq_create_simple_port(
 )
 
 subscribed = set()
+
+def clear_subscriptions():
+    for addr in list(subscribed):
+        sub = snd_seq_connect_t(snd_seq_addr_t(my_client, my_port), snd_seq_addr_t(addr[0], addr[1]))
+        asound.snd_seq_unsubscribe_port(seq, ctypes.byref(sub))
+    subscribed.clear()
 
 def resolve_port(target):
     cinfo = ctypes.create_string_buffer(asound.snd_seq_client_info_sizeof())
@@ -132,7 +139,7 @@ def ensure_sub(target):
 def send_midi_bytes(target, hex_str):
     addr = ensure_sub(target)
     if not addr:
-        subscribed.clear()
+        clear_subscriptions()
         addr = ensure_sub(target)
         if not addr:
             return
@@ -156,7 +163,9 @@ def send_midi_bytes(target, hex_str):
             ev.data.ext.len = len(sysex)
             ev.data.ext.ptr = ctypes.cast(buf, ctypes.c_void_p).value
             asound.snd_seq_event_output(seq, ctypes.byref(ev))
-            asound.snd_seq_drain_output(seq)
+            if asound.snd_seq_drain_output(seq) < 0:
+                clear_subscriptions()
+                return
             i = end + 1
             continue
         status = b0 & 0xF0
@@ -205,7 +214,8 @@ def send_midi_bytes(target, hex_str):
             i += 1
             continue
         asound.snd_seq_event_output(seq, ctypes.byref(ev))
-    asound.snd_seq_drain_output(seq)
+    if asound.snd_seq_drain_output(seq) < 0:
+        clear_subscriptions()
 
 def osc_pad(b):
     rem = 4 - (len(b) % 4)
@@ -240,6 +250,9 @@ for raw_line in sys.stdin:
         continue
     if line == "QUIT":
         break
+    if line == "RESET":
+        clear_subscriptions()
+        continue
     parts = line.split("\t")
     kind = parts[0]
     if kind == "MIDI" and len(parts) >= 3:

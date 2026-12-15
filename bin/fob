@@ -73,6 +73,8 @@ LISTENER_PORT="${LISTENER_PORT:-9752}"
 LISTENER_URL="osc.tcp://127.0.0.1:${LISTENER_PORT}/"
 CARLA_HEALTH_INTERVAL="${CARLA_HEALTH_INTERVAL:-2}"
 FOB_CMD_FIFO="${FOB_CMD_FIFO:-${XDG_RUNTIME_DIR:-/dev/shm}/${USER}-fob.cmd.fifo}"
+FOB_CMD_FIFO="${FOB_CMD_FIFO:-${XDG_RUNTIME_DIR:-/dev/shm}/${USER}-fob.cmd.fifo}"
+FOB_LOCK_FILE="${FOB_LOCK_FILE:-${XDG_RUNTIME_DIR:-/dev/shm}/${USER}-fob.lock}"
 
 # Connection states: -1 = initial, 0 = disconnected, 1 = connected
 fp_connected=-1
@@ -96,6 +98,7 @@ osc_feeder_pid=""
 fp_feeder_pid=""
 tick_feeder_pid=""
 cmd_feeder_pid=""
+lock_fd=""
 
 # Transport hooks invoked by audio/audio and audio/faderport when running inside fob
 _fob_midi_send() {
@@ -152,6 +155,11 @@ _cleanup_fob() {
 
 	if (( fader_touched )) && [[ -n "${_CACHED_VOL:-}" ]]; then
 		state_set "$VOLUME_STATE_FILE" "$_CACHED_VOL"
+	fi
+
+	if [[ -n "$lock_fd" ]]; then
+		exec {lock_fd}>&- 2>/dev/null || true
+		lock_fd=""
 	fi
 }
 
@@ -252,11 +260,13 @@ handle_fp_event() {
 			fader_touched=0
 			fader_msb=0
 			msg_info "Connected to FaderPort" "'$FP_PORT'" "(${port_info:-active})"
+			sleep 0.2
 			_fp_keepalive_usb_out
 			fp_init && { fp_init_states || true; }
 			return 0
 			;;
 		"DISCONNECTED")
+			fp_reset_midi_out
 			if (( fader_touched )) && [[ -n "${_CACHED_VOL:-}" ]]; then
 				set_volume "$_CACHED_VOL" "from_fader" >/dev/null || true
 			fi
@@ -573,9 +583,15 @@ main() {
 	esac
 
 	local cmd=""
-	for cmd in aseqdump oscdump pw-link python3 stdbuf; do
+	for cmd in aseqdump flock oscdump pw-link python3 stdbuf; do
 		command -v "$cmd" >/dev/null 2>&1 || msg_fatal "Missing required dependency:" "$cmd"
 	done
+
+	# Acquire single-instance exclusive lock before touching shared FIFOs or hardware
+	exec {lock_fd}>"$FOB_LOCK_FILE" || msg_fatal "Cannot open lock file:" "$FOB_LOCK_FILE"
+	if ! flock -n "$lock_fd"; then
+		msg_fatal "Another instance of $APP_NAME is already running" "(lock: $FOB_LOCK_FILE)"
+	fi
 
 	trap_on_exit _cleanup_fob
 
