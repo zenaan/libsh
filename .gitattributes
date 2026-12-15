@@ -1,0 +1,4 @@
+tests/* linguist-vendored
+docs/* linguist-vendored
+*.json linguist-vendored
+
