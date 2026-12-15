@@ -17,8 +17,7 @@ jobs:
     name: ShellCheck, Docs freshness, & Test Suite
     runs-on: ubuntu-latest
     env:
-      SHDOC_REPO: https://github.com/essentialkaos/shdoc
-      SHDOC_CACHE_VER: v1
+      SHDOC_VERSION: latest
 
     steps:
       - name: Checkout repository
@@ -27,18 +26,19 @@ jobs:
       - name: REUSE Compliance Check
         uses: fsfe/reuse-action@v6
 
-      - name: Cache shdoc
+      - name: Cache shdoc binary
         id: cache-shdoc
         uses: actions/cache@v4
         with:
-          path: /usr/local/bin/shdoc
-          key: ${{ runner.os }}-shdoc-${{ env.SHDOC_CACHE_VER }}
+          path: ~/go/bin/shdoc
+          key: ${{ runner.os }}-shdoc-${{ env.SHDOC_VERSION }}
 
       - name: Install shdoc
         if: steps.cache-shdoc.outputs.cache-hit != 'true'
-        run: |
-          git clone --depth=1 --recurse-submodules --shallow-submodules "$SHDOC_REPO" /tmp/shdoc
-          sudo make -C /tmp/shdoc install
+        run: go install "github.com/essentialkaos/shdoc@${SHDOC_VERSION}"
+
+      - name: Add Go bin to PATH
+        run: echo "$HOME/go/bin" >> "$GITHUB_PATH"
 
       - name: Verify tool versions
         run: |
@@ -46,7 +46,7 @@ jobs:
           gawk --version
           python3 --version
           shellcheck --version
-          shdoc --version || true
+          shdoc --version
 
       - name: Run ShellCheck lint, docs freshness, and end-to-end test suite
         run: ./tests/check.bash --strict
