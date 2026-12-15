@@ -372,9 +372,14 @@ bin/shellcheck -K bin/fob
 * **`docs/cli-apps.md`** *(CLI Tools Reference)*: Aggregates documentation for executable utilities in `bin/` (such as `bin/fob`, `bin/zudio`, `bin/shellcheck`, and `bin/gen-docs`).
 
 #### Prerequisites & Usage
-Requires `shdoc` to be installed and available in `PATH`:
+In order to push changes upstream, requires [`reconquest/shdoc`](https://github.com/reconquest/shdoc) (`v1.4`, written in `gawk`) to be installed and available in `PATH` for generation of reference docs:
 
 ```bash
+# Install reconquest/shdoc v1.4 (requires gawk and make)
+git clone --depth=1 --branch v1.4 --recurse-submodules --shallow-submodules \
+  https://github.com/reconquest/shdoc /tmp/shdoc
+sudo make -C /tmp/shdoc install
+
 # Regenerate documentation files
 bin/gen-docs
 
