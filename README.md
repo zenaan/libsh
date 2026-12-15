@@ -13,7 +13,7 @@ SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 **LibSH** zero-fork module/dependency loader and tracker.
 
-LibSH is a GNU Bash 4.3+ module/dependency loader and tracker; fast 0-fork, 0-dependency, cozy+lean, peformance first, multi-key (lib, path and edge) caching, symlink deduplicating, deterministic LIBSH_PATH, hierarchical, circular dependency guarding, introspecting, .bash and POSIX .sh library loader + end to end test suite.
+LibSH for GNU Bash4.3+: load+track shell modules & load assets in LIBSH_PATH (hierarchical, deterministic, symlink aware, circular-dependency guarding); fast 0-fork, 0-deps, cozy+lean, peformance first; end to end test suite.
 
 Motivated by yearnings (and prior years test implementations) of and for Bash module support, and the immediate itch scratching of a yt-dlp wrapper and connecting a PreSonus Faderport Classic V1 midi device to a Linux Carla effects rack.
 
@@ -289,7 +289,8 @@ For POSIX `.sh` libraries that cannot call `libsh guard` (or when inspecting gua
 
 # Testing
 
-For ShellCheck to resolve transitive `libsh source` imports (such as `bin/*` scripts relying on `lib/*` modules), `$LIBSH_HOME/tests/check.bash` invokes the `bin/shellcheck` wrapper with `LIBSH_HOME` and `LIBSH_PATH` configured. Both variables are auto-detected relative to the repository root (`LIBSH_PATH="$LIBSH_HOME/lib"`) unless overridden in your environment.
+For ShellCheck to resolve transitive `libsh source` imports (such as `bin/*` scripts relying on `lib/*` modules), `$LIBSH_HOME/tests/check.bash` invokes the `bin/shellcheck` wrapper.
+`LIBSH_HOME` and `LIBSH_PATH` are auto-configured relative to the repository root (`LIBSH_PATH="$LIBSH_HOME/lib"`) unless overridden in your environment.
 
 Run the end-to-end checks from the repository root:
 

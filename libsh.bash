@@ -546,7 +546,7 @@ libsh() {
 			return 0
 			;;
 		version|--version|-V)
-			printf '%s' "$LIBSH_VERSION"
+			printf '%s\n' "$LIBSH_VERSION"
 			return 0
 			;;
 		*)	printf 'libsh: unknown command: %s\n' "$subcmd" >&2;
