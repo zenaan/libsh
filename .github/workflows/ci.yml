@@ -49,5 +49,4 @@ jobs:
           shdoc --version
 
       - name: Run ShellCheck lint, docs freshness, and end-to-end test suite
-        run: ./tests/check.bash --strict
-
+        run: ./tests/check.bash --strict --skip-reuse

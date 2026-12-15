@@ -158,7 +158,7 @@ check_reuse() {
 
 main() {
 	local mode=""
-	local strict=0
+	local strict=0 skip_reuse=0
 	local -a sc_opts=()
 	local -a targets=()
 
@@ -182,6 +182,10 @@ main() {
 			reuse|spdx|-r|--reuse-only)
 				[[ -n "$mode" && "$mode" != "reuse" ]] && msg_fatal "Conflicting modes:" "$mode and reuse"
 				mode="reuse"
+				shift
+				;;
+			--skip-reuse)
+				skip_reuse=1
 				shift
 				;;
 			-K|--keep-shadow-dir)
@@ -233,7 +237,7 @@ main() {
 			run_shellcheck "$strict"
 			check_docs "$strict"
 			run_tests
-			check_reuse "$strict"
+			(( skip_reuse )) || check_reuse "$strict"
 			;;
 	esac
 

@@ -94,6 +94,7 @@ __libsh_check_complete() {
 		case "$word" in
 			lint|-l|--lint-only) mode="lint" ;;
 			docs|-d|--docs-only) mode="docs" ;;
+			reuse|spdx|-r|--reuse-only) mode="reuse" ;;
 			test|tests|-t|--tests-only) mode="test" ;;
 		esac
 	done
@@ -112,7 +113,7 @@ __libsh_check_complete() {
 			compopt -o default 2>/dev/null || true
 			return 0
 			;;
-		docs)
+		docs|reuse)
 			if [[ "$cur" == -* ]]; then
 				mapfile -t COMPREPLY < <(compgen -W "--strict -h --help" -- "$cur")
 			fi
@@ -129,9 +130,9 @@ __libsh_check_complete() {
 	esac
 
 	if [[ "$cur" == -* ]]; then
-		mapfile -t COMPREPLY < <(compgen -W "-l --lint-only -d --docs-only -t --tests-only -K --keep-shadow-dir --strict -h --help" -- "$cur")
+		mapfile -t COMPREPLY < <(compgen -W "-l --lint-only -d --docs-only -r --reuse-only -t --tests-only -K --keep-shadow-dir --strict --skip-reuse -h --help" -- "$cur")
 	else
-		mapfile -t COMPREPLY < <(compgen -W "lint docs test help" -- "$cur")
+		mapfile -t COMPREPLY < <(compgen -W "lint docs reuse test help" -- "$cur")
 		compopt -o default 2>/dev/null || true
 	fi
 }
