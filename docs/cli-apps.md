@@ -74,12 +74,12 @@ LibSH-aware ShellCheck wrapper with zero-boilerplate transitive import resolutio
 
 Wraps the system `shellcheck` binary so developers, editors (VS Code, Neovim,
 Emacs, JetBrains), and CI runners can lint LibSH scripts without sprinkling
-`# shellcheck source=...` comments across source files using `libsh source dir/my_lib`.
+`# shellcheck source=...` comments across source files.
 
-On each run, builds an ephemeral shadow directory mirroring `LIBSH_PATH`
+On each run, builds a single unified shadow directory mirroring `LIBSH_PATH`
 (preserving colon-separated search precedence and `.bash` -> `.sh` fallback
-semantics) and rewrites `libsh|, source|.` lines into native `. "..."`
-statements on the exact same line number.
+semantics) alongside target files, rewriting `libsh|, source|.` lines into
+native `. "..."` statements on the exact same line number.
 
 ---
 

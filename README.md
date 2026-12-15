@@ -248,6 +248,19 @@ libsh guard && return 0
 * Returns `0` if the file has already been included (causing the caller to return immediately).
 * Sets the guard variable and returns `1` on first load so file execution proceeds.
 
+#### `libsh locate [-r|--rel] <asset_or_module>` / `, locate [-r|--rel] <asset_or_module>`
+
+Resolves an asset (such as a Python worker, template, or data file) or a shell module across `LIBSH_PATH`—or relative to the calling file with `-r` / `--rel`—and prints its canonical physical path to `stdout` without sourcing it:
+
+```bash
+worker_py="$(libsh locate audio/fob-out.py)"
+sibling_cfg="$(, locate --rel _settings.json)"
+```
+
+* **Global search (`libsh locate audio/fob-out.py`)**: Searches directories in `LIBSH_PATH` left-to-right. Matches explicit extensions or extensionless files directly, falling back to `.bash` then `.sh` if no exact match exists.
+* **Caller-anchored search (`libsh locate -r _settings.json`)**: Resolves relative to the physical directory of the calling script or library.
+* **Exit status**: Returns `0` when found, or `1` cleanly if missing or unreadable.
+
 #### `libsh list loaded`
 Prints `LIBSH_HOME`, `LIBSH_PATH`, and every loaded library in exact chronological load order.
 

@@ -173,7 +173,7 @@ main() {
 				break
 				;;
 			help|-h|--help)
-				msg_usage "Usage:" "${0##*/}" "[lint|docs|test] [-K|--keep-shadow-dir] [--strict] [-- <sc-opts>...] [target ...]"
+				msg_usage "Usage:" "${0##*/}" "[lint|docs|test] [-K|--keep-shadow-dir] [--strict] [-- <shellcheck-opts>...] [target ...]"
 				return 0
 				;;
 			-*)

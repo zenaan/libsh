@@ -120,6 +120,19 @@ libsh guard && return 0
 ext_hello() { printf 'hello-from-ext'; }
 EOF
 
+# Create non-shell assets and an override copy to test `libsh locate` and `--rel`
+printf '# base python worker\n' > "$SANDBOX/proj/lib/audio/fob-out.py"
+mkdir -p "$SANDBOX/ext_lib/audio"
+printf '# override python worker\n' > "$SANDBOX/ext_lib/audio/fob-out.py"
+printf 'raw-manifest-data\n' > "$SANDBOX/proj/lib/core/manifest"
+printf '{"sibling":true}\n' > "$SANDBOX/proj/lib/audio/_settings.json"
+
+cat > "$SANDBOX/proj/lib/audio/asset-caller.bash" <<'EOF'
+libsh guard && return 0
+locate_rel_json() { libsh locate --rel _settings.json; }
+locate_rel_mod()  { libsh locate -r _codecs; }
+EOF
+
 # Create an entry script exercising all features
 cat > "$SANDBOX/proj/bin/app.bash" <<'EOF'
 #!/usr/bin/env bash
@@ -182,6 +195,20 @@ MODEOF
 	libsh reload core/reloadable
 	after="$(reload_ver)"
 	printf 'RELOAD=%s->%s\n' "$before" "$after"
+fi
+
+if [[ -n "${TEST_LOCATE:-}" ]]; then
+	, source audio/asset-caller
+	printf 'LOC_PY=%s\n' "$(libsh locate audio/fob-out.py)"
+	printf 'LOC_RAW=%s\n' "$(libsh locate core/manifest)"
+	printf 'LOC_SH=%s\n' "$(libsh locate core/posix-only)"
+	printf 'LOC_REL_JSON=%s\n' "$(locate_rel_json)"
+	printf 'LOC_REL_MOD=%s\n' "$(locate_rel_mod)"
+	if libsh locate does/not/exist.txt >/dev/null 2>&1; then
+		printf 'LOC_MISSING=unexpected-ok\n'
+	else
+		printf 'LOC_MISSING=failed-cleanly\n'
+	fi
 fi
 
 if [[ -n "${TEST_TREE:-}" ]]; then
@@ -264,6 +291,15 @@ assert_contains "13. libsh reload hot-reloads updated function" "RELOAD=v1->v2" 
 out="$(TEST_SAME_BASENAME=1 "$SANDBOX/proj/bin/app.bash" 2>&1)" || true
 assert_contains "14. Same-basename modules in different folders both load" "UTILS=core-util+audio-util" "$out"
 assert_contains "15. Hierarchical guard variables set independently" "GUARDS=1,1" "$out"
+
+# Test 16: Asset & module path resolution via `libsh locate` (LIBSH_PATH precedence, extensions, --rel, missing)
+out="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" TEST_LOCATE=1 "$SANDBOX/proj/bin/app.bash" 2>&1)" || true
+assert_contains "16a. libsh locate respects LIBSH_PATH override order" "LOC_PY=$SANDBOX/ext_lib/audio/fob-out.py" "$out"
+assert_contains "16b. libsh locate resolves extensionless raw assets" "LOC_RAW=$SANDBOX/proj/lib/core/manifest" "$out"
+assert_contains "16c. libsh locate falls back to .sh for extensionless modules" "LOC_SH=$SANDBOX/proj/lib/core/posix-only.sh" "$out"
+assert_contains "16d. libsh locate --rel resolves sibling asset" "LOC_REL_JSON=$SANDBOX/proj/lib/audio/_settings.json" "$out"
+assert_contains "16e. libsh locate -r resolves sibling module" "LOC_REL_MOD=$SANDBOX/proj/lib/audio/_codecs.bash" "$out"
+assert_contains "16f. libsh locate returns non-zero on missing asset" "LOC_MISSING=failed-cleanly" "$out"
 
 printf '\nSummary: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
 (( FAIL_COUNT == 0 ))

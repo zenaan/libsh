@@ -8,15 +8,15 @@ __libsh_complete() {
 	local cword=$COMP_CWORD
 
 	if [[ $cword -eq 1 ]]; then
-		mapfile -t COMPREPLY < <(compgen -W ". source use guard reload list ls help --help -h version --version -V" -- "$cur")
+		mapfile -t COMPREPLY < <(compgen -W ". source use locate guard reload list ls help --help -h version --version -V" -- "$cur")
 		return 0
 	fi
 
 	local subcmd="${COMP_WORDS[1]}"
 
 	case "$subcmd" in
-		.|source|use|reload)
-			if { [[ "$subcmd" == "." || "$subcmd" == "source" || "$subcmd" == "use" ]]; } && [[ $cword -eq 2 && "$cur" == -* ]]; then
+		.|source|locate|use|reload)
+			if { [[ "$subcmd" == "." || "$subcmd" == "source" || "$subcmd" == "use" || "$subcmd" == "locate" ]]; } && [[ $cword -eq 2 && "$cur" == -* ]]; then
 				mapfile -t COMPREPLY < <(compgen -W "-r --rel" -- "$cur")
 				return 0
 			fi
@@ -35,16 +35,42 @@ __libsh_complete() {
 
 			local -a modules=()
 			local dir="" file="" rel=""
-			for dir in "${search_paths[@]}"; do
-				dir="${dir%/}"
-				[[ -d "$dir" ]] || continue
 
-				while IFS= read -r -d '' file; do
-					rel="${file#"$dir/"}"
+			# For `reload`: if modules are already loaded in this shell, complete only those
+			if [[ "$subcmd" == "reload" && ${#_LIBSH_LOAD_ORDER[@]} -gt 0 ]]; then
+				for file in "${_LIBSH_LOAD_ORDER[@]}"; do
+					rel="$file"
+					for dir in "${search_paths[@]}"; do
+						dir="${dir%/}"
+						if [[ "$rel" == "$dir/"* ]]; then
+							rel="${rel#"$dir/"}"
+							break
+						fi
+					done
 					rel="${rel%.*}"
 					modules+=("$rel")
-				done < <(find -L "$dir" -maxdepth 4 -type f ! -name ".*" \( -name "*.bash" -o -name "*.sh" \) -print0 2>/dev/null)
-			done
+				done
+			else
+				for dir in "${search_paths[@]}"; do
+					dir="${dir%/}"
+					[[ -d "$dir" ]] || continue
+
+					if [[ "$subcmd" == "locate" ]]; then
+						# Include all non-hidden assets (e.g. audio/fob-out.py) with extensions intact
+						while IFS= read -r -d '' file; do
+							rel="${file#"$dir/"}"
+							modules+=("$rel")
+						done < <(find -L "$dir" -maxdepth 4 -type f ! -name ".*" -print0 2>/dev/null)
+					else
+						# Module imports: match .bash / .sh files and strip extensions
+						while IFS= read -r -d '' file; do
+							rel="${file#"$dir/"}"
+							rel="${rel%.*}"
+							modules+=("$rel")
+						done < <(find -L "$dir" -maxdepth 4 -type f ! -name ".*" \( -name "*.bash" -o -name "*.sh" \) -print0 2>/dev/null)
+					fi
+				done
+			fi
 
 			if (( ${#modules[@]} > 0 )); then
 				mapfile -t COMPREPLY < <(compgen -W "${modules[*]}" -- "$cur")

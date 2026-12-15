@@ -19,8 +19,7 @@
 #   bin/shellcheck -K bin/fob
 #   PATH="$LIBSH_HOME/bin:$PATH" shellcheck -f json1 -
 #
-# @arg -K|--keep-shadow-dir Retain the generated shadow directory on exit and print its path
-#   (useful for inspecting the flattened/rewritten project tree).
+# @option -K | --keep-shadow-dir Retain the generated (source/import lines rewritten) shadow directory on exit and print its path.
 # @arg $@ any Standard arguments and target files forwarded directly to `shellcheck`.
 #
 # @stdout Standard ShellCheck diagnostics (or JSON/GCC output when `-f` is passed).

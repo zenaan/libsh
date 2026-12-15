@@ -13,8 +13,7 @@
 #   bin/gen-docs check
 #   bin/gen-docs --check
 #
-# @arg check|-c|--check Verify existing docs match fresh output without modifying files (for CI).
-# @arg help|-h|--help Show usage information.
+# @arg $1 string Optional mode (`check` | `-c` | `--check` | `help` | `-h` | `--help`).
 #
 # @stderr Diagnostic messages on missing `shdoc`, invalid flags, or stale docs in `check` mode.
 # @exitcode 0 Documentation generated (or verified up to date under `check`).
@@ -51,6 +50,20 @@ if ! command -v shdoc >/dev/null 2>&1; then
 	exit 1
 fi
 
+run_shdoc() {
+	local src_file="$1"
+	local err_file="" rc=0
+	err_file="$(mktemp "${TMPDIR:-/tmp}/libsh-shdoc-err.XXXXXX")"
+
+	shdoc < "$src_file" 2>"$err_file" || rc=$?
+
+	if [[ -s "$err_file" ]]; then
+		sed "s|^|${src_file}: |" "$err_file" >&2
+	fi
+	rm -f -- "$err_file"
+	return "$rc"
+}
+
 spdx_header() {
 	cat <<-'EOF'
 	<!--
@@ -63,10 +76,10 @@ spdx_header() {
 
 render_lib_reference() {
 	spdx_header
-	shdoc < libsh.bash
+	run_shdoc libsh.bash
 	local file="" doc=""
 	while IFS= read -r -d '' file; do
-		doc="$(shdoc < "$file")"
+		doc="$(run_shdoc "$file")"
 		if [[ -n "$doc" ]]; then
 			printf '\n---\n\n%s\n' "$doc"
 		fi
@@ -77,7 +90,7 @@ render_cli_reference() {
 	spdx_header
 	local first=1 app="" doc=""
 	while IFS= read -r -d '' app; do
-		doc="$(shdoc < "$app")"
+		doc="$(run_shdoc "$app")"
 		if [[ -n "$doc" ]]; then
 			if (( first )); then
 				first=0

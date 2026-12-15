@@ -55,9 +55,6 @@ set -euo pipefail
 _self="${BASH_SOURCE[0]}"
 [[ -L "$_self" ]] && _self="$(readlink -f -- "$_self")"
 [[ "$_self" != */* ]] && _self="./$_self"
-LIBSH_ROOT="$(cd -P -- "${_self%/*}/.." && printf '%s' "$PWD")"
-readonly LIBSH_ROOT
-# shellcheck source=../libsh.bash
 . "${_self%/*}/../libsh.bash" && unset _self
 
 # In an independently distributed script depending on a LibSH install, use the following:
@@ -472,9 +469,8 @@ handle_cmd_event() {
 # Outbound Worker: Persistent Python ALSA-sequencer (ctypes libasound) + OSC socket sender
 _start_out_worker() {
 	local in_fd="$1"
-	local worker_py="${LIBSH_ROOT}/lib/audio/fob-out.py"
-	[[ -r "$worker_py" ]] || msg_fatal "Missing outbound worker script:" "$worker_py"
-
+	local worker_py=""
+	worker_py="$(libsh locate audio/fob-out.py)" || msg_fatal "Missing outbound worker script:" "audio/fob-out.py"
 	python3 -u "$worker_py" <&"$in_fd" &
 	out_worker_pid=$!
 }

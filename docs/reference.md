@@ -29,23 +29,24 @@ Also exposed via the zero-friction `,` alias for `libsh` and `.` alias for
 ```bash
 . /path/to/libsh.bash
 , . core/msg core/trap shm/state
+worker_py="$(libsh locate audio/fob-out.py)"
 , list .
 , list tree
 ```
 
 #### Arguments
 
-* **$1** (string): Subcommand: `source` (`.`), `guard`, `reload`, `list` (`ls`), or `version` (`--version`, `-V`).
+* **$1** (string): Subcommand: `source` (`.`), `locate`, `guard`, `reload`, `list` (`ls`), `help`, or `version` (`--version`, `-V`).
 * **...** (any): Additional arguments passed to the chosen subcommand.
 
 #### Exit codes
 
 * **0**: Subcommand succeeded (or module already included when calling `libsh guard`).
-* **1**: Invalid subcommand, missing module, circular dependency detected, or first-time `libsh guard` pass.
+* **1**: Invalid subcommand, missing module/asset, circular dependency detected, or first-time `libsh guard` pass.
 
 #### Output on stdout
 
-* Version string when called with `version`, or dependency output when called with `list`.
+* Canonical file path for `locate`, version string for `version`, or dependency output for `list`.
 
 #### Output on stderr
 

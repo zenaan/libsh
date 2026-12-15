@@ -145,10 +145,12 @@ _libsh_guard() {
 	return 1
 }
 
-# Internal helper: resolve a library path across LIBSH_PATH into a nameref
+# Internal helper: resolve a library or asset path across LIBSH_PATH into a nameref.
+# Usage: _libsh_find_lib <out_var> <req> [asset_mode=0|1]
 _libsh_find_lib() {
 	local -n __libsh_found_path="$1"
 	local req="$2"
+	local asset_mode="${3:-0}"
 	local candidate="" search_dir="" ext=""
 	local -a search_dirs=()
 	local -a candidates=()
@@ -161,11 +163,20 @@ _libsh_find_lib() {
 		IFS=':' read -ra search_dirs <<< "$LIBSH_PATH"
 	fi
 
-	# Build extension candidates: explicit extension first, otherwise try .bash then .sh
-	if [[ "$req" == *.bash || "$req" == *.sh ]]; then
-		candidates=("$req")
+	if (( asset_mode )); then
+		# Asset mode: check exact name first, then .bash / .sh fallback if extensionless
+		if [[ "${req##*/}" == *.* ]]; then
+			candidates=("$req")
+		else
+			candidates=("$req" "${req}.bash" "${req}.sh")
+		fi
 	else
-		candidates=("${req}.bash" "${req}.sh")
+		# Module mode: explicit .bash/.sh first, otherwise infer .bash then .sh
+		if [[ "$req" == *.bash || "$req" == *.sh ]]; then
+			candidates=("$req")
+		else
+			candidates=("${req}.bash" "${req}.sh")
+		fi
 	fi
 
 	for search_dir in "${search_dirs[@]}"; do
@@ -181,6 +192,51 @@ _libsh_find_lib() {
 	done
 
 	return 1
+}
+
+# Locate an asset or module across LIBSH_PATH (or relative to caller with -r|--rel)
+# and print its canonical physical path to stdout.
+_libsh_locate() {
+	local rel=0
+
+	case "${1:-}" in
+		-r|--rel)
+			rel=1
+			shift
+			;;
+	esac
+
+	if [[ $# -ne 1 || -z "${1:-}" ]]; then
+		printf 'Usage: libsh locate [-r|--rel] <asset_or_module>\n' >&2
+		return 1
+	fi
+
+	local req="$1" target=""
+
+	if (( rel )); then
+		local caller_file="" bash_source=""
+		_libsh_caller bash_source
+		if [[ "$bash_source" == "<main>" ]]; then
+			printf 'FATAL: libsh locate --rel cannot be used from an interactive shell.\n' >&2
+			return 1
+		fi
+		_libsh_resolve_path caller_file "$bash_source" || return 1
+
+		local base="${caller_file%/*}/${req}"
+		if [[ -r "$base" ]]; then
+			_libsh_resolve_path target "$base" || return 1
+		elif [[ "${req##*/}" != *.* && -r "${base}.bash" ]]; then
+			_libsh_resolve_path target "${base}.bash" || return 1
+		elif [[ "${req##*/}" != *.* && -r "${base}.sh" ]]; then
+			_libsh_resolve_path target "${base}.sh" || return 1
+		else
+			return 1
+		fi
+	else
+		_libsh_find_lib target "$req" 1 || return 1
+	fi
+
+	printf '%s\n' "$target"
 }
 
 # Internal helper: check physical/stem cache, warn on cross-extension collision, and source
@@ -447,9 +503,9 @@ _libsh_list() {
 }
 
 _libsh_usage() {
-	{
+    {
 		printf 'libsh %s (GNU Bash %s)\n' "$LIBSH_VERSION" "$BASH_VERSION"
-		printf 'Usage: libsh <.|source|guard|reload|ls|list> [sub-cmd...|args...]\n'
+		printf 'Usage: libsh <.|source|locate|guard|reload|ls|list> [sub-cmd...|args...]\n'
 	} >&2
 }
 
@@ -460,17 +516,18 @@ _libsh_usage() {
 # @example
 #   . /path/to/libsh.bash
 #   , . core/msg core/trap shm/state
+#   worker_py="$(libsh locate audio/fob-out.py)"
 #   , list .
 #   , list tree
 #
-# @arg $1 string Subcommand: `source` (`.`), `guard`, `reload`, `list` (`ls`), or `version` (`--version`, `-V`).
+# @arg $1 string Subcommand: `source` (`.`), `locate`, `guard`, `reload`, `list` (`ls`), `help`, or `version` (`--version`, `-V`).
 # @arg $@ any Additional arguments passed to the chosen subcommand.
 #
-# @stdout Version string when called with `version`, or dependency output when called with `list`.
+# @stdout Canonical file path for `locate`, version string for `version`, or dependency output for `list`.
 # @stderr Usage hints, missing-module diagnostics, or circular dependency chains on error.
 #
 # @exitcode 0 Subcommand succeeded (or module already included when calling `libsh guard`).
-# @exitcode 1 Invalid subcommand, missing module, circular dependency detected, or first-time `libsh guard` pass.
+# @exitcode 1 Invalid subcommand, missing module/asset, circular dependency detected, or first-time `libsh guard` pass.
 libsh() {
 	if [[ $# -eq 0 ]]; then
 		_libsh_usage
@@ -480,6 +537,7 @@ libsh() {
 	shift
 	case "$subcmd" in
 		.|source|use) _libsh_source "$@" ;;
+        locate)   _libsh_locate "$@" ;;
 		guard)    _libsh_guard  "$@" ;;
 		reload)   _libsh_reload "$@" ;;
 		list|ls)  _libsh_list   "$@" ;;
