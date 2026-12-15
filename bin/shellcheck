@@ -1,0 +1,229 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
+# SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
+
+# @file bin/shellcheck
+# @brief LibSH-aware ShellCheck wrapper with zero-boilerplate transitive import resolution.
+# @description
+#   Wraps the system `shellcheck` binary so developers, editors (VS Code, Neovim,
+#   Emacs, JetBrains), and CI runners can lint LibSH scripts without sprinkling
+#   `# shellcheck source=...` comments across source files using `libsh source dir/my_lib`.
+#
+#   On each run, builds an ephemeral shadow directory mirroring `LIBSH_PATH`
+#   (preserving colon-separated search precedence and `.bash` -> `.sh` fallback
+#   semantics) and rewrites `libsh|, source|.` lines into native `. "..."`
+#   statements on the exact same line number.
+#
+# @example
+#   bin/shellcheck bin/fob
+#   bin/shellcheck -K lib/audio/faderport.bash
+#   PATH="$LIBSH_HOME/bin:$PATH" shellcheck -f json1 -
+#
+# @arg -K|--keep-shadow-dir Retain the generated shadow directory on exit and print its path
+#   (useful for inspecting the flattened/rewritten library tree).
+# @arg $@ any Standard arguments and target files forwarded directly to `shellcheck`.
+#
+# @stdout Standard ShellCheck diagnostics (or JSON/GCC output when `-f` is passed).
+# @stderr Shadow environment summary (`INFO:`) in interactive/human runs, plus ShellCheck errors.
+# @exitcode 0 ShellCheck passed with zero warnings.
+# @exitcode 1 ShellCheck reported warnings or errors.
+# @exitcode 127 Real `shellcheck` binary could not be found in `PATH`.
+
+set -euo pipefail
+
+# Locate real shellcheck binary (skipping this wrapper)
+_self="$(readlink -f -- "${BASH_SOURCE[0]}")"
+LIBSH_HOME="${LIBSH_HOME:-${_self%/*/*}}"
+LIBSH_PATH="${LIBSH_PATH:-$LIBSH_HOME/lib}"
+
+REAL_SC=""
+IFS=':' read -ra _path_dirs <<< "$PATH"
+for _dir in "${_path_dirs[@]}"; do
+	[[ -x "$_dir/shellcheck" ]] || continue
+	_cand="$(readlink -f -- "$_dir/shellcheck")"
+	if [[ "$_cand" != "$_self" ]]; then
+		REAL_SC="$_cand"
+		break
+	fi
+done
+
+if [[ -z "$REAL_SC" ]]; then
+	printf 'Error: real shellcheck binary not found in PATH\n' >&2
+	exit 127
+fi
+
+# Parse wrapper-specific flags while preserving all native shellcheck flags
+keep_shadow=0
+sc_args=()
+targets=()
+end_of_opts=0
+quiet_info=0
+
+while (( $# > 0 )); do
+	if (( end_of_opts )); then
+		targets+=("$1")
+	else
+		case "$1" in
+			-K|--keep-shadow-dir)
+				keep_shadow=1
+				;;
+			--)
+				end_of_opts=1
+				sc_args+=("$1")
+				;;
+			-f|--format)
+				sc_args+=("$1" "${2:-}")
+				[[ "${2:-}" != "tty" ]] && quiet_info=1
+				shift
+				;;
+			--format=*)
+				sc_args+=("$1")
+				[[ "${1#--format=}" != "tty" ]] && quiet_info=1
+				;;
+			-e|-i|-o|-P|-s|-S|--exclude|--include|--enable|--source-path|--shell|--severity)
+				sc_args+=("$1" "${2:-}")
+				shift
+				;;
+			-*)
+				sc_args+=("$1")
+				;;
+			*)
+				targets+=("$1")
+				;;
+		esac
+	fi
+	shift
+done
+
+# Build ephemeral shadow mirror of LIBSH_PATH so transitive `libsh source` calls resolve.
+#
+# How LIBSH_PATH resolution & flattening works:
+#   1. Iterates through colon-separated directories in `LIBSH_PATH` left-to-right,
+#      matching `_libsh_find_lib()` precedence in `libsh.bash`.
+#   2. Copies and rewrites only the FIRST occurrence of each relative module path
+#      (`[[ -e "$SHADOW_DIR/lib/$rel" ]] && continue`), so earlier directories in
+#      `LIBSH_PATH` cleanly shadow later ones without overwriting.
+#   3. Rewrites `libsh|, source|.` lines into single-line `. "$SHADOW_DIR/lib/..."`
+#      statements, resolving `.bash` first and falling back to `.sh` if present,
+#      preserving exact line numbers for all ShellCheck diagnostics.
+SHADOW_DIR="$(mktemp -d "${TMPDIR:-/tmp}/libsh-sc.XXXXXX")"
+if (( ! keep_shadow )); then
+	trap 'rm -rf -- "$SHADOW_DIR"' EXIT
+fi
+
+mkdir -p "$SHADOW_DIR/lib" "$SHADOW_DIR/targets"
+
+# Ensure relative bootstrap `. "${_self%/*}/../libsh.bash"` resolves inside targets/
+if [[ -r "$LIBSH_HOME/libsh.bash" ]]; then
+	cp -p -- "$LIBSH_HOME/libsh.bash" "$SHADOW_DIR/targets/libsh.bash"
+fi
+
+# Collect search directories from LIBSH_PATH in priority order
+IFS=':' read -ra _lib_dirs <<< "$LIBSH_PATH"
+
+rewrite_stream() {
+	awk -v shadow_lib="$SHADOW_DIR/lib" -v lib_path="$LIBSH_PATH" '
+	BEGIN {
+		n_dirs = split(lib_path, search_dirs, ":")
+	}
+	function resolve_mod(req,    d, cand, path) {
+		if (req ~ /\.(bash|sh)$/) {
+			for (d = 1; d <= n_dirs; d++) {
+				if (search_dirs[d] == "") continue
+				path = search_dirs[d] "/" req
+				if ((getline _ < path) >= 0) { close(path); return shadow_lib "/" req }
+			}
+			return shadow_lib "/" req
+		}
+		for (d = 1; d <= n_dirs; d++) {
+			if (search_dirs[d] == "") continue
+			cand = req ".bash"
+			path = search_dirs[d] "/" cand
+			if ((getline _ < path) >= 0) { close(path); return shadow_lib "/" cand }
+			cand = req ".sh"
+			path = search_dirs[d] "/" cand
+			if ((getline _ < path) >= 0) { close(path); return shadow_lib "/" cand }
+		}
+		return shadow_lib "/" req ".bash"
+	}
+	/^[[:space:]]*(libsh|,)[[:space:]]+(source|\.)[[:space:]]+/ {
+		line = $0
+		sub(/^[[:space:]]*(libsh|,)[[:space:]]+(source|\.)[[:space:]]+/, "", line)
+		sub(/[[:space:]]*(#.*)?$/, "", line)
+		n = split(line, mods, /[[:space:]]+/)
+		out = ""
+		for (i = 1; i <= n; i++) {
+			m = mods[i]
+			if (m == "" || m ~ /^(-|--|\$)/) continue
+			resolved = resolve_mod(m)
+			if (out != "") out = out "; "
+			out = out ". \"" resolved "\""
+		}
+		if (out != "") { print out; next }
+	}
+	{ print }
+	'
+}
+
+lib_count=0
+for _ldir in "${_lib_dirs[@]}"; do
+	[[ -d "$_ldir" ]] || continue
+	_ldir="${_ldir%/}"
+	while IFS= read -r -d '' src_file; do
+		rel="${src_file#"$_ldir"/}"
+		# First occurrence in LIBSH_PATH wins (matches _libsh_find_lib precedence)
+		[[ -e "$SHADOW_DIR/lib/$rel" ]] && continue
+		mkdir -p "$SHADOW_DIR/lib/${rel%/*}"
+		rewrite_stream < "$src_file" > "$SHADOW_DIR/lib/$rel"
+		((lib_count += 1))
+	done < <(find "$_ldir" -type f \( -name '*.bash' -o -name '*.sh' \) -print0)
+done
+
+# Rewrite target files into shadow tree (preserving original relative paths in output)
+mapped_targets=()
+has_stdin=0
+for t in "${targets[@]}"; do
+	if [[ "$t" == "-" ]]; then
+		has_stdin=1
+		mapped_targets+=("-")
+	elif [[ -f "$t" ]]; then
+		abs_t="$(readlink -f -- "$t")"
+		rel_t="${abs_t#"$LIBSH_HOME"/}"
+		[[ "$rel_t" == "$abs_t" ]] && rel_t="external/${abs_t#/}"
+		[[ "$rel_t" == */* ]] && mkdir -p "$SHADOW_DIR/targets/${rel_t%/*}"
+		rewrite_stream < "$abs_t" > "$SHADOW_DIR/targets/$rel_t"
+		mapped_targets+=("$SHADOW_DIR/targets/$rel_t")
+	else
+		mapped_targets+=("$t")
+	fi
+done
+
+if (( ! quiet_info && ! has_stdin )); then
+	printf 'INFO:  ShellCheck shadow env ready (%d libs from LIBSH_PATH=%s -> %s)\n' \
+		"$lib_count" "$LIBSH_PATH" "$SHADOW_DIR" >&2
+fi
+
+cd "$SHADOW_DIR/targets"
+rel_mapped=()
+for m in "${mapped_targets[@]}"; do
+	if [[ "$m" == "$SHADOW_DIR/targets/"* ]]; then
+		rel_mapped+=("${m#"$SHADOW_DIR/targets/"}")
+	else
+		rel_mapped+=("$m")
+	fi
+done
+
+if (( has_stdin )); then
+	rewrite_stream | "$REAL_SC" -x -s bash -P "$SHADOW_DIR/targets:$SHADOW_DIR/lib" "${sc_args[@]}" "${rel_mapped[@]}"
+	rc=$?
+else
+	"$REAL_SC" -x -s bash -P "$SHADOW_DIR/targets:$SHADOW_DIR/lib" "${sc_args[@]}" "${rel_mapped[@]}"
+	rc=$?
+fi
+
+if (( keep_shadow )); then
+	printf 'INFO:  Kept shadow directory: %s\n' "$SHADOW_DIR" >&2
+fi
+
+exit "$rc"
+

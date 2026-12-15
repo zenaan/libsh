@@ -1,0 +1,92 @@
+<svg class="light" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 903.5 359" width="903.5" height="359" id="mcb3b1e__root" data-diagram-type="ascii">
+  <style data-mercat-style="universal">.mercat text{font-family:'Google Sans',Roboto,Arial,sans-serif;fill:var(--m-text);dominant-baseline:central}.mercat .m-node .m-shape{fill:var(--m-node-fill);stroke:var(--m-node-stroke);stroke-width:1.5px}.mercat .m-edge .m-path{fill:none;stroke:var(--m-line);stroke-width:1.5px}.mercat .m-note .m-shape{fill:var(--m-note-fill);stroke:var(--m-note-stroke);stroke-width:1px}.mercat .m-note .m-label{fill:var(--m-note-text)}.mercat .t-heading{font-size:14px;font-weight:600}.mercat .t-label{font-size:13px;font-weight:500}</style>
+  <style data-mercat-style="theme-light">#mcb3b1e__root{--m-bg:#ffffff;--m-text:#1f1f1f;--m-line:#545454;--m-node-fill:#f8f9fa;--m-node-stroke:#747775;--m-note-fill:#fef9e7;--m-note-stroke:#f39c12;--m-note-text:#1f1f1f}</style>
+  <style data-mercat-style="theme-dark">#mcb3b1e__root.dark{--m-bg:#1f1f1f;--m-text:#e3e3e3;--m-line:#bfbfbf;--m-node-fill:#2d2e30;--m-node-stroke:#8e918f;--m-note-fill:#69550d;--m-note-stroke:#f39c12;--m-note-text:#e3e3e3}</style>
+  <style data-mercat-style="type">#mcb3b1e__root .outer-box{fill:var(--m-text);stroke:var(--m-node-stroke);stroke-width:1.75px;fill-opacity:0.06}#mcb3b1e__root .rect-pill,#mcb3b1e__root .stadium-pill{fill:var(--m-bg);stroke:var(--m-node-stroke);stroke-width:1.5px}#mcb3b1e__root .header-text{fill:var(--m-text);font-size:14px;font-weight:600;white-space:pre}#mcb3b1e__root .label-text{fill:var(--m-text);font-size:13px;font-weight:500;white-space:pre}#mcb3b1e__root .arrow-line,#mcb3b1e__root .bus-line{fill:none;stroke:var(--m-line);stroke-width:1.5px;stroke-linecap:round;stroke-linejoin:round}#mcb3b1e__root .annotation-text{fill:var(--m-text);font-size:12px;font-weight:500;white-space:pre}</style>
+  <style data-mercat-style="diagram">#mcb3b1e__root text{font-family:Google Sans Mono, Roboto Mono, monospace}</style>
+  <g class="mercat mercat-ascii">
+    <defs>
+      <marker id="mcb3b1e__mk-arrow" refX="9.45" refY="3.4" markerWidth="10.8" markerHeight="6.8" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+        <path d="M 0 0 L 10.8 3.4 L 0 6.8 Z" class="m-marker" fill="var(--m-line)" stroke="none"/>
+      </marker>
+    </defs>
+    <g class="m-node shape outer cluster" id="mcb3b1e__node__n0" data-role="step">
+      <rect x="302" y="58" width="586.5" height="88" class="m-shape outer-box"/>
+      <text x="591" y="91" class="m-label t-heading header-text" text-anchor="middle">bin/fob Main State Engine (Single Process)</text>
+      <text x="591" y="113" class="m-label t-heading header-text" text-anchor="middle">• Owns all state, LED cache, fader_touched, shm/state</text>
+    </g>
+    <g class="m-node shape outer cluster" id="mcb3b1e__node__n1" data-role="step">
+      <rect x="302" y="190" width="586.5" height="154" class="m-shape outer-box"/>
+      <text x="591" y="223" class="m-label t-heading header-text" text-anchor="middle">Persistent Python Outbound Worker (0 forks per event!)</text>
+      <text x="327.5" y="245" class="m-label t-label label-text" text-anchor="start">• Holds 1 persistent ALSA sequencer handle (ctypes libasound)</text>
+      <text x="327.5" y="267" class="m-label t-label label-text" text-anchor="start">• Coalesces queued fader/rack volume bursts (latest-wins!)</text>
+      <text x="327.5" y="289" class="m-label t-label label-text" text-anchor="start">• Sends MIDI directly to Carla &amp; FaderPort in ~0.15 ms</text>
+      <text x="327.5" y="311" class="m-label t-label label-text" text-anchor="start">• Sends OSC TCP packets directly via socket (no oscsend fork)</text>
+    </g>
+    <g class="m-node shape inner" id="mcb3b1e__node__n2" data-role="step">
+      <rect x="15" y="15" width="106.5" height="20" rx="3" ry="3" class="m-shape rect-pill"/>
+      <text x="68.25" y="25" class="m-label t-label label-text" text-anchor="middle">zudio CLI</text>
+    </g>
+    <g class="m-node shape inner" id="mcb3b1e__node__n3" data-role="step">
+      <rect x="151" y="15" width="421" height="20" rx="10" ry="10" class="m-shape stadium-pill"/>
+      <text x="361.5" y="25" class="m-label t-label label-text" text-anchor="middle">1 atomic write to FOB_CMD_FIFO, &lt;0.05ms, 0 forks</text>
+    </g>
+    <g class="m-node shape inner" id="mcb3b1e__node__n4" data-role="step">
+      <rect x="15" y="59" width="132" height="20" rx="3" ry="3" class="m-shape rect-pill"/>
+      <text x="81" y="69" class="m-label t-label label-text" text-anchor="middle">FaderPort IN</text>
+    </g>
+    <g class="m-node shape inner" id="mcb3b1e__node__n5" data-role="step">
+      <rect x="167.8" y="59" width="98.4" height="20" rx="10" ry="10" class="m-shape stadium-pill"/>
+      <text x="217" y="69" class="m-label t-label label-text" text-anchor="middle">aseqdump</text>
+    </g>
+    <g class="m-node shape inner" id="mcb3b1e__node__n6" data-role="step">
+      <rect x="15" y="81" width="132" height="20" rx="3" ry="3" class="m-shape rect-pill"/>
+      <text x="81" y="91" class="m-label t-label label-text" text-anchor="middle">Carla OSC IN</text>
+    </g>
+    <g class="m-node shape inner" id="mcb3b1e__node__n7" data-role="step">
+      <rect x="167.45" y="81" width="90.6" height="20" rx="10" ry="10" class="m-shape stadium-pill"/>
+      <text x="212.75" y="91" class="m-label t-label label-text" text-anchor="middle">oscdump</text>
+    </g>
+    <g class="m-node shape inner" id="mcb3b1e__node__n8" data-role="step">
+      <rect x="15" y="103" width="132" height="20" rx="3" ry="3" class="m-shape rect-pill"/>
+      <text x="81" y="113" class="m-label t-label label-text" text-anchor="middle">Health Timer</text>
+    </g>
+    <g class="m-node shape inner" id="mcb3b1e__node__n9" data-role="step">
+      <rect x="166.4" y="103" width="67.2" height="20" rx="10" ry="10" class="m-shape stadium-pill"/>
+      <text x="200" y="113" class="m-label t-label label-text" text-anchor="middle">TICK</text>
+    </g>
+    <g class="m-edge" id="mcb3b1e__edge__n2__n3__0" data-role="connector">
+      <line x1="121.5" y1="25" x2="151" y2="25" class="m-path bus-line"/>
+    </g>
+    <g class="m-edge" id="mcb3b1e__edge__n3__pt__0" data-role="connector">
+      <line x1="572" y1="25" x2="595.25" y2="25" class="m-path bus-line"/>
+    </g>
+    <g class="m-edge" id="mcb3b1e__edge__n4__n5__0" data-role="connector">
+      <line x1="147" y1="69" x2="167.8" y2="69" class="m-path bus-line"/>
+    </g>
+    <g class="m-edge" id="mcb3b1e__edge__n5__n0__0" data-role="connector">
+      <line x1="266.2" y1="69" x2="300.65" y2="69" class="m-path arrow-line" marker-end="url(#mcb3b1e__mk-arrow)"/>
+    </g>
+    <g class="m-edge" id="mcb3b1e__edge__n6__n7__0" data-role="connector">
+      <line x1="147" y1="91" x2="167.45" y2="91" class="m-path bus-line"/>
+    </g>
+    <g class="m-edge" id="mcb3b1e__edge__n7__n0__0" data-role="connector">
+      <line x1="258.05" y1="91" x2="300.65" y2="91" class="m-path arrow-line" marker-end="url(#mcb3b1e__mk-arrow)"/>
+    </g>
+    <g class="m-edge" id="mcb3b1e__edge__n8__n9__0" data-role="connector">
+      <line x1="147" y1="113" x2="166.4" y2="113" class="m-path bus-line"/>
+    </g>
+    <g class="m-edge" id="mcb3b1e__edge__n9__n0__0" data-role="connector">
+      <line x1="233.6" y1="113" x2="300.65" y2="113" class="m-path arrow-line" marker-end="url(#mcb3b1e__mk-arrow)"/>
+    </g>
+    <g class="m-edge" id="mcb3b1e__edge__pt__n0__0" data-role="connector">
+      <line x1="595.25" y1="25" x2="595.25" y2="56.65" class="m-path arrow-line" marker-end="url(#mcb3b1e__mk-arrow)"/>
+    </g>
+    <g class="m-edge" id="mcb3b1e__edge__n0__n1__0" data-role="connector">
+      <line x1="595.25" y1="146" x2="595.25" y2="188.65" class="m-path arrow-line" marker-end="url(#mcb3b1e__mk-arrow)"/>
+    </g>
+    <g class="m-node m-note" id="mcb3b1e__note__a0" data-role="annotation">
+      <text x="608" y="157" class="m-label t-label annotation-text" text-anchor="start">(write to $out_wfd pipe)</text>
+    </g>
+  </g>
+</svg>

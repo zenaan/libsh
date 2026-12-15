@@ -2,6 +2,24 @@
 # SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
+# @file bin/gen-docs
+# @brief Generates SPDX-licensed Markdown API and CLI reference docs using `shdoc`.
+# @description
+#   Scans `libsh.bash`, all `.bash`/`.sh` modules under `lib/`, and executable scripts
+#   in `bin/` to build `docs/reference.md` and `docs/cli-apps.md`.
+#
+# @example
+#   bin/gen-docs
+#   bin/gen-docs check
+#   bin/gen-docs --check
+#
+# @arg check|-c|--check Verify existing docs match fresh output without modifying files (for CI).
+# @arg help|-h|--help Show usage information.
+#
+# @stderr Diagnostic messages on missing `shdoc`, invalid flags, or stale docs in `check` mode.
+# @exitcode 0 Documentation generated (or verified up to date under `check`).
+# @exitcode 1 Missing `shdoc`, unknown option, or stale documentation detected.
+
 set -euo pipefail
 
 # Locate repository root relative to this script
@@ -10,17 +28,89 @@ _SELF="${BASH_SOURCE[0]}"
 [[ "$_SELF" != */* ]] && _SELF="./$_SELF"
 REPO_ROOT="$(cd -P -- "${_SELF%/*}/.." && printf '%s' "$PWD")"
 
+check_only=0
+while (( $# > 0 )); do
+	case "$1" in
+		check|-c|--check)
+			check_only=1
+			shift
+			;;
+		help|-h|--help)
+			printf 'Usage: %s [check|-c|--check] [help|-h|--help]\n' "${0##*/}" >&2
+			exit 0
+			;;
+		*)
+			printf 'FATAL: Unknown option: %s\n' "$1" >&2
+			exit 1
+			;;
+	esac
+done
+
 if ! command -v shdoc >/dev/null 2>&1; then
 	printf 'FATAL: shdoc is not installed or not in PATH\n' >&2
 	exit 1
 fi
 
+spdx_header() {
+	cat <<-'EOF'
+	<!--
+	SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
+	SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
+	-->
+
+	EOF
+}
+
+render_lib_reference() {
+	spdx_header
+	shdoc < libsh.bash
+	local file="" doc=""
+	while IFS= read -r -d '' file; do
+		doc="$(shdoc < "$file")"
+		if [[ -n "$doc" ]]; then
+			printf '\n---\n\n%s\n' "$doc"
+		fi
+	done < <(find lib -type f \( -name '*.bash' -o -name '*.sh' \) -print0 | sort -z)
+}
+
+render_cli_reference() {
+	spdx_header
+	local first=1 app="" doc=""
+	while IFS= read -r -d '' app; do
+		doc="$(shdoc < "$app")"
+		if [[ -n "$doc" ]]; then
+			if (( first )); then
+				first=0
+			else
+				printf '\n---\n\n'
+			fi
+			printf '%s\n' "$doc"
+		fi
+	done < <(find bin -maxdepth 1 -type f -perm /111 -print0 | sort -z)
+}
+
 cd -- "$REPO_ROOT"
 
-{
-	shdoc < libsh.bash
-	while IFS= read -r -d '' file; do
-		printf '\n---\n\n'
-		shdoc < "$file"
-	done < <(find lib -type f \( -name '*.bash' -o -name '*.sh' \) -print0 | sort -z)
-} > docs/reference.md
+if (( check_only )); then
+	tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/libsh-docs.XXXXXX")"
+	trap 'rm -rf -- "$tmp_dir"' EXIT
+
+	render_lib_reference > "$tmp_dir/reference.md"
+	render_cli_reference > "$tmp_dir/cli-apps.md"
+
+	stale=0
+	if ! cmp -s -- "$tmp_dir/reference.md" "docs/reference.md"; then
+		printf 'ERROR: docs/reference.md is out of date (run bin/gen-docs)\n' >&2
+		stale=1
+	fi
+	if ! cmp -s -- "$tmp_dir/cli-apps.md" "docs/cli-apps.md"; then
+		printf 'ERROR: docs/cli-apps.md is out of date (run bin/gen-docs)\n' >&2
+		stale=1
+	fi
+	exit "$stale"
+fi
+
+mkdir -p docs
+render_lib_reference > docs/reference.md
+render_cli_reference > docs/cli-apps.md
+

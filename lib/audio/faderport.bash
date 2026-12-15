@@ -1,12 +1,13 @@
 # SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
-# LibSH audio/faderport - PreSonus FaderPort Classic v1 hardware control, LEDs & motor fader
-#
-# Functions:
-#  - fp_init          Wake up FaderPort Native Mode and clear all 24 LEDs
-#  - fp_init_states   Sync saved audio states to Carla, PipeWire, motor fader, and LEDs
-#  - set_led <note_0_23> <0|1>
+# @file lib/audio/faderport.bash
+# @brief PreSonus FaderPort Classic V1 hardware control, LEDs, motor fader, and PipeWire USB-MIDI keepalive.
+# @description
+# Provides note/control lookup tables (`fp_notes`, `fp_note_toggles`), 10-bit
+# motor fader byte conversion (`_fp_vol_to_hex`), cached LED updates (`set_led`),
+# Native Mode initialization (`fp_init`), full 5-parameter state synchronization
+# (`fp_init_states`), and PipeWire USB-MIDI OUT keepalive (`_fp_keepalive_usb_out`).
 
 libsh guard && return 0
 
@@ -58,10 +59,9 @@ declare -gA fp_note_toggles=(
 )
 
 # Set FaderPort LED state (0..23), skipping redundant MIDI writes via cache
-# Bug: when carla is not running, aseqsend -p FaderPort "A0 15 01" (both 00 and 01) returns exit code 0 (so set_led never prints "set_led failed"), yet the hardware LED does nothing once Carla is closed
-# Why: When Carla is running, PipeWire's JACK/ALSA MIDI bridge (Midi-Bridge) holds an active isochronous USB-MIDI polling stream open to the FaderPort's USB endpoint (snd-usb-audio). On the PreSonus FaderPort Classic V1 (an older USB 1.1 full-speed MIDI class device), the Linux snd-usb-audio driver suspends/idles outgoing USB OUT URBs unless an active ALSA MIDI client keeps the USB stream awake—which Carla's MIDI bridge was doing!
-# When Carla quits, PipeWire closes Midi-Bridge's connection to the FaderPort, and incoming MIDI (button presses/fader slides) still arrives on the USB IN endpoint while outgoing aseqsend commands sit or drop on the idle USB OUT endpoint.
-# (Bonus insight: if you ever want outgoing LEDs/fader motor to work without Carla running, keeping a dummy ALSA sequencer port or aconnect / pw-link active on Midi-Bridge:FaderPort keeps the USB OUT endpoint awake!)
+# Note: When Carla is closed, PipeWire closes Midi-Bridge's connection to FaderPort,
+# causing Linux snd-usb-audio to idle outgoing USB OUT URBs unless kept awake by
+# _fp_keepalive_usb_out().
 set_led() {
 	local note="${1:-}"
 	local on="${2:-0}"
@@ -75,8 +75,8 @@ set_led() {
 	local note_hex="" state_hex=""
 	printf -v note_hex "%02X" "$led_note"
 	printf -v state_hex "%02X" "$on"
-	#echo "______ aseqsend -p \"$FP_PORT\" \"A0 $note_hex $state_hex\""
-	if aseqsend -p "$FP_PORT" "A0 $note_hex $state_hex" ; then # 2>/dev/null; then
+
+	if _audio_midi_send "$FP_PORT" "A0 $note_hex $state_hex"; then
 		_LED_STATE[note]=$on
 	else
 		msg_warn "set_led failed for note $note on" "'$FP_PORT'"
@@ -103,21 +103,10 @@ _fp_vol_to_hex() {
 
 # Wake up FaderPort Classic Native Mode ADC and turn off all 24 LEDs
 fp_init() {
-	#if ! aseqsend -p "$FP_PORT" "91 00 64 F0 00 01 06 02 01 01 F7" 2>/dev/null; then
-    #    msg_error "PreSonus FaderPort not found on" "'$FP_PORT'"
-    #    return 1
-    #fi
-    #sleep 0.25
-    #aseqsend -p "$FP_PORT" "A0 00 00 A0 01 00 A0 02 00 A0 03 00 A0 04 00 A0 05 00 A0 06 00 A0 07 00 \
-    #    A0 08 00 A0 09 00 A0 0A 00 A0 0B 00 A0 0C 00 A0 0D 00 A0 0E 00 A0 0F 00 \
-    #    A0 10 00 A0 11 00 A0 12 00 A0 13 00 A0 14 00 A0 15 00 A0 16 00 A0 17 00" 2>/dev/null || true
-
-	#aseqsend -p "$FP_PORT" "91 00 64 F0 00 01 06 02 01 01 F7 A0 00 00 A0 01 00 A0 02 00 A0 03 00 A0 04 00 A0 05 00 A0 06 00 A0 07 00 A0 08 00 A0 09 00 A0 0A 00 A0 0B 00 A0 0C 00 A0 0D 00 A0 0E 00 A0 0F 00 A0 10 00 A0 11 00 A0 12 00 A0 13 00 A0 14 00 A0 15 00 A0 16 00 A0 17 00"
-
-	if ! aseqsend -p "$FP_PORT" "91 00 64 F0 00 01 06 02 01 01 F7 \
+	if ! _audio_midi_send "$FP_PORT" "91 00 64 F0 00 01 06 02 01 01 F7 \
 		A0 00 00 A0 01 00 A0 02 00 A0 03 00 A0 04 00 A0 05 00 A0 06 00 A0 07 00 \
 		A0 08 00 A0 09 00 A0 0A 00 A0 0B 00 A0 0C 00 A0 0D 00 A0 0E 00 A0 0F 00 \
-		A0 10 00 A0 11 00 A0 12 00 A0 13 00 A0 14 00 A0 15 00 A0 16 00 A0 17 00" 2>/dev/null; then
+		A0 10 00 A0 11 00 A0 12 00 A0 13 00 A0 14 00 A0 15 00 A0 16 00 A0 17 00"; then
 		msg_error "PreSonus FaderPort not found on" "'$FP_PORT'"
 		return 1
 	fi
@@ -151,7 +140,7 @@ fp_init_states() {
 	carla_midi+=" $CARLA_MCHAN_COMP1 11 $comp_hex"
 	carla_midi+=" $CARLA_MCHAN_ABX 10 $abx_hex"
 
-	aseqsend -p "$CARLA_PORT" "$carla_midi" 2>/dev/null || true
+	_audio_midi_send "$CARLA_PORT" "$carla_midi" || true
 
 	if [[ -z "$_CARLA_SINK_ID" ]]; then
 		get_carla_sink_id _CARLA_SINK_ID || true
@@ -160,7 +149,7 @@ fp_init_states() {
 
 	if [[ -n "$FP_PORT" ]]; then
 		_fp_vol_to_hex fp_hex "$vol"
-		aseqsend -p "$FP_PORT" "$fp_hex" 2>/dev/null || true
+		_audio_midi_send "$FP_PORT" "$fp_hex" || true
 	fi
 
 	set_led 18 "$muted"
@@ -172,20 +161,20 @@ fp_init_states() {
 	return 0
 }
 
+# Keep PipeWire's USB-MIDI OUT stream awake so FaderPort LEDs & motor fader work even when Carla is closed
 _fp_keepalive_usb_out() {
-	local fp_in=""
-	# Find PipeWire's FaderPort playback (input) port name dynamically
+	local line="" fp_in=""
 	while IFS= read -r line; do
-		if [[ "$line" == *"FaderPort"* && "$line" == *"(playback)"* ]]; then
+		if [[ "$line" == *"$FP_PORT"* && "$line" == *"(playback)"* ]]; then
 			fp_in="$line"
 			break
 		fi
 	done < <(pw-link -i 2>/dev/null)
 
 	if [[ -n "$fp_in" ]]; then
-		#pw-link "Midi-Bridge:Midi Through Port-0 (capture)" "$fp_in" 2>/dev/null || true
 		# Using Port-1 avoids forwarding Carla's Port-0 CC traffic to the FaderPort:
 		pw-link "Midi-Bridge:Midi Through Port-1 (capture)" "$fp_in" 2>/dev/null || true
 	fi
+	return 0
 }
 

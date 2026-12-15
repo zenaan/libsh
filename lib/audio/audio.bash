@@ -1,20 +1,16 @@
 # SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
-# LibSH audio/audio - Carla MIDI control, PipeWire sink routing, and shared audio state
+# @file lib/audio/audio.bash
+# @brief Carla MIDI control, PipeWire sink routing, and shared tmpfs audio state.
+# @description
+# Provides zero-subshell hardware device lookup (`dev2idx`), PipeWire/qpwgraph
+# sink routing (`select_hw_sink`), and atomic tmpfs-backed state getters/setters
+# for volume, stereo pan, mute, compressor1, and LSP A/B Tester channel selection.
 #
-# Functions:
-#  - dev2idx <out_var> <device_name>
-#  - select_hw_sink <device_name>
-#  - get_volume / set_volume <0..MAX_CC|init> [source]
-#  - get_stereo_pan / stereo_pan <0..127|left|right|center|hard-left|hard-right|init>
-#  - get_mute / set_mute <on|off|toggle|init>
-#  - get_compressor1 / set_compressor1 <on|off|toggle|init>
-#  - get_abx_channel / set_abx_channel <0..4|toggle|init>
-#
-# Each of the above set_* and the stereo_pan methods accepts:
-#  - arg1: target/action - the target volume or action (toggle, on/off, etc)
-#  - arg2: source - [ from_fader | from_rack | from_script ] - defaults to "script" if not provided
+# Supports injectable outbound transport hooks (`AUDIO_MIDI_SEND_FN` and
+# `AUDIO_OSC_SEND_FN`) so long-lived daemons like `fob` can dispatch MIDI/OSC
+# through a persistent worker without per-event process forks.
 
 libsh guard && return 0
 
@@ -27,6 +23,10 @@ libsh source core/msg shm/state audio/pw
 : "${CARLA_PORT:=Midi Through}"
 
 export CARLA_SINK="carla-virtual-sink"
+
+# Optional transport hooks overridden by persistent daemons (e.g. bin/fob)
+: "${AUDIO_MIDI_SEND_FN:=}"
+: "${AUDIO_OSC_SEND_FN:=}"
 
 # --- Defaults
 DEFAULT_VOLUME=50
@@ -68,11 +68,6 @@ MAX_CC=$(awk -v db="$MAX_DB" 'BEGIN {
 	CARLA_MCHAN_COMP2=B7
 	CARLA_CC_MASTER_VOL=50
 }
-
-CARLA_CC_MASTER_VOL=50
-
-# Ensure Midi-Bridge -> Carla:events-in link is active
-pw-link "Midi-Bridge:Midi Through Port-0 (capture)" "Carla:events-in" 2>/dev/null || true
 
 # Hardware device registry & O(1) lookup map
 declare -ga dev_names=( "USB_DAC" "DELL_Speakerphone" "Built-in_audio" "NuraPhones" )
@@ -126,12 +121,14 @@ dev2idx() {
 	return 2
 }
 
-# LSP A/B Tester x4 Stereo channel names (populated from active .carxp preset)
+# LSP A/B Tester x4 Stereo channel names (lazy-loaded from active .carxp preset)
 declare -ga abx_channel_names=("Mute" "Channel 1" "Channel 2" "Channel 3" "Channel 4")
+_ABX_NAMES_LOADED=0
 
 load_abx_channel_names() {
 	local desktop_file="$HOME/.local/share/applications/carla.desktop"
 	abx_channel_names=("Mute" "Channel 1" "Channel 2" "Channel 3" "Channel 4")
+	_ABX_NAMES_LOADED=1
 	[[ -r "$desktop_file" ]] || return 0
 
 	local carxp_file=""
@@ -170,8 +167,6 @@ print("\n".join(names))
 	(( ${#parsed[@]} == 5 )) && abx_channel_names=("${parsed[@]}")
 	return 0
 }
-
-load_abx_channel_names
 
 apply_graph() {
 	qpwgraph -a -m "$1" >/dev/null 2>&1 &
@@ -221,9 +216,33 @@ select_hw_sink() {
 _CARLA_SINK_ID=""
 _CACHED_VOL=""
 
+# Dispatch MIDI hex bytes to <port>, using AUDIO_MIDI_SEND_FN hook if registered
+_audio_midi_send() {
+	local port="$1" hex="$2"
+	if [[ -n "${AUDIO_MIDI_SEND_FN:-}" ]] && declare -F "$AUDIO_MIDI_SEND_FN" >/dev/null; then
+		"$AUDIO_MIDI_SEND_FN" "$port" "$hex"
+		return $?
+	fi
+	aseqsend -p "$port" "$hex" 2>/dev/null
+}
+
+# Dispatch OSC message, using AUDIO_OSC_SEND_FN hook if registered
+_audio_osc_send() {
+	local url="$1" path="$2" types="${3:-}" arg="${4:-}"
+	if [[ -n "${AUDIO_OSC_SEND_FN:-}" ]] && declare -F "$AUDIO_OSC_SEND_FN" >/dev/null; then
+		"$AUDIO_OSC_SEND_FN" "$url" "$path" "$types" "$arg"
+		return $?
+	fi
+	if [[ -n "$types" ]]; then
+		oscsend "$url" "$path" "$types" "$arg" 2>/dev/null
+	else
+		oscsend "$url" "$path" 2>/dev/null
+	fi
+}
+
 # Send MIDI to Carla without aborting callers running under `set -e`
 _carla_midi_send() {
-	aseqsend -p "$CARLA_PORT" "$1" 2>/dev/null || {
+	_audio_midi_send "$CARLA_PORT" "$1" || {
 		msg_warn "audio/audio _carla_midi_send: Failed to send MIDI to" "'$CARLA_PORT'"
 		return 1
 	}
@@ -283,7 +302,7 @@ set_volume_fader() {
 	local fp_hex=""
 	if [[ -n "${FP_PORT:-}" ]] && declare -F _fp_vol_to_hex >/dev/null; then
 		_fp_vol_to_hex fp_hex "$vol"
-		aseqsend -p "$FP_PORT" "$fp_hex" 2>/dev/null || true
+		_audio_midi_send "$FP_PORT" "$fp_hex" || true
 	fi
 }
 
@@ -291,7 +310,7 @@ set_volume_fader() {
 set_volume() {
 	local target="${1:-}"
 	local source="${2:-from_script}"
-	local vol=0 previous=0 hex="" fp_hex=""
+	local vol=0 previous=0
 
 	if [[ "$source" == "from_fader" && -n "$_CACHED_VOL" ]]; then
 		vol="$_CACHED_VOL"
@@ -323,7 +342,7 @@ set_volume() {
 	return 0
 }
 
-# apply stereo pan to carla rack
+# Apply stereo pan to Carla rack
 stereo_pan_rack() {
 	local pan="${1:-$DEFAULT_PAN}"
 	local hex=""
@@ -333,7 +352,7 @@ stereo_pan_rack() {
 	}
 }
 
-# apply stereo pan to faderport
+# Apply stereo pan to FaderPort
 stereo_pan_fader() {
 	local pan="${1:-$DEFAULT_PAN}"
 	local state=0
@@ -375,11 +394,10 @@ stereo_pan() {
 	return 0
 }
 
-# apply mute to carla rack/os - need config on destination
+# Apply mute to Carla rack/OS
 set_mute_rack() {
 	local muted="${1:-$DEFAULT_MUTE}"
 	if [[ -z "$_CARLA_SINK_ID" ]]; then
-		# is this necessary?
 		get_carla_sink_id _CARLA_SINK_ID || true
 	fi
 	wpctl set-mute @DEFAULT_AUDIO_SINK@ "$muted" &
@@ -389,7 +407,7 @@ set_mute_rack() {
 	}
 }
 
-# apply mute to faderport
+# Apply mute to FaderPort
 set_mute_fader() {
 	local muted="${1:-$DEFAULT_MUTE}"
 	set_led 18 "$muted"
@@ -409,7 +427,7 @@ set_mute() {
 	return 0
 }
 
-# apply compressor1 to carla rack
+# Apply compressor1 to Carla rack
 set_compressor1_rack() {
 	local enabled="${1:-$DEFAULT_COMP1}"
 	local hex=""
@@ -419,7 +437,7 @@ set_compressor1_rack() {
 	}
 }
 
-# apply compressor1 to faderport
+# Apply compressor1 to FaderPort
 set_compressor1_fader() {
 	local enabled="${1:-$DEFAULT_COMP1}"
 	set_led 1 "$enabled"
@@ -439,7 +457,7 @@ set_compressor1() {
 	return 0
 }
 
-# apply channel to carla rack
+# Apply channel to Carla rack
 set_abx_channel_rack() {
 	local channel="${1:-$DEFAULT_CHANNEL1}"
 	local cc=0 hex=""
@@ -450,7 +468,7 @@ set_abx_channel_rack() {
 	}
 }
 
-# apply channel to faderport
+# Apply channel to FaderPort
 set_abx_channel_fader() {
 	local channel="${1:-$DEFAULT_CHANNEL1}"
 	set_led 22 $(( channel == DEFAULT_CHANNEL1 ))
@@ -473,6 +491,8 @@ set_abx_channel() {
 	esac
 	(( channel == previous )) && return 0
 	state_set "$CHANNEL_STATE_FILE" "$channel"
+
+	(( _ABX_NAMES_LOADED )) || load_abx_channel_names
 	printf 'LSP A/B Channel - %s - channel=%s - %s\n' "$action" "$channel" "${abx_channel_names[$channel]}"
 
 	[[ $source != from_rack ]] && { set_abx_channel_rack "$channel" || true; }

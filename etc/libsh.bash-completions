@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
-# Bash completion for `libsh` and `,`
+# Bash completion for `libsh`, `,`, and `tests/check.bash`
 
 __libsh_complete() {
 	local cur="${COMP_WORDS[COMP_CWORD]}"
@@ -9,16 +9,16 @@ __libsh_complete() {
 
 	# 1. Complete top-level subcommand
 	if [[ $cword -eq 1 ]]; then
-		mapfile -t COMPREPLY < <(compgen -W ". source guard reload list ls version --version -V" -- "$cur")
+		mapfile -t COMPREPLY < <(compgen -W ". source use guard reload list ls help --help -h version --version -V" -- "$cur")
 		return 0
 	fi
 
 	local subcmd="${COMP_WORDS[1]}"
 
 	case "$subcmd" in
-		.|source|reload)
+		.|source|use|reload)
 			# Allow `libsh source -r <Tab>` or `libsh source --rel <Tab>`
-			if [[ "$subcmd" == "." || "$subcmd" == "source" && $cword -eq 2 && "$cur" == -* ]]; then
+			if { [[ "$subcmd" == "." || "$subcmd" == "source" || "$subcmd" == "use" ]]; } && [[ $cword -eq 2 && "$cur" == -* ]]; then
 				mapfile -t COMPREPLY < <(compgen -W "-r --rel" -- "$cur")
 				return 0
 			fi
@@ -55,12 +55,98 @@ __libsh_complete() {
 			;;
 		list|ls)
 			if [[ $cword -eq 2 ]]; then
-				mapfile -t COMPREPLY < <(compgen -W "used loaded tree" -- "$cur")
+				mapfile -t COMPREPLY < <(compgen -W ". sourced source loaded tree" -- "$cur")
 			fi
 			return 0
 			;;
 	esac
 }
 
+__libsh_check_complete() {
+	local cur="${COMP_WORDS[COMP_CWORD]}"
+	local mode="" word=""
+
+	for word in "${COMP_WORDS[@]:1:COMP_CWORD-1}"; do
+		case "$word" in
+			lint|-l|--lint-only) mode="lint" ;;
+			docs|-d|--docs-only) mode="docs" ;;
+			test|tests|-t|--tests-only) mode="test" ;;
+		esac
+	done
+
+	case "$mode" in
+		test)
+			local tests_dir="${LIBSH_HOME:-.}/tests"
+			if [[ -d "$tests_dir" ]]; then
+				local -a suites=()
+				local f=""
+				for f in "$tests_dir"/test_*; do
+					[[ -f "$f" ]] && suites+=("${f##*/}")
+				done
+				mapfile -t COMPREPLY < <(compgen -W "${suites[*]}" -- "$cur")
+			fi
+			compopt -o default 2>/dev/null || true
+			return 0
+			;;
+		docs)
+			return 0
+			;;
+		lint)
+			compopt -o default 2>/dev/null || true
+			return 0
+			;;
+	esac
+
+	if [[ "$cur" == -* ]]; then
+		mapfile -t COMPREPLY < <(compgen -W "-l --lint-only -d --docs-only -t --tests-only -h --help" -- "$cur")
+	else
+		mapfile -t COMPREPLY < <(compgen -W "lint docs test help" -- "$cur")
+		compopt -o default 2>/dev/null || true
+	fi
+}
+
+__libsh_gen_docs_complete() {
+	local cur="${COMP_WORDS[COMP_CWORD]}"
+	if [[ "$cur" == -* ]]; then
+		mapfile -t COMPREPLY < <(compgen -W "-c --check -h --help" -- "$cur")
+	else
+		mapfile -t COMPREPLY < <(compgen -W "check help" -- "$cur")
+	fi
+}
+
+__libsh_shellcheck_complete() {
+	local cur="${COMP_WORDS[COMP_CWORD]}"
+	local prev=""
+	(( COMP_CWORD > 0 )) && prev="${COMP_WORDS[COMP_CWORD - 1]}"
+
+	case "$prev" in
+		-f|--format)
+			mapfile -t COMPREPLY < <(compgen -W "tty checkstyle diff gcc json json1 quiet" -- "$cur")
+			return 0
+			;;
+		-s|--shell)
+			mapfile -t COMPREPLY < <(compgen -W "sh bash dash ksh busybox" -- "$cur")
+			return 0
+			;;
+		-S|--severity)
+			mapfile -t COMPREPLY < <(compgen -W "error warning info style" -- "$cur")
+			return 0
+			;;
+		-P|--source-path)
+			compopt -o dirnames 2>/dev/null || true
+			return 0
+			;;
+	esac
+
+	if [[ "$cur" == -* ]]; then
+		mapfile -t COMPREPLY < <(compgen -W "-K --keep-shadow-dir -x --external-sources -P --source-path -s --shell -f --format -S --severity -e --exclude -i --include -o --enable -a --check-sourced -C --color -V --version -h --help" -- "$cur")
+	else
+		compopt -o default 2>/dev/null || true
+	fi
+}
+
 complete -F __libsh_complete libsh ,
+complete -F __libsh_check_complete check.bash ./tests/check.bash tests/check.bash
+complete -F __libsh_gen_docs_complete gen-docs ./bin/gen-docs bin/gen-docs
+complete -F __libsh_shellcheck_complete shellcheck ./bin/shellcheck bin/shellcheck
 

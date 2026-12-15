@@ -1,0 +1,405 @@
+<!--
+SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
+SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
+-->
+
+# libsh.bash
+
+Fast zero-fork GNU Bash 4.3+ module/dependency loader and tracker.
+
+## Overview
+
+Provides hierarchical module importing (`libsh source | .`), relative helper
+loading (`libsh source --rel`), zero-boilerplate include guards (`libsh guard`),
+circular dependency detection, dependency graph inspection (`libsh {list|tree}`),
+and interactive module reloading (`libsh reload`).
+
+## Index
+
+* [libsh](#libsh)
+
+### libsh
+
+Core LibSH module loader and dependency manager dispatcher.
+Also exposed via the zero-friction `,` alias for `libsh` and `.` alias for
+`source` (e.g `, . core/msg` is identical to `libsh source core/msg`).
+
+#### Example
+
+```bash
+. /path/to/libsh.bash
+, . core/msg core/trap shm/state
+, list .
+, list tree
+```
+
+#### Arguments
+
+* **$1** (string): Subcommand: `source` (`.`), `guard`, `reload`, `list` (`ls`), or `version` (`--version`, `-V`).
+* **...** (any): Additional arguments passed to the chosen subcommand.
+
+#### Exit codes
+
+* **0**: Subcommand succeeded (or module already included when calling `libsh guard`).
+* **1**: Invalid subcommand, missing module, circular dependency detected, or first-time `libsh guard` pass.
+
+#### Output on stdout
+
+* Version string when called with `version`, or dependency output when called with `list`.
+
+#### Output on stderr
+
+* Usage hints, missing-module diagnostics, or circular dependency chains on error.
+
+
+---
+
+# lib/audio/audio.bash
+
+Carla MIDI control, PipeWire sink routing, and shared tmpfs audio state.
+
+## Overview
+
+Provides zero-subshell hardware device lookup (`dev2idx`), PipeWire/qpwgraph
+sink routing (`select_hw_sink`), and atomic tmpfs-backed state getters/setters
+for volume, stereo pan, mute, compressor1, and LSP A/B Tester channel selection.
+
+Supports injectable outbound transport hooks (`AUDIO_MIDI_SEND_FN` and
+`AUDIO_OSC_SEND_FN`) so long-lived daemons like `fob` can dispatch MIDI/OSC
+through a persistent worker without per-event process forks.
+
+---
+
+# lib/audio/faderport.bash
+
+PreSonus FaderPort Classic V1 hardware control, LEDs, motor fader, and PipeWire USB-MIDI keepalive.
+
+## Overview
+
+Provides note/control lookup tables (`fp_notes`, `fp_note_toggles`), 10-bit
+motor fader byte conversion (`_fp_vol_to_hex`), cached LED updates (`set_led`),
+Native Mode initialization (`fp_init`), full 5-parameter state synchronization
+(`fp_init_states`), and PipeWire USB-MIDI OUT keepalive (`_fp_keepalive_usb_out`).
+
+---
+
+# lib/core/msg.bash
+
+Stream-aware, theme-adaptive structured diagnostic logging for LibSH.
+
+## Overview
+
+Provides zero-subshell diagnostic logging (`msg_info`, `msg_warn`, `msg_error`,
+`msg_debug`, `msg_cmd`), usage formatting (`msg_usage`), plain output (`msg_text`),
+and clean fatal termination (`msg_fatal`). Automatically resolves dark/light
+ANSI themes via `MSG_THEME` or `COLORFGBG` and respects `NO_COLOR` and `FORCE_COLOR`.
+
+## Index
+
+* [msg_fatal](#msg_fatal)
+* [msg_error](#msg_error)
+* [msg_warn](#msg_warn)
+* [msg_info](#msg_info)
+* [msg_debug](#msg_debug)
+* [msg_cmd](#msg_cmd)
+* [msg_usage](#msg_usage)
+* [msg_text](#msg_text)
+
+### msg_fatal
+
+Print a fatal error message to stderr and terminate the process.
+
+#### Example
+
+```bash
+msg_fatal "Config file missing:" "/etc/app.conf"
+msg_fatal -e 91 "Write failed:" "$target_file"
+```
+
+#### Arguments
+
+* **$1** (string): Optional `-e <0-255>` exit code flag, or the primary message prefix.
+* **$2** (string): Highlighted message token (or exit code if `$1` is `-e`).
+* **...** (string): Additional trailing message tokens.
+
+#### Exit codes
+
+* **1**: Default exit status when `-e` is omitted or invalid.
+* 0-**255**: Custom exit status when specified via `-e <code>`.
+
+#### Output on stderr
+
+* Formatted `FATAL:` diagnostic line.
+
+### msg_error
+
+Print a recoverable error message to stderr without exiting.
+
+#### Example
+
+```bash
+msg_error "Invalid port:" "$port"
+```
+
+#### Arguments
+
+* **$1** (string): Primary message prefix.
+* **$2** (string): Optional highlighted message token.
+* **...** (string): Additional trailing message tokens.
+
+#### Exit codes
+
+* **0**: Always succeeds.
+
+#### Output on stderr
+
+* Formatted `ERROR:` diagnostic line.
+
+### msg_warn
+
+Print a warning message to stderr.
+
+#### Example
+
+```bash
+msg_warn "Using fallback directory:" "/tmp"
+```
+
+#### Arguments
+
+* **$1** (string): Primary message prefix.
+* **$2** (string): Optional highlighted message token.
+* **...** (string): Additional trailing message tokens.
+
+#### Exit codes
+
+* **0**: Always succeeds.
+
+#### Output on stderr
+
+* Formatted `WARN:` diagnostic line.
+
+### msg_info
+
+Print an informational message to stderr.
+
+#### Example
+
+```bash
+msg_info "Starting service" "v1.0"
+```
+
+#### Arguments
+
+* **$1** (string): Primary message prefix.
+* **$2** (string): Optional highlighted message token.
+* **...** (string): Additional trailing message tokens.
+
+#### Exit codes
+
+* **0**: Always succeeds.
+
+#### Output on stderr
+
+* Formatted `INFO:` diagnostic line.
+
+### msg_debug
+
+Print a debug message to stderr when `DEBUG=1` is set.
+
+#### Example
+
+```bash
+DEBUG=1 msg_debug "Resolved path:" "$target"
+```
+
+#### Arguments
+
+* **$1** (string): Primary message prefix.
+* **$2** (string): Optional highlighted message token.
+* **...** (string): Additional trailing message tokens.
+
+#### Exit codes
+
+* **0**: Always succeeds.
+
+#### Output on stderr
+
+* Formatted `DEBUG:` diagnostic line when `DEBUG=1`.
+
+### msg_cmd
+
+Print a command execution trace line to stderr.
+
+#### Example
+
+```bash
+msg_cmd "ffmpeg" -i input.wav output.flac
+```
+
+#### Arguments
+
+* **$1** (string): Command or binary name (highlighted).
+* **...** (string): Command arguments.
+
+#### Exit codes
+
+* **0**: Always succeeds.
+
+#### Output on stderr
+
+* Formatted `CMD:` trace line.
+
+### msg_usage
+
+Print a formatted command usage line to stdout.
+
+#### Example
+
+```bash
+msg_usage "Usage:" "$APP_NAME" "{start|stop}"
+```
+
+#### Arguments
+
+* **$1** (string): Leading label (e.g., `Usage:`).
+* **$2** (string): Highlighted program or command name.
+* **...** (string): Syntax specification tokens.
+
+#### Exit codes
+
+* **0**: Always succeeds.
+
+#### Output on stdout
+
+* Formatted usage string (colored when stdout is a TTY).
+
+### msg_text
+
+Print plain text to stdout without ANSI prefixes.
+
+#### Example
+
+```bash
+msg_text "Operation completed."
+```
+
+#### Arguments
+
+* **...** (string): Text tokens joined by spaces (or one line per argument if using `"$@"`).
+
+#### Exit codes
+
+* **0**: Always succeeds.
+
+#### Output on stdout
+
+* Plain text line.
+
+---
+
+# lib/core/trap.bash
+
+Composable LIFO EXIT cleanup stack with INT/TERM signal forwarding.
+
+## Overview
+
+Allows multiple modules and scripts to register teardown functions safely
+without overwriting earlier `trap ... EXIT` handlers. Executes callbacks
+in reverse registration (LIFO) order, preserves the script's original exit
+code, and forwards `INT` (130) and `TERM` (143) signals through the stack.
+
+## Index
+
+* [trap_on_exit](#trap_on_exit)
+
+### trap_on_exit
+
+Register a cleanup function to execute on script exit in LIFO order.
+
+#### Example
+
+```bash
+cleanup_tmp() { rm -rf -- "$TMP_DIR"; }
+trap_on_exit cleanup_tmp
+```
+
+#### Arguments
+
+* **$1** (string): Name of an existing shell function to invoke during teardown.
+
+#### Exit codes
+
+* **0**: Callback registered successfully.
+* **1**: Missing or empty function name argument.
+
+#### Output on stderr
+
+* Error diagnostic if `$1` is empty or invalid.
+
+---
+
+# lib/shm/state.bash
+
+Atomic file-backed state persistence (designed for `/dev/shm` or tmpfs).
+
+## Overview
+
+Provides lightweight key-free state file helpers (`state_get` and `state_set`)
+using temporary file creation and atomic rename so concurrent readers never
+observe half-written state files.
+
+## Index
+
+* [state_get](#state_get)
+* [state_set](#state_set)
+
+### state_get
+
+Read a state file into a caller nameref variable, initializing with a default if missing or empty.
+
+#### Example
+
+```bash
+state_get current_vol "/dev/shm/zudio.vol" "0.75"
+```
+
+#### Arguments
+
+* **$1** (string): Name of the caller variable to populate (must not collide with `_state_out`).
+* **$2** (string): Path to the state file.
+* **$3** (string): Default value written and returned if the file does not exist or is empty.
+
+#### Exit codes
+
+* **0**: State value retrieved or initialized successfully.
+* **1**: Invalid arguments or nameref collision.
+
+#### Output on stderr
+
+* Error diagnostic on invalid argument count or colliding nameref name.
+
+### state_set
+
+Atomically write a value to a state file via temp-file rename.
+
+#### Example
+
+```bash
+state_set "/dev/shm/zudio.vol" "0.42"
+```
+
+#### Arguments
+
+* **$1** (string): Destination path of the state file.
+* **$2** (string): Value to write (may be an empty string).
+
+#### Exit codes
+
+* **0**: State written atomically.
+* **1**: Missing arguments.
+* **91**: Fatal write or rename failure (triggers `msg_fatal -e 91`).
+
+#### Output on stderr
+
+* Error diagnostic on invalid arguments, or fatal message if the write fails.

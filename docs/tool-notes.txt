@@ -1,6 +1,12 @@
 _____________
-glow - colorize and layout for reading, a markdown file
+read markdown locally:
+glow - colorize and layout for reading in terminal, a markdown file
+grip - do so into browserable html (depends on github api and being online, but highly GitHub-accurate), caches assets
+go-grip - do grip 100% offline
 
+glow docs/cli-apps.md
+go-grip README.md
+go-grip docs/cli-apps.md
 _____________
 grip (GitHub Readme Instant Preview): A tiny Python CLI tool (pipx install grip) that serves README.md on http://localhost:6419 using GitHub's exact stylesheet.
 grip needs a connection to github - it does cache .css files, but However, it still requires an internet connection to render your Markdown text via GitHub's API.
@@ -45,10 +51,10 @@ Browse a whole docs folder: Run go-grip docs/ to serve a GitHub-style directory 
 
 ________
 # to see all shell vars to visually try to find mismatched case, renames etc:
-grep --color=always -nE '(\$[a-zA-Z_][a-zA-Z0-9_]*|\$\{[a-zA-Z_][a-zA-Z0-9_]*|\{[a-zA-Z_][a-zA-Z0-9_]*\}[<>]|[a-zA-Z_][a-zA-Z0-9_]*=)' bin/oscfp-bridge
+grep --color=always -nE '(\$[a-zA-Z_][a-zA-Z0-9_]*|\$\{[a-zA-Z_][a-zA-Z0-9_]*|\{[a-zA-Z_][a-zA-Z0-9_]*\}[<>]|[a-zA-Z_][a-zA-Z0-9_]*=)' bin/fob
 
 # to run a bash script in debug (set -x) and output line numbers:
-PS4='+ ${LINENO}: ' bash -x bin/fprack-bridge
+PS4='+ ${LINENO}: ' bash -x bin/fob
 
 alias rgrep='grep -rnI --exclude="*.swp" --exclude-dir=.git'
 git grep --color... MAX_CC
@@ -58,8 +64,8 @@ git commit --amend --no-edit
 Branch:
 Push a temporary WIP branch to GitHub to work with others on it:
 git checkout -b wip/faderport-debug
-git add bin/faderport-carla-bridge lib/audio/
-git commit -m "wip: faderport bridge debugging"
+git add bin/fob lib/audio/
+git commit -m "wip: faderport osc bridge debugging"
 git push -u origin wip/faderport-debug
 ... hack hack fix fix ...
 
@@ -67,7 +73,7 @@ bugs fixed, merge wip into main:
 git status
 ./tests/check.bash
 git add -A
-git commit -m "Unify FaderPort and Carla OSC bridges into event-driven frb"
+git commit -m "Unify FaderPort and Carla OSC bridges into event-driven fob"
 
 Switch to main and Merge
 git checkout main
@@ -80,4 +86,23 @@ git push origin main
 Clean Up the Temporary Branch (Optional)
 git branch -d wip/faderport-debug
 git push origin --delete wip/faderport-debug
+
+---------
+make -j$(($(nproc) - 1))
+
+
+________
+Carla branch/feature additions:
+# fork:
+apt install git build-essential pkg-config python3-pyqt5 pyqt5-dev-tools libqt5svg5-dev libjack-jackd2-dev libasound2-dev libpulse-dev libmagic-dev
+# ui:
+apt install python3-pyqt5 python3-pyqt5.qtsvg pyqt5-dev-tools qtbase5-dev libqt5svg5-dev
+
+python3 ./data/carla ~/etc/carla/zen-rack-patchbay.carxp ! no, still runs /usr/share
+python3 ./source/frontend/carla.py ~/etc/carla/zen-rack-patchbay.carxp ! still no, remove .py:
+
+make -C source/frontend/
+
+python3 ./source/frontend/carla ~/etc/carla/zen-rack-patchbay.carxp
+pw-jack python3 ./source/frontend/carla ~/etc/carla/zen-rack-patchbay.carxp
 

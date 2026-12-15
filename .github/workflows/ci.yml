@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   lint-and-test:
-    name: ShellCheck, REUSE & Test Suite
+    name: Docs lint, ShellCheck, REUSE & Test Suite
     runs-on: ubuntu-latest
 
     steps:
@@ -29,6 +29,6 @@ jobs:
           bash --version
           shellcheck --version
 
-      - name: Run ShellCheck and end-to-end test suite
+      - name: Run ShellCheck lint, doc freshness, and end-to-end test suite
         run: ./tests/check.bash
 

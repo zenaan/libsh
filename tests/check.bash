@@ -13,7 +13,11 @@ TESTS_DIR="$(cd -P -- "${_self%/*}" && printf '%s' "$PWD")"
 # shellcheck source=../libsh.bash
 . "${TESTS_DIR}/../libsh.bash" && unset _self
 
+: "${LIBSH_HOME:="${TESTS_DIR%/*}"}"
+: "${LIBSH_PATH:="$LIBSH_HOME/lib"}"
+
 libsh source core/msg
+msg_cmd "LIBSH_HOME=$LIBSH_HOME LIBSH_PATH=$LIBSH_PATH TESTS_DIR=$TESTS_DIR"
 
 run_shellcheck() {
 	if ! command -v shellcheck >/dev/null 2>&1; then
@@ -46,12 +50,13 @@ run_shellcheck() {
 	)
 
 	if (( ${#files[@]} == 0 )); then
-		msg_warn "No shell scripts found in" "${scan_targets[*]}"
+		msg_warn "No shell script library files found in" "${scan_targets[*]}"
 		return 0
 	fi
 
-	msg_info "Running ShellCheck on" "${#files[@]} files..."
-	if shellcheck -x -s bash -P "$LIBSH_HOME" "${files[@]}"; then
+	msg_info "Running ShellCheck on" "${#files[@]} files:" "${files[@]}"
+	#msg_info "Running ShellCheck on" "${#files[@]} files..."
+	if PATH="$LIBSH_HOME/bin:$PATH" shellcheck -x -s bash -P "$LIBSH_HOME:$LIBSH_PATH" "${files[@]}"; then
 		msg_info "ShellCheck passed" "(0 warnings)"
 	else
 		msg_fatal "ShellCheck reported issues" "fix warnings above"
@@ -60,9 +65,23 @@ run_shellcheck() {
 
 run_tests() {
 	local -a suites=()
-	mapfile -d '' -t suites < <(
-		find "$TESTS_DIR" -maxdepth 1 -type f \( -name 'test_*.bash' -o \( -name 'test_*' -perm /111 \) \) -print0 | sort -z
-	)
+	if (( $# > 0 )); then
+		local raw="" resolved=""
+		for raw in "$@"; do
+			if [[ -f "$raw" ]]; then
+				resolved="$(readlink -f -- "$raw")"
+			elif [[ -f "$TESTS_DIR/$raw" ]]; then
+				resolved="$(readlink -f -- "$TESTS_DIR/$raw")"
+			else
+				msg_fatal "Test suite not found:" "$raw"
+			fi
+			suites+=("$resolved")
+		done
+	else
+		mapfile -d '' -t suites < <(
+			find "$TESTS_DIR" -maxdepth 1 -type f \( -name 'test_*.bash' -o \( -name 'test_*' -perm /111 \) \) -print0 | sort -z
+		)
+	fi
 
 	if (( ${#suites[@]} == 0 )); then
 		msg_fatal "No test suites found in" "$TESTS_DIR"
@@ -82,18 +101,43 @@ run_tests() {
 	fi
 }
 
+check_docs() {
+	if ! command -v shdoc >/dev/null 2>&1; then
+		msg_warn "shdoc not installed" "skipping documentation freshness check"
+		return 0
+	fi
+
+	msg_info "Checking generated docs" "(bin/gen-docs --check)..."
+	if "$LIBSH_HOME/bin/gen-docs" --check; then
+		msg_info "Documentation check passed" "(up to date)"
+	else
+		msg_fatal "Generated docs are stale" "run bin/gen-docs and commit changes"
+	fi
+}
+
 main() {
-	local lint_only=0
+	local mode=""
 	local -a targets=()
 
 	while (( $# > 0 )); do
 		case "$1" in
-			-l|--lint-only)
-				lint_only=1
+			docs|-d|--docs-only)
+				[[ -n "$mode" && "$mode" != "docs" ]] && msg_fatal "Conflicting modes:" "$mode and docs"
+				mode="docs"
 				shift
 				;;
-			-h|--help)
-				msg_usage "Usage:" "${0##*/}" "[-l|--lint-only] [dir_or_file ...]"
+			lint|-l|--lint-only)
+				[[ -n "$mode" && "$mode" != "lint" ]] && msg_fatal "Conflicting modes:" "$mode and lint"
+				mode="lint"
+				shift
+				;;
+			test|tests|-t|--tests-only)
+				[[ -n "$mode" && "$mode" != "test" ]] && msg_fatal "Conflicting modes:" "$mode and test"
+				mode="test"
+				shift
+				;;
+			help|-h|--help)
+				msg_usage "Usage:" "${0##*/}" "[lint|docs|test] [target ...]"
 				return 0
 				;;
 			*)
@@ -103,11 +147,28 @@ main() {
 		esac
 	done
 
-	run_shellcheck "${targets[@]}"
-
-	if (( lint_only == 0 && ${#targets[@]} == 0 )); then
-		run_tests
+	# Default to lint-only if file/dir targets are passed without an explicit mode
+	if [[ -z "$mode" && ${#targets[@]} -gt 0 ]]; then
+		mode="lint"
 	fi
+
+	case "$mode" in
+		docs)
+			(( ${#targets[@]} > 0 )) && msg_fatal "Unexpected target arguments with 'docs':" "${targets[*]}"
+			check_docs
+			;;
+		lint)
+			run_shellcheck "${targets[@]}"
+			;;
+		test)
+			run_tests "${targets[@]}"
+			;;
+		"")
+			run_shellcheck
+			check_docs
+			run_tests
+			;;
+	esac
 
 	msg_info "All checks passed" "ready to commit"
 }

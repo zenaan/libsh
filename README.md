@@ -49,8 +49,7 @@ For LibSH development purposes, in addition to the core `libsh.bash` library thi
 | Script | Description |
 | :--- | :--- |
 | [`bin/zudio`](bin/zudio) | Simple audio switcher (hardware device, A/B x4 channel chooser, mute toggle, volume, pan, compressor. |
-| [`bin/faderport-carla-bridge`](bin/faderport-carla-bridge) | Connect a PreSonus Faderport Classic V1 midi device, to a Carla effects rack on Linux.  |
-| [`bin/osc-faderport-bridge`](bin/osc-faderport-bridge) | Connect a Carla effects rack to the Faderport. |
+| [`bin/fob`](bin/fob) | Connect a PreSonus Faderport Classic V1 midi device, to a Carla effects rack on Linux.  |
 | [`bin/ytdlpz`](bin/ytdlpz) | A yt-dlp wrapper. |
 
 `zudio` and `ytdlpz` have `--help | -h | help` for usage details, or see [docs/cli-apps.md](docs/cli-apps.md) for full examples.
@@ -275,15 +274,31 @@ For POSIX `.sh` libraries that cannot call `libsh guard` (or when inspecting gua
 
 ---
 
-## Testing
-Run the isolated end-to-end test suite from the repository root:
+# Testing
+
+For ShellCheck to resolve transitive `libsh source` imports (such as `bin/*` scripts relying on `lib/*` modules), `$LIBSH_HOME/tests/check.bash` invokes the `bin/shellcheck` wrapper with `LIBSH_HOME` and `LIBSH_PATH` configured. Both variables are auto-detected relative to the repository root (`LIBSH_PATH="$LIBSH_HOME/lib"`) unless overridden in your environment.
+
+Run the end-to-end checks from the repository root:
 
 ```bash
-./tests/check.bash        # run shellchecks and all tests
-./tests/test_libsh.bash   # run only the libsh.bash tests
+# Run ShellCheck lint, doc freshness check, and all test suites (auto-detected LIBSH_PATH)
+./tests/check.bash
+
+# Run all test suites only (or target a single suite by name/path)
+./tests/check.bash test
+./tests/check.bash test test_libsh.bash
+./tests/test_libsh.bash
+
+# Run ShellCheck lint only (optionally overriding LIBSH_PATH or passing specific targets)
+./tests/check.bash lint
+./tests/check.bash lint bin/fob
+LIBSH_PATH="\$HOME/libsh/lib" ./tests/check.bash -l
+
+# Verify generated shdoc Markdown files are up to date
+./tests/check.bash docs
 ```
 
-Create a git precommit hook for tests:
+Create a git pre-commit hook to run checks and SPDX license verification automatically (which is done on upstream push CI):
 
 ```bash
 cat << 'EOF' > .git/hooks/pre-commit
@@ -312,12 +327,49 @@ chmod +x .git/hooks/pre-commit
 
 ---
 
-## Auto-Generating Developer Reference Docs
-To auto-generate a Markdown **Developer Reference** (`docs/reference.md`) directly from structured comments in `libsh.bash` and `lib/**/*.bash`, use **`shdoc`** (pure `gawk`, zero heavy dependencies):
+## Developer Utils
 
+### `bin/gen-docs` — `shdoc` API & CLI Reference Generator
+
+`bin/gen-docs` extracts structured `shdoc` comment blocks (`@file`, `@brief`, `@description`, `@arg`, `@stdout`, `@stderr`, `@exitcode`, `@example`) across the repository and compiles them into SPDX-licensed Markdown reference files.
+
+#### Generated Outputs
+* **`docs/reference.md`** *(Library API Reference)*: Combines `libsh.bash` with all `.bash` and `.sh` modules discovered under `lib/` (sorted deterministically), separated by horizontal rules.
+* **`docs/cli-apps.md`** *(CLI Tools Reference)*: Aggregates documentation for executable utilities in `bin/` (such as `bin/fob`, `bin/zudio`, `bin/shellcheck`, and `bin/gen-docs`).
+
+#### Prerequisites & Usage
+Requires `shdoc` to be installed and available in `PATH`:
+
+```bash
+# Regenerate documentation files
+bin/gen-docs
+
+# Verify generated docs are up to date (exits 1 if stale; ideal for CI)
+bin/gen-docs check
+bin/gen-docs --check
+```
+
+### `bin/shellcheck` — LibSH-Aware Static Linter Wrapper
+
+`bin/shellcheck` wraps the system `shellcheck` binary so scripts using LibSH import constructs (`libsh source ...`, `, . ...`) can be linted cleanly—including full transitive dependency resolution (`app -> libA -> libB`)—without cluttering source files with `# shellcheck source=...` comments.
+
+#### How It Works
+* **Shadow Hierarchy & Exact Line Numbers**: On invocation, `bin/shellcheck` constructs an ephemeral shadow directory in `$TMPDIR`, walks `LIBSH_PATH` in left-to-right priority order (preserving first-match precedence and `.bash` -> `.sh` extension fallback), and expands `libsh` / `,` import lines into single-line native `. "..."` statements via a single-pass `awk` filter. Keeping expansions on the original line guarantees 100% accurate line numbers and fast execution across large library trees.
+* **Editor & CI Integration**:
+  * **CI / Test Suite**: `./tests/check.bash` calls `bin/shellcheck` automatically with zero extra configuration.
+  * **Editors (VS Code, Neovim, Emacs, JetBrains)**: Prepend `$LIBSH_HOME/bin` to your `PATH` (or point your editor's `shellcheck.executablePath` setting to `bin/shellcheck`). Supports unsaved editor buffers via stdin (`-`) and machine-readable formats (`-f json1`, `-f gcc`).
+* **Inspecting the Flattened Library Tree**: Pass `-K` (`--keep-shadow-dir`) to retain the generated shadow directory after linting and print its path—useful for debugging import resolution or inspecting a flattened, standalone copy of your active `LIBSH_PATH` hierarchy:
+
+```bash
+bin/shellcheck -K bin/fob
+```
+
+---
+
+## Manual Doc Generation
 For a single file:
 ```bash
-shdoc < libsh.bash > docs/reference.md
+shdoc < libsh.bash > tmp-reference.md
 shdoc < libsh.bash | glow
 ```
 
@@ -329,10 +381,8 @@ For a full reference:
     printf '\n---\n\n'
     shdoc < "$f"
   done
-} > docs/reference.md
+} > tmp-reference.md
 ```
-
-Annotate functions with `# @description`, `# @arg`, `# @option`, `# @exitcode`, and `# @stdout` blocks to keep developer documentation synced with the codebase.
 
 ---
 
