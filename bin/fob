@@ -335,7 +335,10 @@ handle_fp_event() {
 			fi
 			(( scaled_volume > max_cc )) && scaled_volume="$max_cc"
 
-			set_volume "$scaled_volume" "from_fader" >/dev/null || true
+			if [[ "$scaled_volume" != "${_CACHED_VOL:-}" ]]; then
+				set_volume "$scaled_volume" "from_fader" >/dev/null || true
+				msg_info "Volume:" "$scaled_volume"
+			fi
 		fi
 		return 0
 	fi

@@ -103,7 +103,7 @@ _fp_vol_to_hex() {
 
 # Wake up FaderPort Classic Native Mode ADC and turn off all 24 LEDs
 fp_init() {
-	if ! aseqsend -p "$FP_PORT" "91 00 64 F0 00 01 06 02 01 01 F7 \
+	if ! _audio_midi_send "$FP_PORT" "91 00 64 F0 00 01 06 02 01 01 F7 \
 		A0 00 00 A0 01 00 A0 02 00 A0 03 00 A0 04 00 A0 05 00 A0 06 00 A0 07 00 \
 		A0 08 00 A0 09 00 A0 0A 00 A0 0B 00 A0 0C 00 A0 0D 00 A0 0E 00 A0 0F 00 \
 		A0 10 00 A0 11 00 A0 12 00 A0 13 00 A0 14 00 A0 15 00 A0 16 00 A0 17 00" 2>/dev/null; then

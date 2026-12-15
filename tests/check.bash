@@ -136,6 +136,26 @@ check_docs() {
 	fi
 }
 
+check_reuse() {
+	local strict="${1:-0}"
+
+	if ! command -v reuse >/dev/null 2>&1; then
+		if (( strict )); then
+			msg_fatal "reuse not installed" "required in --strict mode"
+		fi
+		msg_warn "reuse not installed" "skipping SPDX license compliance check"
+		return 0
+	fi
+
+	msg_info "Checking SPDX license headers" "(reuse lint)..."
+	if cd -- "$LIBSH_HOME" && reuse lint >/dev/null; then
+		msg_info "REUSE check passed" "(all files compliant)"
+	else
+		reuse lint || true
+		msg_fatal "REUSE compliance check failed" "add SPDX headers above"
+	fi
+}
+
 main() {
 	local mode=""
 	local strict=0
@@ -157,6 +177,11 @@ main() {
 			test|tests|-t|--tests-only)
 				[[ -n "$mode" && "$mode" != "test" ]] && msg_fatal "Conflicting modes:" "$mode and test"
 				mode="test"
+				shift
+				;;
+			reuse|spdx|-r|--reuse-only)
+				[[ -n "$mode" && "$mode" != "reuse" ]] && msg_fatal "Conflicting modes:" "$mode and reuse"
+				mode="reuse"
 				shift
 				;;
 			-K|--keep-shadow-dir)
@@ -201,10 +226,14 @@ main() {
 		test)
 			run_tests "${targets[@]}"
 			;;
+		reuse)
+			check_reuse "${targets[@]}"
+			;;
 		"")
 			run_shellcheck "$strict"
 			check_docs "$strict"
 			run_tests
+			check_reuse "$strict"
 			;;
 	esac
 
