@@ -16,52 +16,10 @@ TESTS_DIR="$(cd -P -- "${_self%/*}" && printf '%s' "$PWD")"
 : "${LIBSH_HOME:="${TESTS_DIR%/*}"}"
 : "${LIBSH_PATH:="$LIBSH_HOME/lib"}"
 
+: "${DEBUG:=0}"
+
 libsh source core/msg
 msg_cmd "LIBSH_HOME=$LIBSH_HOME LIBSH_PATH=$LIBSH_PATH TESTS_DIR=$TESTS_DIR"
-
-run_shellcheck() {
-	if ! command -v shellcheck >/dev/null 2>&1; then
-		msg_warn "shellcheck not installed" "skipping static lint step"
-		return 0
-	fi
-
-	# Canonicalise targets so -path '*/bin/*', '*/tests/*', '*/etc/*' always match
-	local -a scan_targets=()
-	local raw="" resolved=""
-	if (( $# == 0 )); then
-		scan_targets=("$LIBSH_HOME")
-	else
-		for raw in "$@"; do
-			resolved="$(readlink -f -- "$raw")" || msg_fatal "Path not found:" "$raw"
-			scan_targets+=("$resolved")
-		done
-	fi
-
-	local -a files=()
-	mapfile -d '' -t files < <(
-		find "${scan_targets[@]}" \
-			\( -name '.git' -o -name 'old' \) -prune -o \
-			-type f \( \
-				-name '*.bash' -o \
-				-name '*.sh' -o \
-				-path '*/etc/*' -o \
-				\( \( -path '*/bin/*' -o -path '*/tests/*' \) -perm /111 \) \
-			\) -print0 | sort -z
-	)
-
-	if (( ${#files[@]} == 0 )); then
-		msg_warn "No shell script library files found in" "${scan_targets[*]}"
-		return 0
-	fi
-
-	msg_info "Running ShellCheck on" "${#files[@]} files:" "${files[@]}"
-	#msg_info "Running ShellCheck on" "${#files[@]} files..."
-	if PATH="$LIBSH_HOME/bin:$PATH" shellcheck -x -s bash -P "$LIBSH_HOME:$LIBSH_PATH" "${files[@]}"; then
-		msg_info "ShellCheck passed" "(0 warnings)"
-	else
-		msg_fatal "ShellCheck reported issues" "fix warnings above"
-	fi
-}
 
 run_tests() {
 	local -a suites=()
@@ -101,14 +59,77 @@ run_tests() {
 	fi
 }
 
+run_shellcheck() {
+	local strict="${1:-0}"
+	shift || true
+
+	if ! command -v shellcheck >/dev/null 2>&1; then
+		if (( strict )); then
+			msg_fatal "shellcheck not installed" "required in --strict mode"
+		fi
+		msg_warn "shellcheck not installed" "skipping static lint step"
+		return 0
+	fi
+
+	local -a sc_opts=()
+	while (( $# > 0 )); do
+		case "$1" in
+			--) shift; break ;;
+			-*) sc_opts+=("$1"); shift ;;
+			*)  break ;;
+		esac
+	done
+
+	# Canonicalise targets so -path '*/bin/*', '*/tests/*', '*/etc/*' always match
+	local -a scan_targets=()
+	local raw="" resolved=""
+	if (( $# == 0 )); then
+		scan_targets=("$LIBSH_HOME")
+	else
+		for raw in "$@"; do
+			resolved="$(readlink -f -- "$raw")" || msg_fatal "Path not found:" "$raw"
+			scan_targets+=("$resolved")
+		done
+	fi
+
+	local -a files=()
+	mapfile -d '' -t files < <(
+		find "${scan_targets[@]}" \
+			\( -name '.git' -o -name 'old' \) -prune -o \
+			-type f \( \
+				-name '*.bash' -o \
+				-name '*.sh' -o \
+				-path '*/etc/*' -o \
+				\( \( -path '*/bin/*' -o -path '*/tests/*' \) -perm /111 \) \
+			\) -print0 | sort -z
+	)
+
+	if (( ${#files[@]} == 0 )); then
+		msg_warn "No shell scripts found in" "${scan_targets[*]}"
+		return 0
+	fi
+
+	msg_info "Running ShellCheck on" "${#files[@]} files..."
+	if PATH="$LIBSH_HOME/bin:$PATH" shellcheck -x -s bash -P "$LIBSH_HOME:$LIBSH_PATH" "${sc_opts[@]}" "${files[@]}"; then
+		msg_info "ShellCheck passed" "(0 warnings)"
+	else
+		msg_fatal "ShellCheck reported issues" "fix warnings above"
+	fi
+}
+
 check_docs() {
+	local strict="${1:-0}"
+
 	if ! command -v shdoc >/dev/null 2>&1; then
+		if (( strict )); then
+			msg_fatal "shdoc not installed" "required in --strict mode"
+		fi
 		msg_warn "shdoc not installed" "skipping documentation freshness check"
 		return 0
 	fi
 
-	msg_info "Checking generated docs" "(bin/gen-docs --check)..."
-	if "$LIBSH_HOME/bin/gen-docs" --check; then
+	msg_info "Checking generated docs" "(bin/gen-docs check)..."
+	if "$LIBSH_HOME/bin/gen-docs" check; then
 		msg_info "Documentation check passed" "(up to date)"
 	else
 		msg_fatal "Generated docs are stale" "run bin/gen-docs and commit changes"
@@ -117,6 +138,8 @@ check_docs() {
 
 main() {
 	local mode=""
+	local strict=0
+	local -a sc_opts=()
 	local -a targets=()
 
 	while (( $# > 0 )); do
@@ -136,9 +159,25 @@ main() {
 				mode="test"
 				shift
 				;;
+			-K|--keep-shadow-dir)
+				sc_opts+=("-K")
+				shift
+				;;
+			--strict)
+				strict=1
+				shift
+				;;
+			--)
+				shift
+				sc_opts+=("$@")
+				break
+				;;
 			help|-h|--help)
-				msg_usage "Usage:" "${0##*/}" "[lint|docs|test] [target ...]"
+				msg_usage "Usage:" "${0##*/}" "[lint|docs|test] [-K|--keep-shadow-dir] [--strict] [-- <sc-opts>...] [target ...]"
 				return 0
+				;;
+			-*)
+				msg_fatal "Unknown option:" "$1 (use '--' to pass raw shellcheck flags)"
 				;;
 			*)
 				targets+=("$1")
@@ -147,25 +186,24 @@ main() {
 		esac
 	done
 
-	# Default to lint-only if file/dir targets are passed without an explicit mode
-	if [[ -z "$mode" && ${#targets[@]} -gt 0 ]]; then
+	if [[ -z "$mode" && ( ${#targets[@]} -gt 0 || ${#sc_opts[@]} -gt 0 ) ]]; then
 		mode="lint"
 	fi
 
 	case "$mode" in
 		docs)
 			(( ${#targets[@]} > 0 )) && msg_fatal "Unexpected target arguments with 'docs':" "${targets[*]}"
-			check_docs
+			check_docs "$strict"
 			;;
 		lint)
-			run_shellcheck "${targets[@]}"
+			run_shellcheck "$strict" "${sc_opts[@]}" -- "${targets[@]}"
 			;;
 		test)
 			run_tests "${targets[@]}"
 			;;
 		"")
-			run_shellcheck
-			check_docs
+			run_shellcheck "$strict"
+			check_docs "$strict"
 			run_tests
 			;;
 	esac

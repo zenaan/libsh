@@ -284,21 +284,25 @@ Run the end-to-end checks from the repository root:
 # Run ShellCheck lint, doc freshness check, and all test suites (auto-detected LIBSH_PATH)
 ./tests/check.bash
 
+# Strict mode for CI (fail instead of warn if shellcheck or shdoc is missing)
+./tests/check.bash --strict
+
 # Run all test suites only (or target a single suite by name/path)
 ./tests/check.bash test
 ./tests/check.bash test test_libsh.bash
 ./tests/test_libsh.bash
 
-# Run ShellCheck lint only (optionally overriding LIBSH_PATH or passing specific targets)
+# Run ShellCheck lint only (with -K shadow retention, raw shellcheck flags, or LIBSH_PATH override)
 ./tests/check.bash lint
-./tests/check.bash lint bin/fob
+./tests/check.bash -K bin/fob
+./tests/check.bash lint -- -S warning
 LIBSH_PATH="\$HOME/libsh/lib" ./tests/check.bash -l
 
 # Verify generated shdoc Markdown files are up to date
 ./tests/check.bash docs
 ```
 
-Create a git pre-commit hook to run checks and SPDX license verification automatically (which is done on upstream push CI):
+Create a git pre-commit hook to run checks and SPDX license verification automatically:
 
 ```bash
 cat << 'EOF' > .git/hooks/pre-commit
@@ -329,6 +333,23 @@ chmod +x .git/hooks/pre-commit
 
 ## Developer Utils
 
+### `bin/shellcheck` — LibSH-Aware Static Linter Wrapper
+
+`bin/shellcheck` wraps the system `shellcheck` binary so scripts using LibSH import constructs (`libsh source ...`, `, . ...`) can be linted cleanly—including full transitive dependency resolution (`app -> libA -> libB`)—without cluttering source files with `# shellcheck source=...` comments.
+
+#### How It Works
+* **Unified Shadow Hierarchy & Exact Line Numbers**: When given targets (or `-K`), `bin/shellcheck` constructs a single unified shadow directory in `$TMPDIR`, walks `LIBSH_PATH` in left-to-right priority order (preserving first-match precedence and `.bash` -> `.sh` extension fallback), and expands `libsh` / `,` import lines into single-line native `. "..."` statements via a single-pass `awk` filter. Keeping expansions on the original line guarantees 100% accurate line numbers and fast execution across large library trees.
+* **Editor & CI Integration**:
+  * **CI / Test Suite**: `./tests/check.bash` calls `bin/shellcheck` automatically with zero extra configuration.
+  * **Editors (VS Code, Neovim, Emacs, JetBrains)**: Prepend `$LIBSH_HOME/bin` to your `PATH` (or point your editor's `shellcheck.executablePath` setting to `bin/shellcheck`). Supports unsaved editor buffers via stdin (`-`) and machine-readable formats (`-f json1`, `-f gcc`).
+* **Inspecting the Flattened Library Tree**: Pass `-K` (`--keep-shadow-dir`) to retain the generated shadow directory after linting and print its path—useful for debugging import resolution or inspecting a flattened, standalone copy of your active `LIBSH_PATH` hierarchy:
+
+```bash
+bin/shellcheck -K bin/fob
+```
+
+---
+
 ### `bin/gen-docs` — `shdoc` API & CLI Reference Generator
 
 `bin/gen-docs` extracts structured `shdoc` comment blocks (`@file`, `@brief`, `@description`, `@arg`, `@stdout`, `@stderr`, `@exitcode`, `@example`) across the repository and compiles them into SPDX-licensed Markdown reference files.
@@ -347,21 +368,6 @@ bin/gen-docs
 # Verify generated docs are up to date (exits 1 if stale; ideal for CI)
 bin/gen-docs check
 bin/gen-docs --check
-```
-
-### `bin/shellcheck` — LibSH-Aware Static Linter Wrapper
-
-`bin/shellcheck` wraps the system `shellcheck` binary so scripts using LibSH import constructs (`libsh source ...`, `, . ...`) can be linted cleanly—including full transitive dependency resolution (`app -> libA -> libB`)—without cluttering source files with `# shellcheck source=...` comments.
-
-#### How It Works
-* **Shadow Hierarchy & Exact Line Numbers**: On invocation, `bin/shellcheck` constructs an ephemeral shadow directory in `$TMPDIR`, walks `LIBSH_PATH` in left-to-right priority order (preserving first-match precedence and `.bash` -> `.sh` extension fallback), and expands `libsh` / `,` import lines into single-line native `. "..."` statements via a single-pass `awk` filter. Keeping expansions on the original line guarantees 100% accurate line numbers and fast execution across large library trees.
-* **Editor & CI Integration**:
-  * **CI / Test Suite**: `./tests/check.bash` calls `bin/shellcheck` automatically with zero extra configuration.
-  * **Editors (VS Code, Neovim, Emacs, JetBrains)**: Prepend `$LIBSH_HOME/bin` to your `PATH` (or point your editor's `shellcheck.executablePath` setting to `bin/shellcheck`). Supports unsaved editor buffers via stdin (`-`) and machine-readable formats (`-f json1`, `-f gcc`).
-* **Inspecting the Flattened Library Tree**: Pass `-K` (`--keep-shadow-dir`) to retain the generated shadow directory after linting and print its path—useful for debugging import resolution or inspecting a flattened, standalone copy of your active `LIBSH_PATH` hierarchy:
-
-```bash
-bin/shellcheck -K bin/fob
 ```
 
 ---

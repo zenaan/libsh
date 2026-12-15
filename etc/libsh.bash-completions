@@ -1,13 +1,12 @@
 # SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
-# Bash completion for `libsh`, `,`, and `tests/check.bash`
+# Bash completion for `libsh`, `,`, `tests/check.bash`, `bin/gen-docs`, and `bin/shellcheck`
 
 __libsh_complete() {
 	local cur="${COMP_WORDS[COMP_CWORD]}"
 	local cword=$COMP_CWORD
 
-	# 1. Complete top-level subcommand
 	if [[ $cword -eq 1 ]]; then
 		mapfile -t COMPREPLY < <(compgen -W ". source use guard reload list ls help --help -h version --version -V" -- "$cur")
 		return 0
@@ -17,7 +16,6 @@ __libsh_complete() {
 
 	case "$subcmd" in
 		.|source|use|reload)
-			# Allow `libsh source -r <Tab>` or `libsh source --rel <Tab>`
 			if { [[ "$subcmd" == "." || "$subcmd" == "source" || "$subcmd" == "use" ]]; } && [[ $cword -eq 2 && "$cur" == -* ]]; then
 				mapfile -t COMPREPLY < <(compgen -W "-r --rel" -- "$cur")
 				return 0
@@ -89,16 +87,23 @@ __libsh_check_complete() {
 			return 0
 			;;
 		docs)
+			if [[ "$cur" == -* ]]; then
+				mapfile -t COMPREPLY < <(compgen -W "--strict -h --help" -- "$cur")
+			fi
 			return 0
 			;;
 		lint)
-			compopt -o default 2>/dev/null || true
+			if [[ "$cur" == -* ]]; then
+				mapfile -t COMPREPLY < <(compgen -W "-K --keep-shadow-dir --strict -h --help" -- "$cur")
+			else
+				compopt -o default 2>/dev/null || true
+			fi
 			return 0
 			;;
 	esac
 
 	if [[ "$cur" == -* ]]; then
-		mapfile -t COMPREPLY < <(compgen -W "-l --lint-only -d --docs-only -t --tests-only -h --help" -- "$cur")
+		mapfile -t COMPREPLY < <(compgen -W "-l --lint-only -d --docs-only -t --tests-only -K --keep-shadow-dir --strict -h --help" -- "$cur")
 	else
 		mapfile -t COMPREPLY < <(compgen -W "lint docs test help" -- "$cur")
 		compopt -o default 2>/dev/null || true
