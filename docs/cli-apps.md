@@ -24,6 +24,8 @@ fob [ help | version ]
 
 `fob` takes no runtime options other than `help` or `version`.
 
+> **Hardware Note (FaderPort Classic V1):** On cold USB power-up, the unit boots in HUI mode (`Write` LED lit). `fob` automatically links PipeWire's `Midi-Bridge` keepalive port and sends the Native Mode SysEx handshake (`91 00 64` + `F0 00 01 06 02 01 01 F7`) on connect—no manual button presses are needed. *(If the unit was manually switched into Ableton LIVE/MCU mode via `Stop` + `Output`, hold **Stop (`[]`)** for ~2 seconds and press **Undo** to return to default mode so `fob` can re-initialize Native Mode.)*
+
 ### Audio Event Handling Matrix
 
 | Link | Direction | Transport | Health / Reconnect Rule |

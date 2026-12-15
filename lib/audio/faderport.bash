@@ -103,10 +103,10 @@ _fp_vol_to_hex() {
 
 # Wake up FaderPort Classic Native Mode ADC and turn off all 24 LEDs
 fp_init() {
-	if ! _audio_midi_send "$FP_PORT" "91 00 64 F0 00 01 06 02 01 01 F7 \
+	if ! aseqsend -p "$FP_PORT" "91 00 64 F0 00 01 06 02 01 01 F7 \
 		A0 00 00 A0 01 00 A0 02 00 A0 03 00 A0 04 00 A0 05 00 A0 06 00 A0 07 00 \
 		A0 08 00 A0 09 00 A0 0A 00 A0 0B 00 A0 0C 00 A0 0D 00 A0 0E 00 A0 0F 00 \
-		A0 10 00 A0 11 00 A0 12 00 A0 13 00 A0 14 00 A0 15 00 A0 16 00 A0 17 00"; then
+		A0 10 00 A0 11 00 A0 12 00 A0 13 00 A0 14 00 A0 15 00 A0 16 00 A0 17 00" 2>/dev/null; then
 		msg_error "PreSonus FaderPort not found on" "'$FP_PORT'"
 		return 1
 	fi
@@ -168,7 +168,25 @@ fp_init_states() {
 	return 0
 }
 
-# Keep PipeWire's USB-MIDI OUT stream awake so FaderPort LEDs & motor fader work even when Carla is closed
+# Keep PipeWire's USB-MIDI OUT stream awake so FaderPort LEDs, motor fader, and
+# Native Mode SysEx initialization work reliably whether Carla is open or closed.
+#
+# Why this is required (PipeWire Midi-Bridge + FaderPort Classic V1 behavior):
+#   1. On cold USB power-up, the PreSonus FaderPort Classic V1 always boots into
+#      HUI mode (`Write` LED lit) and ignores button/fader/pan events (emitting
+#      only CC 15 / CC 47 capacitive touch) until it receives the Native Mode
+#      wake-up sequence (`91 00 64` + SysEx `F0 00 01 06 02 01 01 F7`).
+#   2. Under PipeWire, `Midi-Bridge:FaderPort MIDI 1 (playback)` leaves the
+#      underlying `snd-usb-audio` USB-MIDI OUT URB stream closed (silently
+#      dropping all outbound ALSA sequencer traffic to `24:0`) until at least
+#      one PipeWire MIDI capture port is linked to it.
+#   3. PipeWire's `Midi-Bridge` ignores ALSA ports tagged `PORT_TYPE_APPLICATION`,
+#      so `fob-out.py` exposes a silent `PORT_TYPE_MIDI_GENERIC` port named
+#      `fob-keepalive` (`Midi-Bridge:fob-keepalive (capture)`). Linking it to
+#      `Midi-Bridge:FaderPort MIDI 1 (playback)` keeps the USB-MIDI OUT endpoint
+#      open continuously with zero leaked Carla CCs and zero kernel modprobe
+#      tweaks. (Note: holding `Stop` ~2s -> `Output` enters Ableton LIVE/MCU
+#      mode, which uses different note numbers; `Stop` ~2s -> `Undo` exits it.)
 _fp_keepalive_usb_out() {
 	local line="" fp_in=""
 	while IFS= read -r line; do
@@ -179,8 +197,7 @@ _fp_keepalive_usb_out() {
 	done < <(pw-link -i 2>/dev/null)
 
 	if [[ -n "$fp_in" ]]; then
-		# Using Port-1 avoids forwarding Carla's Port-0 CC traffic to the FaderPort:
-		pw-link "Midi-Bridge:Midi Through Port-1 (capture)" "$fp_in" 2>/dev/null || true
+		pw-link "Midi-Bridge:Midi Through Port-0 (capture)" "$fp_in" 2>/dev/null || true
 	fi
 	return 0
 }

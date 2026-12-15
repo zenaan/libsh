@@ -15,7 +15,7 @@ SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 LibSH for GNU Bash4.3+: load+track shell modules & load assets in LIBSH_PATH (hierarchical, deterministic, symlink aware, circular-dependency guarding); fast 0-fork, 0-deps, cozy+lean, peformance first; end to end test suite.
 
-Motivated by yearnings (and prior years test implementations) of and for Bash module support, and the immediate itch scratching of a yt-dlp wrapper and connecting a PreSonus Faderport Classic V1 midi device to a Linux Carla effects rack.
+Motivated by yearnings (and prior years test implementations) of and for Bash module support, and the immediate itch scratching of a yt-dlp wrapper and connecting a PreSonus FaderPort Classic V1 midi device to a Linux Carla effects rack.
 
 * **Zero-dependency, strict-mode core:** `libsh.bash` requires no external binaries and runs cleanly under fail-fast strict mode (`set -euo pipefail`) by default.
 * **Cozy ergonomics & git-style routing:** Source `libsh.bash` and import modules via `libsh` dispatcher or the zero-friction cozy `,` shorthand (with sub-command `source` or `.` idiom), e.g., `, . core/msg media/video/recode`) - no global namespace pollution.
@@ -49,7 +49,7 @@ For LibSH development purposes, in addition to the core `libsh.bash` library thi
 | Script | Description |
 | :--- | :--- |
 | [`bin/zudio`](bin/zudio) | Simple audio switcher (hardware device, A/B x4 channel chooser, mute toggle, volume, pan, compressor. |
-| [`bin/fob`](bin/fob) | Connect a PreSonus Faderport Classic V1 midi device, to a Carla effects rack on Linux.  |
+| [`bin/fob`](bin/fob) | Connect a PreSonus FaderPort Classic V1 midi device, to a Carla effects rack on Linux.  |
 | [`bin/ytdlpz`](bin/ytdlpz) | A yt-dlp wrapper. |
 
 `zudio` and `ytdlpz` have `--help | -h | help` for usage details, or see [docs/cli-apps.md](docs/cli-apps.md) for full examples.

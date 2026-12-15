@@ -127,6 +127,13 @@ def resolve_port(target):
 def ensure_sub(target):
     addr = resolve_port(target)
     if not addr:
+        import time
+        for _ in range(10):
+            time.sleep(0.05)
+            addr = resolve_port(target)
+            if addr:
+                break
+    if not addr:
         return None
     if addr not in subscribed:
         sub = snd_seq_connect_t(snd_seq_addr_t(my_client, my_port), snd_seq_addr_t(addr[0], addr[1]))

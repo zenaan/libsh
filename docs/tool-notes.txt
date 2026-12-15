@@ -87,6 +87,10 @@ Clean Up the Temporary Branch (Optional)
 git branch -d wip/faderport-debug
 git push origin --delete wip/faderport-debug
 
+git grep "from_script" $(git rev-list -n 20 HEAD)
+git grep -oE "from_[a-z]+" $(git rev-list -n 20 HEAD)
+git grep -hoE "from_[a-z]+" $(git rev-list -n 20 HEAD) | sort -u
+
 ---------
 make -j$(($(nproc) - 1))
 

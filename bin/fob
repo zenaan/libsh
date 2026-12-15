@@ -20,6 +20,8 @@
 #
 # `fob` takes no runtime options other than `help` or `version`.
 #
+# > **Hardware Note (FaderPort Classic V1):** On cold USB power-up, the unit boots in HUI mode (`Write` LED lit). `fob` automatically links PipeWire's `Midi-Bridge` keepalive port and sends the Native Mode SysEx handshake (`91 00 64` + `F0 00 01 06 02 01 01 F7`) on connect—no manual button presses are needed. *(If the unit was manually switched into Ableton LIVE/MCU mode via `Stop` + `Output`, hold **Stop (`[]`)** for ~2 seconds and press **Undo** to return to default mode so `fob` can re-initialize Native Mode.)*
+#
 # ### Audio Event Handling Matrix
 #
 # | Link | Direction | Transport | Health / Reconnect Rule |
@@ -84,6 +86,7 @@ carla_connected=-1
 last_note=-1
 fader_touched=0
 fader_msb=0
+fp_hui_warned=0
 
 # Carla OSC plugin slot IDs (populated via ENGINE_CALLBACK_PLUGIN_ADDED)
 id_comp1=""
@@ -257,11 +260,12 @@ handle_fp_event() {
 		"CONNECTED "*)
 			local port_info="${payload#CONNECTED }"
 			fp_connected=1
+			fp_hui_warned=0
 			fader_touched=0
 			fader_msb=0
 			msg_info "Connected to FaderPort" "'$FP_PORT'" "(${port_info:-active})"
-			sleep 0.2
 			_fp_keepalive_usb_out
+			sleep 0.1
 			fp_init && { fp_init_states || true; }
 			return 0
 			;;
@@ -288,6 +292,15 @@ handle_fp_event() {
 
 	read -r _src ev sub _ch _k1 arg1 _k2 arg2 <<< "$payload"
 	(( ${DEBUG:-0} > 0 )) && msg_debug "[FP -> FOB]" "$_src | $ev | $sub | $_ch | $_k1 | $arg1 | $_k2 | $arg2"
+
+	# 0. Detect HUI boot mode (CC 15 / CC 47) if PipeWire USB-MIDI keepalive has not woken Native Mode yet
+	if [[ "$ev" == "Control" && "$sub" == "change" && ( "$arg1" == "15," || "$arg1" == "47," ) ]]; then
+		if (( fp_hui_warned == 0 )); then
+			fp_hui_warned=1
+			msg_warn "FaderPort is in HUI boot mode:" "waiting for PipeWire USB-MIDI link (or hold Stop ~2s -> Undo to reset)"
+		fi
+		return 0
+	fi
 
 	# 1. Capacitive touch on fader cap (Polyphonic aftertouch note 127, or fallback Note 104)
 	if [[ ( "$ev" == "Polyphonic" && "$sub" == "aftertouch" && "$arg1" == "127," ) || ( "$ev" == "Note" && "$arg1" == "104," ) ]]; then
@@ -520,10 +533,16 @@ _start_fp_feeder() {
 			printf 'FP CONNECTED %s\n' "${port_id:-unknown}" >&"$out_fd"
 
 			# Blocks in kernel with 0% CPU until a MIDI event arrives or USB unplugs
+			# To handle FaderPort Soft-Reboot Port unsubscribed: When Port
+			# unsubscribed comes from the FaderPort's own client ID ($port_id),
+			# aseqdump must break and reconnect even if FaderPort is still
+			# visible in aseqdump -l
 			while IFS= read -r -u "$dump_fd" line; do
 				if [[ "$line" == *"Port unsubscribed"* ]]; then
-					# PipeWire/Carla closing also triggers Port unsubscribed; only disconnect if hardware vanished
-					aseqdump -l 2>/dev/null | grep -q "$FP_PORT" && continue
+					# Only ignore Port unsubscribed if FaderPort's own client ID did NOT unsubscribe
+					if [[ -n "$port_id" && "$line" != *"$port_id"* ]] && aseqdump -l 2>/dev/null | grep -q "$FP_PORT"; then
+						continue
+					fi
 					break
 				fi
 				printf 'FP %s\n' "$line" >&"$out_fd"

@@ -397,14 +397,15 @@ stereo_pan() {
 # Apply mute to Carla rack/OS
 set_mute_rack() {
 	local muted="${1:-$DEFAULT_MUTE}"
-	if [[ -z "$_CARLA_SINK_ID" ]]; then
-		get_carla_sink_id _CARLA_SINK_ID || true
-	fi
 	wpctl set-mute @DEFAULT_AUDIO_SINK@ "$muted" &
-	(( ${carla_connected:-1} == 1 )) && {
-		[[ -z "$_CARLA_SINK_ID" ]] && { get_carla_sink_id _CARLA_SINK_ID || true; }
-		[[ -n "$_CARLA_SINK_ID" ]] && wpctl set-mute "$_CARLA_SINK_ID" "$muted" &
-	}
+	if (( ${carla_connected:-1} == 1 )); then
+		if [[ -z "$_CARLA_SINK_ID" ]]; then
+			get_carla_sink_id _CARLA_SINK_ID || true
+		else
+			wpctl set-mute "$_CARLA_SINK_ID" "$muted" &
+		fi
+	fi
+	return 0
 }
 
 # Apply mute to FaderPort
