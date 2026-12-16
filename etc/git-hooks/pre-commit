@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+mapfile -d '' staged_files < <(git diff --cached --name-only -z --diff-filter=ACMR)
+
+sh_files=()
+for f in "${staged_files[@]}"; do
+	case "$f" in
+		*.yml|*.yaml|*.py|*.md|*.txt|*.json) continue ;;
+		*.sh|*.bash) sh_files+=("$f") ;;
+		*)
+			if [[ -f "$f" ]] && head -n 1 "$f" | grep -qE '^#!.*\b(ba)?sh\b'; then
+				sh_files+=("$f")
+			fi
+			;;
+	esac
+done
+
+if (( ${#sh_files[@]} > 0 )); then
+	./tests/check.bash lint --strict "${sh_files[@]}"
+fi
+
+./tests/check.bash test
+./tests/check.bash docs --strict

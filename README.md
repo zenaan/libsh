@@ -319,6 +319,13 @@ LIBSH_PATH="\$HOME/libsh/lib" ./tests/check.bash -l
 Create a git pre-commit hook to run checks and SPDX license verification automatically:
 
 ```bash
+# Use the current project git pre-commit hook; from the LibSH git checkout root dir:
+git config core.hooksPath etc/git-hooks
+```
+
+```bash
+# Create a custom pre-commit hook:
+
 cat << 'EOF' > .git/hooks/pre-commit
 #!/usr/bin/env bash
 set -euo pipefail
