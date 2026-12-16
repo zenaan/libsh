@@ -20,7 +20,7 @@ libsh source core/msg shm/state audio/pw
 : "${MAX_DB:=6.0}"
 
 # MIDI Through / Carla ALSA sequencer target port
-: "${CARLA_PORT:=Midi Through}"
+: "${HOST_PORT:=Midi Through}"
 
 export CARLA_SINK="carla-virtual-sink"
 
@@ -242,8 +242,8 @@ _audio_osc_send() {
 
 # Send MIDI to Carla without aborting callers running under `set -e`
 _carla_midi_send() {
-	_audio_midi_send "$CARLA_PORT" "$1" || {
-		msg_warn "audio/audio _carla_midi_send: Failed to send MIDI to" "'$CARLA_PORT'"
+	_audio_midi_send "$HOST_PORT" "$1" || {
+		msg_warn "audio/audio _carla_midi_send: Failed to send MIDI to" "'$HOST_PORT'"
 		return 1
 	}
 }
@@ -286,8 +286,8 @@ _step_toggle_state() {
 	return 0
 }
 
-# Apply volume to Carla rack
-set_volume_rack() {
+# Apply volume to host
+set_volume_host() {
 	local vol="${1:-$DEFAULT_VOLUME}"
 	local hex=""
 	(( ${carla_connected:-1} == 1 )) && {
@@ -337,13 +337,13 @@ set_volume() {
 	state_set "$VOLUME_STATE_FILE" "$vol"
 	printf 'Volume - %s - %s\n' "$target" "$vol"
 
-	[[ $source != from_host && $source != from_host_clamped ]] && { set_volume_rack "$vol" || true; }
+	[[ $source != from_host && $source != from_host_clamped ]] && { set_volume_host "$vol" || true; }
 	[[ $source != from_ctrl ]] && { set_volume_fader "$vol" || true; }
 	return 0
 }
 
-# Apply stereo pan to Carla rack
-stereo_pan_rack() {
+# Apply stereo pan to host
+stereo_pan_host() {
 	local pan="${1:-$DEFAULT_PAN}"
 	local hex=""
 	(( ${carla_connected:-1} == 1 )) && {
@@ -389,13 +389,13 @@ stereo_pan() {
 	state_set "$PAN_STATE_FILE" "$pan"
 	printf 'Pan - %s - %s\n' "$action" "$pan"
 
-	[[ $source != from_host ]] && { stereo_pan_rack "$pan" || true; }
+	[[ $source != from_host ]] && { stereo_pan_host "$pan" || true; }
 	stereo_pan_fader "$pan" || true
 	return 0
 }
 
-# Apply mute to Carla rack/OS
-set_mute_rack() {
+# Apply mute
+set_mute_host() {
 	local muted="${1:-$DEFAULT_MUTE}"
 	wpctl set-mute @DEFAULT_AUDIO_SINK@ "$muted" &
 	if (( ${carla_connected:-1} == 1 )); then
@@ -423,13 +423,13 @@ set_mute() {
 	_step_toggle_state muted "$action" "$MUTE_STATE_FILE" "$DEFAULT_MUTE" "Mute" || rc=$?
 	(( rc != 0 )) && return $(( rc == 1 ? 0 : 1 ))
 
-	[[ $source != from_host ]] && { set_mute_rack "$muted" || true; }
+	[[ $source != from_host ]] && { set_mute_host "$muted" || true; }
 	set_mute_fader "$muted" || true
 	return 0
 }
 
-# Apply compressor1 to Carla rack
-set_compressor1_rack() {
+# Apply compressor1 toggle
+set_compressor1_host() {
 	local enabled="${1:-$DEFAULT_COMP1}"
 	local hex=""
 	(( ${carla_connected:-1} == 1 )) && {
@@ -453,13 +453,13 @@ set_compressor1() {
 	_step_toggle_state enabled "$action" "$COMP1_STATE_FILE" "$DEFAULT_COMP1" "Compressor1" || rc=$?
 	(( rc != 0 )) && return $(( rc == 1 ? 0 : 1 ))
 
-	[[ $source != from_host ]] && { set_compressor1_rack "$enabled" || true; }
+	[[ $source != from_host ]] && { set_compressor1_host "$enabled" || true; }
 	set_compressor1_fader "$enabled" || true
 	return 0
 }
 
-# Apply channel to Carla rack
-set_abx_channel_rack() {
+# Apply channel to host
+set_abx_channel_host() {
 	local channel="${1:-$DEFAULT_CHANNEL1}"
 	local cc=0 hex=""
 	(( ${carla_connected:-1} == 1 )) && {
@@ -496,7 +496,7 @@ set_abx_channel() {
 	(( _ABX_NAMES_LOADED )) || load_abx_channel_names
 	printf 'LSP A/B Channel - %s - channel=%s - %s\n' "$action" "$channel" "${abx_channel_names[$channel]}"
 
-	[[ $source != from_host ]] && { set_abx_channel_rack "$channel" || true; }
+	[[ $source != from_host ]] && { set_abx_channel_host "$channel" || true; }
 	set_abx_channel_fader "$channel" || true
 
 	(( previous != -1 )) && set_mute off "from_cmd"

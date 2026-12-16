@@ -147,7 +147,7 @@ ctrl_init_states() {
 	carla_midi+=" $CARLA_MCHAN_COMP1 11 $comp_hex"
 	carla_midi+=" $CARLA_MCHAN_ABX 10 $abx_hex"
 
-	_audio_midi_send "$CARLA_PORT" "$carla_midi" || true
+	_audio_midi_send "$HOST_PORT" "$carla_midi" || true
 
 	if [[ -z "$_CARLA_SINK_ID" ]]; then
 		get_carla_sink_id _CARLA_SINK_ID || true

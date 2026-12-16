@@ -6,7 +6,7 @@
 # @brief Unified PreSonus FaderPort Classic V1 (ctrl/CTRL/from_ctrl) to Carla Audio Plugin Host (host/HOST/from_host) bidirectional event based bridge daemon `bin/fob`, and see also the bonus Zudio Commander (cmd/CMD/from_cmd/) CLI command script `bin/zudio`.
 # @description
 # Connects a PreSonus FaderPort Classic V1 MIDI controller surface to a Linux
-# Carla audio effects host (plugin rack), bridging hardware fader, rotary knob
+# Carla audio effects host (plugin 'rack'), bridging hardware fader, rotary knob
 # and buttons with Carla host OSC callbacks and plugin parameters.
 #
 # Depends on **LibSH** along with external CLI utilities: `aseqdump`, `oscdump`,
@@ -26,8 +26,8 @@
 #
 # | Link | Direction | Transport | Health / Reconnect Rule |
 # | :--- | :--- | :--- | :--- |
-# | `fob > rack` | Outbound | Persistent ALSA seq (`libasound`) + `pw-link` | Checked on `TICK`; re-syncs all 5 states when Carla starts. |
-# | `fob < rack` | Inbound | `oscdump` TCP listener -> OSC stream | Stays open permanently; re-sends `/register` on Carla `0->1`. |
+# | `fob > host` | Outbound | Persistent ALSA seq (`libasound`) + `pw-link` | Checked on `TICK`; re-syncs all 5 states when Carla starts. |
+# | `fob < host` | Inbound | `oscdump` TCP listener -> OSC stream | Stays open permanently; re-sends `/register` on Carla `0->1`. |
 # | `fob > ctrl` | Outbound | Persistent ALSA seq (`libasound`) | Kept alive by `_ctrl_keepalive_usb_out`; inits on CTRL connect. |
 # | `fob < ctrl` | Inbound | `aseqdump -p "$CTRL_PORT"` -> CTRL stream | Self-healing subshell emits `CTRL CONNECTED` / `DISCONNECTED`. |
 # | `zudio > fob` | Inbound | Named FIFO (`$FOB_CMD_FIFO`) -> `CMD` stream | Non-blocking command queue for zero-latency CLI control. |
@@ -166,11 +166,11 @@ _cleanup_fob() {
 	fi
 }
 
-# Link health: fob > rack & fob < rack
+# Link health: fob > host & fob < host
 _sync_carla_links() {
 	if carla_check_port; then
 		if (( carla_connected != 1 )); then
-			msg_info "Connected to Carla" "(Carla:events-in via '$CARLA_PORT')"
+			msg_info "Connected to Carla" "(Carla:events-in via '$HOST_PORT')"
 			carla_connected=1
 			id_comp1=""
 			id_abx=""
@@ -422,7 +422,7 @@ handle_host_event() {
 
 	(( ${DEBUG:-0} > 0 )) && msg_debug "[HOST -> FOB]" "op=$opcode plugin=$plugin_id p1=$val1 p2=$val2 f=$valf s=$vals"
 
-	# Opcode 20: ENGINE_CALLBACK_PLUGIN_ADDED (val2 = rack slot index, vals = quoted name)
+	# Opcode 20: ENGINE_CALLBACK_PLUGIN_ADDED (val2 = host rack slot index, vals = quoted name)
 	if (( opcode == 20 )); then
 		case "$vals" in
 			'"LSP Compressor Stereo"')    id_comp1="$val2" ;;
