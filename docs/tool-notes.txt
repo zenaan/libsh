@@ -136,4 +136,20 @@ and then get rid of them:
 git grep -lz $'\x08' | xargs -0 perl -pi -e 's/\x08//g'
 
 ---
+yq transforms YAML to JSON and pipes to jq
+yq -p yaml -o ini input.yaml > output.ini
+
+2. Using a Quick Python One-Liner
+If you cannot install new CLI binaries and are working with a standard 2-level YAML structure (sections and key-value pairs), you can use Python's built-in configparser alongside PyYAML:
+bash
+python3 -c '
+import yaml, configparser, sys
+c = configparser.ConfigParser()
+c.read_dict(yaml.safe_load(open("input.yaml")))
+c.write(sys.stdout)
+' > output.ini
+
+3. sudo apt install yaml2ini
+yaml2ini input.yaml > output.ini
+---
 
