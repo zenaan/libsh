@@ -4,22 +4,22 @@
 # @file lib/audio/faderport.bash
 # @brief PreSonus FaderPort Classic V1 hardware control, LEDs, motor fader, and PipeWire USB-MIDI keepalive.
 # @description
-# Provides note/control lookup tables (`fp_notes`, `fp_note_toggles`), 10-bit
-# motor fader byte conversion (`_fp_vol_to_hex`), cached LED updates (`set_led`),
-# Native Mode initialization (`fp_init`), full 5-parameter state synchronization
-# (`fp_init_states`), and PipeWire USB-MIDI OUT keepalive (`_fp_keepalive_usb_out`).
+# Provides note/control lookup tables (`ctrl_notes`, `ctrl_note_toggles`), 10-bit
+# motor fader byte conversion (`_ctrl_vol_to_hex`), cached LED updates (`set_led`),
+# Native Mode initialization (`ctrl_init`), full 5-parameter state synchronization
+# (`ctrl_init_states`), and PipeWire USB-MIDI OUT keepalive (`_ctrl_keepalive_usb_out`).
 
 libsh guard && return 0
 
 libsh source core/msg audio/audio
 
-: "${FP_PORT:=FaderPort}"
+: "${CTRL_PORT:=FaderPort}"
 
 declare -ga _LED_STATE=()
 
 # PreSonus FaderPort note/control names
 # shellcheck disable=SC2034
-declare -gA fp_notes=(
+declare -gA ctrl_notes=(
 	[0]="Transport User (Next)"
 	[1]="Transport Punch (Prev)"
 	[2]="Transport Shift"
@@ -52,7 +52,7 @@ declare -gA fp_notes=(
 
 # FaderPort button behavior: 0 = toggle, 1 = momentary
 # shellcheck disable=SC2034
-declare -gA fp_note_toggles=(
+declare -gA ctrl_note_toggles=(
 	[0]="1"  [1]="0"  [2]="1"  [3]="1"  [4]="1"  [5]="1"  [6]="1"  [7]="1"  [8]="1"  [9]="1"
 	[10]="1" [11]="1" [12]="1" [13]="1" [14]="1" [15]="1" [16]="1" [17]="0" [18]="0" [19]="1"
 	[20]="1" [21]="1" [22]="0" [23]="1"
@@ -61,11 +61,11 @@ declare -gA fp_note_toggles=(
 # Set FaderPort LED state (0..23), skipping redundant MIDI writes via cache
 # Note: When Carla is closed, PipeWire closes Midi-Bridge's connection to FaderPort,
 # causing Linux snd-usb-audio to idle outgoing USB OUT URBs unless kept awake by
-# _fp_keepalive_usb_out().
+# _ctrl_keepalive_usb_out().
 set_led() {
 	local note="${1:-}"
 	local on="${2:-0}"
-	[[ -z "$FP_PORT" || -z "$note" || "$note" == *[!0-9]* ]] && return 0
+	[[ -z "$CTRL_PORT" || -z "$note" || "$note" == *[!0-9]* ]] && return 0
 	(( note > 23 )) && return 0
 
 	(( on = on ? 1 : 0 ))
@@ -76,15 +76,15 @@ set_led() {
 	printf -v note_hex "%02X" "$led_note"
 	printf -v state_hex "%02X" "$on"
 
-	if _audio_midi_send "$FP_PORT" "A0 $note_hex $state_hex"; then
+	if _audio_midi_send "$CTRL_PORT" "A0 $note_hex $state_hex"; then
 		_LED_STATE[note]=$on
 	else
-		msg_warn "set_led failed for note $note on" "'$FP_PORT'"
+		msg_warn "set_led failed for note $note on" "'$CTRL_PORT'"
 	fi
 }
 
 # Convert volume CC (0..MAX_CC) to FaderPort right-justified 10-bit motor fader bytes
-_fp_vol_to_hex() {
+_ctrl_vol_to_hex() {
 	local -n _out_hex="$1"
 	local vol="$2" val10=0 msb=0 lsb=0
 
@@ -102,12 +102,12 @@ _fp_vol_to_hex() {
 }
 
 # Wake up FaderPort Classic Native Mode ADC and turn off all 24 LEDs
-fp_init() {
-	if ! _audio_midi_send "$FP_PORT" "91 00 64 F0 00 01 06 02 01 01 F7 \
+ctrl_init() {
+	if ! _audio_midi_send "$CTRL_PORT" "91 00 64 F0 00 01 06 02 01 01 F7 \
 		A0 00 00 A0 01 00 A0 02 00 A0 03 00 A0 04 00 A0 05 00 A0 06 00 A0 07 00 \
 		A0 08 00 A0 09 00 A0 0A 00 A0 0B 00 A0 0C 00 A0 0D 00 A0 0E 00 A0 0F 00 \
 		A0 10 00 A0 11 00 A0 12 00 A0 13 00 A0 14 00 A0 15 00 A0 16 00 A0 17 00" 2>/dev/null; then
-		msg_error "PreSonus FaderPort not found on" "'$FP_PORT'"
+		msg_error "PreSonus FaderPort not found on" "'$CTRL_PORT'"
 		return 1
 	fi
 
@@ -118,16 +118,16 @@ fp_init() {
 }
 
 # Flush stale ALSA sequencer subscriptions in fob-out.py after USB disconnect
-fp_reset_midi_out() {
+ctrl_reset_midi_out() {
 	if [[ -n "${out_wfd:-}" ]]; then
 		{ printf 'RESET\n' >&"$out_wfd"; } 2>/dev/null || true
 	fi
 }
 
 # Read/initialize all 5 audio states and sync Carla, PipeWire, motor fader, and LEDs
-fp_init_states() {
+ctrl_init_states() {
 	local muted=0 vol=0 pan=0 comp1=0 channel=0
-	local vol_hex="" pan_hex="" comp_hex="" abx_hex="" carla_midi="" fp_hex=""
+	local vol_hex="" pan_hex="" comp_hex="" abx_hex="" carla_midi="" ctrl_hex=""
 
 	get_mute muted
 	get_volume vol
@@ -154,9 +154,9 @@ fp_init_states() {
 	fi
 	wpctl set-mute "${_CARLA_SINK_ID:-@DEFAULT_AUDIO_SINK@}" "$muted" &
 
-	if [[ -n "$FP_PORT" ]]; then
-		_fp_vol_to_hex fp_hex "$vol"
-		_audio_midi_send "$FP_PORT" "$fp_hex" || true
+	if [[ -n "$CTRL_PORT" ]]; then
+		_ctrl_vol_to_hex ctrl_hex "$vol"
+		_audio_midi_send "$CTRL_PORT" "$ctrl_hex" || true
 	fi
 
 	set_led 18 "$muted"
@@ -164,7 +164,7 @@ fp_init_states() {
 	set_led 1 "$comp1"
 	set_led 22 $(( channel == DEFAULT_CHANNEL1 ))
 
-	_fp_keepalive_usb_out || true
+	_ctrl_keepalive_usb_out || true
 	return 0
 }
 
@@ -187,17 +187,17 @@ fp_init_states() {
 #      open continuously with zero leaked Carla CCs and zero kernel modprobe
 #      tweaks. (Note: holding `Stop` ~2s -> `Output` enters Ableton LIVE/MCU
 #      mode, which uses different note numbers; `Stop` ~2s -> `Undo` exits it.)
-_fp_keepalive_usb_out() {
-	local line="" fp_in=""
+_ctrl_keepalive_usb_out() {
+	local line="" ctrl_in=""
 	while IFS= read -r line; do
-		if [[ "$line" == *"$FP_PORT"* && "$line" == *"(playback)"* ]]; then
-			fp_in="$line"
+		if [[ "$line" == *"$CTRL_PORT"* && "$line" == *"(playback)"* ]]; then
+			ctrl_in="$line"
 			break
 		fi
 	done < <(pw-link -i 2>/dev/null)
 
-	if [[ -n "$fp_in" ]]; then
-		pw-link "Midi-Bridge:Midi Through Port-0 (capture)" "$fp_in" 2>/dev/null || true
+	if [[ -n "$ctrl_in" ]]; then
+		pw-link "Midi-Bridge:Midi Through Port-0 (capture)" "$ctrl_in" 2>/dev/null || true
 	fi
 	return 0
 }

@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 # @file bin/zudio
-# @brief Simple command-line audio switcher (mute, channel, device, pan, compressor).
+# @brief Zudio Commander - simple command-line audio switcher (mute, channel, device, pan, etc).
 # @description
 # A lightweight CLI audio switcher designed for quick terminal control or custom
 # GNOME menu shortcuts. Depends on **LibSH**.

@@ -77,10 +77,10 @@ PreSonus FaderPort Classic V1 hardware control, LEDs, motor fader, and PipeWire 
 
 ## Overview
 
-Provides note/control lookup tables (`fp_notes`, `fp_note_toggles`), 10-bit
-motor fader byte conversion (`_fp_vol_to_hex`), cached LED updates (`set_led`),
-Native Mode initialization (`fp_init`), full 5-parameter state synchronization
-(`fp_init_states`), and PipeWire USB-MIDI OUT keepalive (`_fp_keepalive_usb_out`).
+Provides note/control lookup tables (`ctrl_notes`, `ctrl_note_toggles`), 10-bit
+motor fader byte conversion (`_ctrl_vol_to_hex`), cached LED updates (`set_led`),
+Native Mode initialization (`ctrl_init`), full 5-parameter state synchronization
+(`ctrl_init_states`), and PipeWire USB-MIDI OUT keepalive (`_ctrl_keepalive_usb_out`).
 
 ---
 

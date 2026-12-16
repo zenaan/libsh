@@ -110,3 +110,30 @@ make -C source/frontend/
 python3 ./source/frontend/carla ~/etc/carla/zen-rack-patchbay.carxp
 pw-jack python3 ./source/frontend/carla ~/etc/carla/zen-rack-patchbay.carxp
 
+________
+"Safe" Repo-Wide Search & Replace One-Liner :)
+"Learn to type fast, it'll be convenient" they said; "rm just need -rf to delete without stress" they said
+git grep -lz '\bfrom_fader\b' | xargs -0 perl -pi -e 's/\bfrom_fader\b/from_ctrl/g'
+"But why stop at 1 token at a time, when you can do many?" they said
+git grep -lzE '\bfrom_(fader|rack|script)\b' | xargs -0 perl -pi -e '
+  s/\bfrom_fader\b/from_ctrl/g;
+  s/\bfrom_rack\b/from_host/g;
+  s/\bfrom_script\b/from_cmd/g;
+'
+--
+make git grep exit to terminal if output fits on one screen - configure Git's pager to pass the -F (--quit-if-one-screen) flag to[Highlight end] less:
+git config --global pager.grep "less -FRX"
+--
+f='FP_PORT'; t='CTRL_PORT'; fw="\\b$f\\b"; tw="\\b$t\\b"; s="$fw|$tw"  # Do it with vars
+git grep --color -nE "$s"                                              # check repo state
+git grep -lz "$fw" lib bin | xargs -0 ls                               # which files would be changed?
+git grep -lz "$fw" lib bin | xargs -0 echo perl -pi -e "s/$fw/$t/g"    # search and replace
+git grep --color -nE "$s"                                              # check repo result
+
+and if you mess up and put $fw or $sw into your replace string, you'll get ^H/Ctrl+H sprinkles in your code! first find them:
+git grep -n $'\x08'
+and then get rid of them:
+git grep -lz $'\x08' | xargs -0 perl -pi -e 's/\x08//g'
+
+---
+

@@ -3,11 +3,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 # @file bin/fob
-# @brief Unified PreSonus FaderPort Classic V1 to Carla (OSC) bidirectional bridge daemon.
+# @brief Unified PreSonus FaderPort Classic V1 (ctrl/CTRL/from_ctrl) to Carla Audio Plugin Host (host/HOST/from_host) bidirectional event based bridge daemon `bin/fob`, and see also the bonus Zudio Commander (cmd/CMD/from_cmd/) CLI command script `bin/zudio`.
 # @description
-# Connects a PreSonus FaderPort Classic V1 MIDI control surface to a Linux Carla
-# audio plugin rack, bridging hardware fader, rotary pan, and transport/utility
-# buttons with Carla OSC callbacks and plugin parameters.
+# Connects a PreSonus FaderPort Classic V1 MIDI controller surface to a Linux
+# Carla audio effects host (plugin rack), bridging hardware fader, rotary knob
+# and buttons with Carla host OSC callbacks and plugin parameters.
 #
 # Depends on **LibSH** along with external CLI utilities: `aseqdump`, `oscdump`,
 # `pw-link`, `python3` (`libasound.so.2`), and `stdbuf`.
@@ -28,28 +28,28 @@
 # | :--- | :--- | :--- | :--- |
 # | `fob > rack` | Outbound | Persistent ALSA seq (`libasound`) + `pw-link` | Checked on `TICK`; re-syncs all 5 states when Carla starts. |
 # | `fob < rack` | Inbound | `oscdump` TCP listener -> OSC stream | Stays open permanently; re-sends `/register` on Carla `0->1`. |
-# | `fob > fp` | Outbound | Persistent ALSA seq (`libasound`) | Kept alive by `_fp_keepalive_usb_out`; inits on FP connect. |
-# | `fob < fp` | Inbound | `aseqdump -p "$FP_PORT"` -> FP stream | Self-healing subshell emits `FP CONNECTED` / `DISCONNECTED`. |
+# | `fob > ctrl` | Outbound | Persistent ALSA seq (`libasound`) | Kept alive by `_ctrl_keepalive_usb_out`; inits on CTRL connect. |
+# | `fob < ctrl` | Inbound | `aseqdump -p "$CTRL_PORT"` -> CTRL stream | Self-healing subshell emits `CTRL CONNECTED` / `DISCONNECTED`. |
 # | `zudio > fob` | Inbound | Named FIFO (`$FOB_CMD_FIFO`) -> `CMD` stream | Non-blocking command queue for zero-latency CLI control. |
 #
 # ### Event Producers & Outbound Worker (Zero-Polling Multiplexed Stream)
 #
 # Instead of polling file descriptors with `read -t`, four blocking kernel-scheduled
-# background producers write tagged lines (`FP ...`, `OSC ...`, `CMD ...`, `TICK ...`)
+# background producers write tagged lines (`CTRL ...`, `HOST ...`, `CMD ...`, `TICK ...`)
 # into a single anonymous FIFO pipe (`$mux_fd`), while a persistent `python3`
 # outbound worker handles all ALSA MIDI and OSC socket writes with zero `fork()` overhead:
 #
-# * **Producer 1 (`_start_osc_feeder`):** Event-driven Carla OSC stream (`stdbuf -o0 oscdump`). Blocks in the kernel until an OSC packet arrives on `LISTENER_PORT` and emits `OSC <line>`.
-# * **Producer 2 (`_start_fp_feeder`):** Event-driven FaderPort MIDI stream (`stdbuf -oL aseqdump`) with automatic USB hotplug recovery. Blocks in the kernel until a MIDI event arrives or the USB device disconnects, emitting `FP CONNECTED`, `FP <event>`, or `FP DISCONNECTED`.
-# * **Producer 3 (`_start_tick_feeder`):** Low-frequency health timer (`sleep "$CARLA_HEALTH_INTERVAL"`) that emits `TICK check` to trigger Carla port/link health verification.
-# * **Producer 4 (`_start_cmd_feeder`):** Event-driven local command listener on `$FOB_CMD_FIFO` (`zudio` -> `fob`), blocking in the kernel until a CLI command arrives.
-# * **Outbound Worker (`_start_out_worker`):** Persistent `python3` process using `ctypes` (`libasound.so.2`) for ALSA sequencer MIDI output and native sockets for Carla OSC `/register` & `/unregister`, eliminating per-event process-spawn jitter (~2–15 ms -> ~0.15 ms).
+# * **Producer 1 (`_start_host_feeder`):** Event-driven Carla host event OSC stream listener (`stdbuf -o0 oscdump`). Blocks in the kernel until an OSC packet arrives on `LISTENER_PORT` emitting `HOST <line>`.
+# * **Producer 2 (`_start_ctrl_feeder`):** Event-driven FaderPort controller ctrl event MIDI stream listener (`stdbuf -oL aseqdump`) with automatic USB hotplug recovery. Blocks in the kernel until a MIDI event arrives or the USB device disconnects, emitting `CTRL CONNECTED`, `CTRL <event>`, or `CTRL DISCONNECTED`.
+# * **Producer 3 (`_start_tick_feeder`):** Low-frequency health timer TICK event generator (`sleep "$CARLA_HEALTH_INTERVAL"`) emitting `TICK check` to trigger Carla port/link health verification.
+# * **Producer 4 (`_start_cmd_feeder`):** Event-driven local cli/command event stream listener on `$FOB_CMD_FIFO` (`zudio` -> `fob`), blocking in the kernel until a command arrives and emitting `CMD <line>`.
+# * **Outbound Worker (`_start_out_worker`):** Persistent outbound events process (`python3` `ctypes` `libasound.so.2`) for ALSA sequencer MIDI events output and native sockets for Carla host OSC `/register` & `/unregister` events output, eliminating per-event process-spawn jitter (~2–15 ms -> ~0.15 ms).
 #
 # ### Architecture & Power Efficiency Notes
 #
 # * **Zero Polling & Ultra-Low CPU Usage:** The main loop executes `read -r tag payload <&"$mux_fd"`, sleeping inside the Linux kernel until a producer flushes a line. Because there is no busy-wait or `read -t` polling loop, `fob` consumes near-zero idle CPU and allows the CPU to enter deep power-saving C-states while delivering instant fader response.
-# * **Single-Process State Consistency:** All state variables (`fader_touched`, `_CACHED_VOL`, `fp_connected`, `carla_connected`, `_LED_STATE`) live inside the main shell process, eliminating cross-process race conditions while syncing atomic tmpfs state files via LibSH.
-# * **PipeWire USB-MIDI Keepalive:** `_fp_keepalive_usb_out` links `Midi-Bridge:Midi Through Port-1 (capture)` to the FaderPort playback port via `pw-link`, keeping PipeWire's USB-MIDI OUT stream awake so FaderPort LEDs and the motorized fader continue working even when Carla is closed.
+# * **Single-Process State Consistency:** All state variables (`fader_touched`, `_CACHED_VOL`, `ctrl_connected`, `carla_connected`, `_LED_STATE`) live inside the main shell process, eliminating cross-process race conditions while syncing atomic tmpfs state files via LibSH.
+# * **PipeWire USB-MIDI Keepalive:** `_ctrl_keepalive_usb_out` links `Midi-Bridge:Midi Through Port-1 (capture)` to the FaderPort playback port via `pw-link`, keeping PipeWire's USB-MIDI OUT stream awake so FaderPort LEDs and the motorized fader continue working even when Carla is closed.
 
 set -euo pipefail
 
@@ -70,7 +70,7 @@ libsh source core/msg core/trap audio/faderport
 readonly APP_NAME="${0##*/}"
 readonly FOB_VERSION="0.3.0"
 
-CARLA_OSC_URL="${CARLA_OSC_URL:-osc.tcp://127.0.0.1:22752}"
+CARLA_HOST_URL="${CARLA_HOST_URL:-osc.tcp://127.0.0.1:22752}"
 LISTENER_PORT="${LISTENER_PORT:-9752}"
 LISTENER_URL="osc.tcp://127.0.0.1:${LISTENER_PORT}/"
 CARLA_HEALTH_INTERVAL="${CARLA_HEALTH_INTERVAL:-2}"
@@ -79,16 +79,16 @@ FOB_CMD_FIFO="${FOB_CMD_FIFO:-${XDG_RUNTIME_DIR:-/dev/shm}/${USER}-fob.cmd.fifo}
 FOB_LOCK_FILE="${FOB_LOCK_FILE:-${XDG_RUNTIME_DIR:-/dev/shm}/${USER}-fob.lock}"
 
 # Connection states: -1 = initial, 0 = disconnected, 1 = connected
-fp_connected=-1
+ctrl_connected=-1
 carla_connected=-1
 
 # FaderPort input state
 last_note=-1
 fader_touched=0
 fader_msb=0
-fp_hui_warned=0
+ctrl_hui_warned=0
 
-# Carla OSC plugin slot IDs (populated via ENGINE_CALLBACK_PLUGIN_ADDED)
+# Carla host OSC plugin slot IDs (populated via ENGINE_CALLBACK_PLUGIN_ADDED)
 id_comp1=""
 id_abx=""
 id_sbc=""
@@ -97,8 +97,8 @@ id_sbc=""
 mux_fd=""
 out_wfd=""
 out_worker_pid=""
-osc_feeder_pid=""
-fp_feeder_pid=""
+host_feeder_pid=""
+ctrl_feeder_pid=""
 tick_feeder_pid=""
 cmd_feeder_pid=""
 lock_fd=""
@@ -116,7 +116,7 @@ _fob_midi_send() {
 _fob_osc_send() {
 	local url="$1" path="$2" types="${3:-}" arg="${4:-}"
 	if [[ -n "$out_wfd" ]]; then
-		{ printf 'OSC\t%s\t%s\t%s\t%s\n' "$url" "$path" "$types" "$arg" >&"$out_wfd"; } 2>/dev/null || return 1
+		{ printf 'HOST\t%s\t%s\t%s\t%s\n' "$url" "$path" "$types" "$arg" >&"$out_wfd"; } 2>/dev/null || return 1
 		return 0
 	fi
 	if [[ -n "$types" ]]; then
@@ -132,10 +132,10 @@ AUDIO_OSC_SEND_FN="_fob_osc_send"
 
 _cleanup_fob() {
 	rm -f -- "$FADER_TOUCH_LOCK" "$FOB_CMD_FIFO"
-	_fob_osc_send "$CARLA_OSC_URL" /unregister s "$LISTENER_URL" 2>/dev/null || true
+	_fob_osc_send "$CARLA_HOST_URL" /unregister s "$LISTENER_URL" 2>/dev/null || true
 
 	local pid=""
-	for pid in "$osc_feeder_pid" "$fp_feeder_pid" "$tick_feeder_pid" "$cmd_feeder_pid"; do
+	for pid in "$host_feeder_pid" "$ctrl_feeder_pid" "$tick_feeder_pid" "$cmd_feeder_pid"; do
 		if [[ -n "$pid" ]]; then
 			pkill -P "$pid" 2>/dev/null || true
 			kill "$pid" 2>/dev/null || true
@@ -175,17 +175,17 @@ _sync_carla_links() {
 			id_comp1=""
 			id_abx=""
 			id_sbc=""
-			_fob_osc_send "$CARLA_OSC_URL" /register s "$LISTENER_URL" || true
+			_fob_osc_send "$CARLA_HOST_URL" /register s "$LISTENER_URL" || true
 
-			if (( fp_connected == 1 )); then
-				fp_init_states || true
+			if (( ctrl_connected == 1 )); then
+				ctrl_init_states || true
 			fi
 		fi
 	else
 		if (( carla_connected == 1 )); then
 			msg_warn "Disconnected from Carla" "(Carla:events-in lost; waiting for Carla...)"
 			carla_connected=0
-			(( fp_connected == 1 )) && _fp_keepalive_usb_out
+			(( ctrl_connected == 1 )) && _ctrl_keepalive_usb_out
 		elif (( carla_connected == -1 )); then
 			msg_warn "Carla not running:" "'Carla:events-in' not found (waiting for Carla...)"
 			carla_connected=0
@@ -200,33 +200,33 @@ handle_button() {
 	local extra="${3:-}"
 
 	# Momentary button LEDs (0..23)
-	if (( note >= 0 && note <= 23 )) && [[ "${fp_note_toggles[$note]:-0}" == "1" ]]; then
+	if (( note >= 0 && note <= 23 )) && [[ "${ctrl_note_toggles[$note]:-0}" == "1" ]]; then
 		set_led "$note" "$state"
 	fi
 
-	if (( state == 1 )) && [[ "$last_note" != "$note" && -v fp_notes["$note"] ]]; then
-		msg_info "fp $note:" "${fp_notes["$note"]}"
-	elif (( ${DEBUG:-0} > 0 )) && [[ -v fp_notes["$note"] ]]; then
-		msg_debug "fp $note:" "${fp_notes["$note"]}"
+	if (( state == 1 )) && [[ "$last_note" != "$note" && -v ctrl_notes["$note"] ]]; then
+		msg_info "ctrl $note:" "${ctrl_notes["$note"]}"
+	elif (( ${DEBUG:-0} > 0 )) && [[ -v ctrl_notes["$note"] ]]; then
+		msg_debug "ctrl $note:" "${ctrl_notes["$note"]}"
 	fi
 
 	case "$note" in
 		# Capacitive fader cap touch sensor:
 		127) if (( state == 1 )); then
-				msg_debug "${fp_notes["200"]}" "tap (vol=$extra)"
+				msg_debug "${ctrl_notes["200"]}" "tap (vol=$extra)"
 			else
-				msg_debug "${fp_notes["200"]}" "release (vol=$extra)"
+				msg_debug "${ctrl_notes["200"]}" "release (vol=$extra)"
 			fi
 			;;
-		150) stereo_pan right "from_fader" ;;                                   # Rotary knob turned right/clockwise
-		151) stereo_pan left "from_fader" ;;                                    # Rotary knob turned left/counterclockwise
-		18)  (( state == 1 )) && set_mute toggle "from_fader" ;;                # Mute
-		17)  (( state == 1 )) && { stereo_pan center "from_fader"; msg_info "Pan" "center"; } ;; # Solo -> Pan center
+		150) stereo_pan right "from_ctrl" ;;                                   # Rotary knob turned right/clockwise
+		151) stereo_pan left "from_ctrl" ;;                                    # Rotary knob turned left/counterclockwise
+		18)  (( state == 1 )) && set_mute toggle "from_ctrl" ;;                # Mute
+		17)  (( state == 1 )) && { stereo_pan center "from_ctrl"; msg_info "Pan" "center"; } ;; # Solo -> Pan center
 		#16)  (( state == 1 )) && : ;;                                          # Rec
 		19)  (( state == 1 )) && playerctl previous & ;;                        # <
 		#20)  (( state == 1 )) && : ;;                                          # Bank
 		21)  (( state == 1 )) && playerctl next & ;;                            # >
-		22)  (( state == 1 )) && set_abx_channel toggle "from_fader" ;;         # Output -> A/B Tester channel toggle
+		22)  (( state == 1 )) && set_abx_channel toggle "from_ctrl" ;;         # Output -> A/B Tester channel toggle
 		#10)  (( state == 1 )) && : ;;                                          # Read
 		#9)   (( state == 1 )) && : ;;                                          # Write
 		#8)   (( state == 1 )) && : ;;                                          # Touch
@@ -236,7 +236,7 @@ handle_button() {
 		#13)  (( state == 1 )) && : ;;                                          # Trns
 		#14)  (( state == 1 )) && : ;;                                          # Undo
 		#2)   (( state == 1 )) && : ;;                                          # Shift
-		1)   (( state == 1 )) && set_compressor1 toggle "from_fader" ;;         # Punch -> toggle Compressor 1
+		1)   (( state == 1 )) && set_compressor1 toggle "from_ctrl" ;;         # Punch -> toggle Compressor 1
 		#0)   (( state == 1 )) && : ;;                                          # User
 		#15)  (( state == 1 )) && : ;;                                          # Loop
 		#3)   (( state == 1 )) && : ;;                                          # <<
@@ -252,36 +252,36 @@ handle_button() {
 	return 0
 }
 
-# Handle inbound events from fob < fp
-handle_fp_event() {
+# Handle inbound events from ctrl - fob < ctrl - MIDI controller control surfaces
+handle_ctrl_event() {
 	local payload="$1"
 
 	case "$payload" in
 		"CONNECTED "*)
 			local port_info="${payload#CONNECTED }"
-			fp_connected=1
-			fp_hui_warned=0
+			ctrl_connected=1
+			ctrl_hui_warned=0
 			fader_touched=0
 			fader_msb=0
-			msg_info "Connected to FaderPort" "'$FP_PORT'" "(${port_info:-active})"
-			_fp_keepalive_usb_out
+			msg_info "Connected to FaderPort" "'$CTRL_PORT'" "(${port_info:-active})"
+			_ctrl_keepalive_usb_out
 			sleep 0.1
-			fp_init && { fp_init_states || true; }
+			ctrl_init && { ctrl_init_states || true; }
 			return 0
 			;;
 		"DISCONNECTED")
-			fp_reset_midi_out
+			ctrl_reset_midi_out
 			if (( fader_touched )) && [[ -n "${_CACHED_VOL:-}" ]]; then
-				set_volume "$_CACHED_VOL" "from_fader" >/dev/null || true
+				set_volume "$_CACHED_VOL" "from_ctrl" >/dev/null || true
 			fi
 			fader_touched=0
 			rm -f -- "$FADER_TOUCH_LOCK"
-			if (( fp_connected == 1 )); then
-				msg_warn "Disconnected from FaderPort" "'$FP_PORT'" "(waiting to reconnect...)"
-			elif (( fp_connected == -1 )); then
-				msg_warn "Unable to connect to" "'$FP_PORT'" "(not found or busy; waiting...)"
+			if (( ctrl_connected == 1 )); then
+				msg_warn "Disconnected from FaderPort" "'$CTRL_PORT'" "(waiting to reconnect...)"
+			elif (( ctrl_connected == -1 )); then
+				msg_warn "Unable to connect to" "'$CTRL_PORT'" "(not found or busy; waiting...)"
 			fi
-			fp_connected=0
+			ctrl_connected=0
 			return 0
 			;;
 	esac
@@ -291,12 +291,12 @@ handle_fp_event() {
 	local max_cc=${MAX_CC:-127}
 
 	read -r _src ev sub _ch _k1 arg1 _k2 arg2 <<< "$payload"
-	(( ${DEBUG:-0} > 0 )) && msg_debug "[FP -> FOB]" "$_src | $ev | $sub | $_ch | $_k1 | $arg1 | $_k2 | $arg2"
+	(( ${DEBUG:-0} > 0 )) && msg_debug "[CTRL -> FOB]" "$_src | $ev | $sub | $_ch | $_k1 | $arg1 | $_k2 | $arg2"
 
 	# 0. Detect HUI boot mode (CC 15 / CC 47) if PipeWire USB-MIDI keepalive has not woken Native Mode yet
 	if [[ "$ev" == "Control" && "$sub" == "change" && ( "$arg1" == "15," || "$arg1" == "47," ) ]]; then
-		if (( fp_hui_warned == 0 )); then
-			fp_hui_warned=1
+		if (( ctrl_hui_warned == 0 )); then
+			ctrl_hui_warned=1
 			msg_warn "FaderPort is in HUI boot mode:" "waiting for PipeWire USB-MIDI link (or hold Stop ~2s -> Undo to reset)"
 		fi
 		return 0
@@ -336,7 +336,7 @@ handle_fp_event() {
 			(( scaled_volume > max_cc )) && scaled_volume="$max_cc"
 
 			if [[ "$scaled_volume" != "${_CACHED_VOL:-}" ]]; then
-				set_volume "$scaled_volume" "from_fader" >/dev/null || true
+				set_volume "$scaled_volume" "from_ctrl" >/dev/null || true
 				msg_info "Volume:" "$scaled_volume"
 			fi
 		fi
@@ -408,8 +408,8 @@ _float_to_micros() {
 	return 0
 }
 
-# Handle inbound events from fob < rack (Carla OSC)
-handle_osc_event() {
+# Handle inbound events from host - fob < host - e.g Carla plugin host OSC
+handle_host_event() {
 	local payload="$1"
 	local _ts="" path="" _types="" opcode="" plugin_id="" val1="" val2="" _val3="" valf="" vals=""
 	local micros=0 cc=0 pan_cc=0
@@ -420,7 +420,7 @@ handle_osc_event() {
 	[[ "$opcode" =~ ^[0-9]+$ ]] || return 0
 	(( opcode == 42 )) && return 0
 
-	(( ${DEBUG:-0} > 0 )) && msg_debug "[OSC -> FOB]" "op=$opcode plugin=$plugin_id p1=$val1 p2=$val2 f=$valf s=$vals"
+	(( ${DEBUG:-0} > 0 )) && msg_debug "[HOST -> FOB]" "op=$opcode plugin=$plugin_id p1=$val1 p2=$val2 f=$valf s=$vals"
 
 	# Opcode 20: ENGINE_CALLBACK_PLUGIN_ADDED (val2 = rack slot index, vals = quoted name)
 	if (( opcode == 20 )); then
@@ -439,14 +439,14 @@ handle_osc_event() {
 	case "${plugin_id}:${val1}" in
 		"${id_comp1}:4")
 			if [[ "$valf" == 1* ]]; then
-				set_compressor1 1 "from_rack" >/dev/null || true
+				set_compressor1 1 "from_host" >/dev/null || true
 			else
-				set_compressor1 0 "from_rack" >/dev/null || true
+				set_compressor1 0 "from_host" >/dev/null || true
 			fi
 			;;
 		"${id_abx}:3")
 			_float_to_micros micros "$valf" || return 0
-			set_abx_channel "$(( (micros + 500000) / 1000000 ))" "from_rack" >/dev/null || true
+			set_abx_channel "$(( (micros + 500000) / 1000000 ))" "from_host" >/dev/null || true
 			;;
 		"${id_sbc}:0")
 			(( fader_touched )) && return 0
@@ -455,9 +455,9 @@ handle_osc_event() {
 			(( cc < 0 )) && cc=0
 			if (( cc > max_cc )); then
 				cc="$max_cc"
-				set_volume "$cc" "from_rack_clamped" >/dev/null || true
+				set_volume "$cc" "from_host_clamped" >/dev/null || true
 			else
-				set_volume "$cc" "from_rack" >/dev/null || true
+				set_volume "$cc" "from_host" >/dev/null || true
 			fi
 			;;
 		"${id_sbc}:3")
@@ -465,13 +465,13 @@ handle_osc_event() {
 			pan_cc=$(( ((micros + 1000000) * 127 + 1000000) / 2000000 ))
 			(( pan_cc < 0 )) && pan_cc=0
 			(( pan_cc > 127 )) && pan_cc=127
-			stereo_pan "$pan_cc" "from_rack" >/dev/null || true
+			stereo_pan "$pan_cc" "from_host" >/dev/null || true
 			;;
 	esac
 	return 0
 }
 
-# Handle inbound CLI commands from zudio > fob ($FOB_CMD_FIFO)
+# Handle inbound events from cmd - fob < cmd - e.g CLI commands from zudio ($FOB_CMD_FIFO)
 handle_cmd_event() {
 	local payload="$1"
 	local target="" cmd=""
@@ -482,17 +482,17 @@ handle_cmd_event() {
 
 	case "$target" in
 		sink)        select_hw_sink "$cmd" >/dev/null || true ;;
-		pan)         stereo_pan "$cmd" "from_script" >/dev/null || true ;;
-		mute)        set_mute "$cmd" "from_script" >/dev/null || true ;;
-		channel)     set_abx_channel "$cmd" "from_script" >/dev/null || true ;;
-		compressor1) set_compressor1 "$cmd" "from_script" >/dev/null || true ;;
-		volume)      set_volume "$cmd" "from_script" >/dev/null || true ;;
+		pan)         stereo_pan "$cmd" "from_cmd" >/dev/null || true ;;
+		mute)        set_mute "$cmd" "from_cmd" >/dev/null || true ;;
+		channel)     set_abx_channel "$cmd" "from_cmd" >/dev/null || true ;;
+		compressor1) set_compressor1 "$cmd" "from_cmd" >/dev/null || true ;;
+		volume)      set_volume "$cmd" "from_cmd" >/dev/null || true ;;
 		*)           msg_warn "Unknown CMD target:" "'$target'" ;;
 	esac
 	return 0
 }
 
-# Outbound Worker: Persistent Python ALSA-sequencer (ctypes libasound) + OSC socket sender
+# Outbound Worker: Persistent ALSA-sequencer events + OSC socket events sender, eliminating per-event process-spawn jitter (~2–15 ms -> ~0.15 ms)
 _start_out_worker() {
 	local in_fd="$1"
 	local worker_py=""
@@ -501,25 +501,25 @@ _start_out_worker() {
 	out_worker_pid=$!
 }
 
-# Producer 1: Event-driven Carla OSC stream (blocks in kernel until OSC packet arrives)
-_start_osc_feeder() {
+# Producer 1: Event-driven Carla host event OSC stream listener
+_start_host_feeder() {
 	local out_fd="$1"
 	(
 		local line=""
 		while IFS= read -r line; do
-			printf 'OSC %s\n' "$line" >&"$out_fd"
+			printf 'HOST %s\n' "$line" >&"$out_fd"
 		done < <(exec stdbuf -o0 oscdump "osc.tcp://:${LISTENER_PORT}")
 	) &
-	osc_feeder_pid=$!
+	host_feeder_pid=$!
 }
 
-# Producer 2: Event-driven FaderPort MIDI stream with USB hotplug recovery
-_start_fp_feeder() {
+# Producer 2: Event-driven FaderPort controller ctrl event MIDI stream listener, with USB hotplug recovery
+_start_ctrl_feeder() {
 	local out_fd="$1"
 	(
 		local banner="" line="" dump_fd="" dump_pid="" port_id=""
 		while true; do
-			exec {dump_fd}< <(exec stdbuf -oL aseqdump -p "$FP_PORT" 2>/dev/null)
+			exec {dump_fd}< <(exec stdbuf -oL aseqdump -p "$CTRL_PORT" 2>/dev/null)
 			dump_pid=$!
 
 			if ! IFS= read -r -t 1.5 -u "$dump_fd" banner || [[ "$banner" != "Waiting for data."* ]]; then
@@ -527,13 +527,13 @@ _start_fp_feeder() {
 				pkill -P "$dump_pid" 2>/dev/null || true
 				kill "$dump_pid" 2>/dev/null || true
 				wait "$dump_pid" 2>/dev/null || true
-				printf 'FP DISCONNECTED\n' >&"$out_fd"
+				printf 'CTRL DISCONNECTED\n' >&"$out_fd"
 				sleep 2
 				continue
 			fi
 
-			port_id="$(aseqdump -l 2>/dev/null | awk -v p="$FP_PORT" 'index($0, p) {print $1; exit}')"
-			printf 'FP CONNECTED %s\n' "${port_id:-unknown}" >&"$out_fd"
+			port_id="$(aseqdump -l 2>/dev/null | awk -v p="$CTRL_PORT" 'index($0, p) {print $1; exit}')"
+			printf 'CTRL CONNECTED %s\n' "${port_id:-unknown}" >&"$out_fd"
 
 			# Blocks in kernel with 0% CPU until a MIDI event arrives or USB unplugs
 			# To handle FaderPort Soft-Reboot Port unsubscribed: When Port
@@ -543,26 +543,26 @@ _start_fp_feeder() {
 			while IFS= read -r -u "$dump_fd" line; do
 				if [[ "$line" == *"Port unsubscribed"* ]]; then
 					# Only ignore Port unsubscribed if FaderPort's own client ID did NOT unsubscribe
-					if [[ -n "$port_id" && "$line" != *"$port_id"* ]] && aseqdump -l 2>/dev/null | grep -q "$FP_PORT"; then
+					if [[ -n "$port_id" && "$line" != *"$port_id"* ]] && aseqdump -l 2>/dev/null | grep -q "$CTRL_PORT"; then
 						continue
 					fi
 					break
 				fi
-				printf 'FP %s\n' "$line" >&"$out_fd"
+				printf 'CTRL %s\n' "$line" >&"$out_fd"
 			done
 
 			exec {dump_fd}<&- 2>/dev/null || true
 			pkill -P "$dump_pid" 2>/dev/null || true
 			kill "$dump_pid" 2>/dev/null || true
 			wait "$dump_pid" 2>/dev/null || true
-			printf 'FP DISCONNECTED\n' >&"$out_fd"
+			printf 'CTRL DISCONNECTED\n' >&"$out_fd"
 			sleep 1
 		done
 	) &
-	fp_feeder_pid=$!
+	ctrl_feeder_pid=$!
 }
 
-# Producer 3: Low-frequency health tick for Carla connect/disconnect detection
+# Producer 3: Low-frequency health timer TICK event generator for Carla connect/disconnect detection
 _start_tick_feeder() {
 	local out_fd="$1"
 	(
@@ -573,7 +573,7 @@ _start_tick_feeder() {
 	tick_feeder_pid=$!
 }
 
-# Producer 4: Event-driven CLI command stream from zudio ($FOB_CMD_FIFO)
+# Producer 4: Event-driven CLI command event stream listener (from zudio) - $FOB_CMD_FIFO
 _start_cmd_feeder() {
 	local out_fd="$1"
 	rm -f -- "$FOB_CMD_FIFO"
@@ -637,26 +637,26 @@ main() {
 	rm -f -- "$mux_fifo"
 
 	pkill -f "oscdump.*${LISTENER_PORT}" 2>/dev/null || true
-	_start_osc_feeder "$mux_wfd"
+	_start_host_feeder "$mux_wfd"
 	sleep 0.2
 	_sync_carla_links
-	_start_fp_feeder "$mux_wfd"
+	_start_ctrl_feeder "$mux_wfd"
 	_start_tick_feeder "$mux_wfd"
 	_start_cmd_feeder "$mux_wfd"
 
 	# Close parent's write handle so EOF works cleanly if all producers exit
 	exec {mux_wfd}>&-
 
-	msg_info "OSC bridge listening on" "$LISTENER_URL" "(Carla: $CARLA_OSC_URL, CMD: $FOB_CMD_FIFO)"
+	msg_info "HOST bridge listening on" "$LISTENER_URL" "(Carla: $CARLA_HOST_URL, CMD: $FOB_CMD_FIFO)"
 
-	# Main event loop: sleeps in kernel until FP, OSC, CMD, or TICK arrives
+	# Main event loop: sleeps in kernel until CTRL, HOST, CMD, or TICK arrives
 	local tag="" payload=""
 	while IFS=' ' read -r tag payload <&"$mux_fd"; do
 		case "$tag" in
-			FP)   handle_fp_event "$payload" ;;
-			OSC)  handle_osc_event "$payload" ;;
-			CMD)  handle_cmd_event "$payload" ;;
-			TICK) _sync_carla_links ;;
+			CTRL)  handle_ctrl_event "$payload" ;;
+			HOST)  handle_host_event "$payload" ;;
+			CMD)   handle_cmd_event "$payload" ;;
+			TICK)  _sync_carla_links ;;
 		esac
 	done
 }

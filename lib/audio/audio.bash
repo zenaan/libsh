@@ -299,20 +299,20 @@ set_volume_rack() {
 # Apply volume to FaderPort motor fader
 set_volume_fader() {
 	local vol="${1:-$DEFAULT_VOLUME}"
-	local fp_hex=""
-	if [[ -n "${FP_PORT:-}" ]] && declare -F _fp_vol_to_hex >/dev/null; then
-		_fp_vol_to_hex fp_hex "$vol"
-		_audio_midi_send "$FP_PORT" "$fp_hex" || true
+	local ctrl_hex=""
+	if [[ -n "${CTRL_PORT:-}" ]] && declare -F _ctrl_vol_to_hex >/dev/null; then
+		_ctrl_vol_to_hex ctrl_hex "$vol"
+		_audio_midi_send "$CTRL_PORT" "$ctrl_hex" || true
 	fi
 }
 
 # Volume state (0..MAX_CC, 64=0dB)
 set_volume() {
 	local target="${1:-}"
-	local source="${2:-from_script}"
+	local source="${2:-from_cmd}"
 	local vol=0 previous=0
 
-	if [[ "$source" == "from_fader" && -n "$_CACHED_VOL" ]]; then
+	if [[ "$source" == "from_ctrl" && -n "$_CACHED_VOL" ]]; then
 		vol="$_CACHED_VOL"
 	else
 		get_volume vol || return 1
@@ -331,14 +331,14 @@ set_volume() {
 			vol="$target"
 			;;
 	esac
-	(( vol == previous )) && [[ "$source" != "from_rack" ]] && return 0
+	(( vol == previous )) && [[ "$source" != "from_host" ]] && return 0
 	_CACHED_VOL="$vol"
 
 	state_set "$VOLUME_STATE_FILE" "$vol"
 	printf 'Volume - %s - %s\n' "$target" "$vol"
 
-	[[ $source != from_rack && $source != from_rack_clamped ]] && { set_volume_rack "$vol" || true; }
-	[[ $source != from_fader ]] && { set_volume_fader "$vol" || true; }
+	[[ $source != from_host && $source != from_host_clamped ]] && { set_volume_rack "$vol" || true; }
+	[[ $source != from_ctrl ]] && { set_volume_fader "$vol" || true; }
 	return 0
 }
 
@@ -363,7 +363,7 @@ stereo_pan_fader() {
 # Pan state (0 left .. 127 right; 64=center)
 stereo_pan() {
 	local action="${1:-}"
-	local source="${2:-from_script}"
+	local source="${2:-from_cmd}"
 	local pan=0 previous=0
 	local step="${PAN_STEP:-1}"
 
@@ -389,7 +389,7 @@ stereo_pan() {
 	state_set "$PAN_STATE_FILE" "$pan"
 	printf 'Pan - %s - %s\n' "$action" "$pan"
 
-	[[ $source != from_rack ]] && { stereo_pan_rack "$pan" || true; }
+	[[ $source != from_host ]] && { stereo_pan_rack "$pan" || true; }
 	stereo_pan_fader "$pan" || true
 	return 0
 }
@@ -417,13 +417,13 @@ set_mute_fader() {
 # Mute state (1 = muted, 0 = unmuted)
 set_mute() {
 	local action="${1:-}"
-	local source="${2:-from_script}"
+	local source="${2:-from_cmd}"
 	local muted=0 rc=0
 
 	_step_toggle_state muted "$action" "$MUTE_STATE_FILE" "$DEFAULT_MUTE" "Mute" || rc=$?
 	(( rc != 0 )) && return $(( rc == 1 ? 0 : 1 ))
 
-	[[ $source != from_rack ]] && { set_mute_rack "$muted" || true; }
+	[[ $source != from_host ]] && { set_mute_rack "$muted" || true; }
 	set_mute_fader "$muted" || true
 	return 0
 }
@@ -447,13 +447,13 @@ set_compressor1_fader() {
 # Compressor1 state (1 = active, 0 = bypassed)
 set_compressor1() {
 	local action="${1:-}"
-	local source="${2:-from_script}"
+	local source="${2:-from_cmd}"
 	local enabled=0 rc=0
 
 	_step_toggle_state enabled "$action" "$COMP1_STATE_FILE" "$DEFAULT_COMP1" "Compressor1" || rc=$?
 	(( rc != 0 )) && return $(( rc == 1 ? 0 : 1 ))
 
-	[[ $source != from_rack ]] && { set_compressor1_rack "$enabled" || true; }
+	[[ $source != from_host ]] && { set_compressor1_rack "$enabled" || true; }
 	set_compressor1_fader "$enabled" || true
 	return 0
 }
@@ -478,7 +478,7 @@ set_abx_channel_fader() {
 # LSP A/B Tester x4 Stereo channel state (0=mute, 1..4)
 set_abx_channel() {
 	local action="${1:-}"
-	local source="${2:-from_script}"
+	local source="${2:-from_cmd}"
 	local channel=0 previous=0
 
 	get_abx_channel channel || return 1
@@ -496,10 +496,10 @@ set_abx_channel() {
 	(( _ABX_NAMES_LOADED )) || load_abx_channel_names
 	printf 'LSP A/B Channel - %s - channel=%s - %s\n' "$action" "$channel" "${abx_channel_names[$channel]}"
 
-	[[ $source != from_rack ]] && { set_abx_channel_rack "$channel" || true; }
+	[[ $source != from_host ]] && { set_abx_channel_rack "$channel" || true; }
 	set_abx_channel_fader "$channel" || true
 
-	(( previous != -1 )) && set_mute off "from_script"
+	(( previous != -1 )) && set_mute off "from_cmd"
 	return 0
 }
 

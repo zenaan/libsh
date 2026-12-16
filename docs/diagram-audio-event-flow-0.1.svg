@@ -17,11 +17,11 @@
     </g>
     <g class="m-node shape inner" id="m09758d__node__n1" data-role="step">
       <rect x="15" y="15" width="106.5" height="20" rx="3" ry="3" class="m-shape rect-pill"/>
-      <text x="68.25" y="25" class="m-label t-label label-text" text-anchor="middle">zudio CLI</text>
+      <text x="68.25" y="25" class="m-label t-label label-text" text-anchor="middle">zudio cli CMD</text>
     </g>
     <g class="m-node shape inner" id="m09758d__node__n2" data-role="step">
       <rect x="15" y="59" width="132" height="20" rx="3" ry="3" class="m-shape rect-pill"/>
-      <text x="81" y="69" class="m-label t-label label-text" text-anchor="middle">FaderPort IN</text>
+      <text x="81" y="69" class="m-label t-label label-text" text-anchor="middle">CTRL controller IN</text>
     </g>
     <g class="m-node shape inner" id="m09758d__node__n3" data-role="step">
       <rect x="167.8" y="59" width="98.4" height="20" rx="10" ry="10" class="m-shape stadium-pill"/>
@@ -45,11 +45,11 @@
     </g>
     <g class="m-node shape inner" id="m09758d__node__n8" data-role="step">
       <rect x="304" y="191" width="157.5" height="20" rx="3" ry="3" class="m-shape rect-pill"/>
-      <text x="382.75" y="201" class="m-label t-label label-text" text-anchor="middle">RACK OUT Worker</text>
+      <text x="382.75" y="201" class="m-label t-label label-text" text-anchor="middle">HOST OUT Worker</text>
     </g>
     <g class="m-node shape inner" id="m09758d__node__n9" data-role="step">
       <rect x="567.5" y="191" width="140.5" height="20" rx="3" ry="3" class="m-shape rect-pill"/>
-      <text x="637.75" y="201" class="m-label t-label label-text" text-anchor="middle">FP OUT Worker</text>
+      <text x="637.75" y="201" class="m-label t-label label-text" text-anchor="middle">CTRL OUT Worker</text>
     </g>
     <g class="m-edge" id="m09758d__edge__n1__a0__0" data-role="connector">
       <line x1="121.5" y1="25" x2="144.75" y2="25" class="m-path bus-line"/>
