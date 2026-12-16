@@ -133,9 +133,19 @@ fi
 IFS=':' read -ra _lib_dirs <<< "$LIBSH_PATH"
 
 rewrite_stream() {
-	awk -v shadow_lib="$SHADOW_DIR/lib" -v lib_path="$LIBSH_PATH" '
+	local rel_dir="${1:-}"
+	awk -v shadow_root="$SHADOW_DIR" -v shadow_lib="$SHADOW_DIR/lib" -v lib_path="$LIBSH_PATH" -v src_rel_dir="$rel_dir" '
 	BEGIN {
 		n_dirs = split(lib_path, search_dirs, ":")
+	}
+	function resolve_rel(req,    base, path) {
+		base = (src_rel_dir != "") ? shadow_root "/" src_rel_dir "/" req : shadow_root "/" req
+		if (req ~ /\.(bash|sh)$/) return base
+		path = base ".bash"
+		if ((getline _ < path) >= 0) { close(path); return path }
+		path = base ".sh"
+		if ((getline _ < path) >= 0) { close(path); return path }
+		return base ".bash"
 	}
 	function resolve_mod(req,    d, cand, path) {
 		if (req ~ /\.(bash|sh)$/) {
@@ -162,11 +172,14 @@ rewrite_stream() {
 		sub(/^[[:space:]]*(libsh|,)[[:space:]]+(source|\.)[[:space:]]+/, "", line)
 		sub(/[[:space:]]*(#.*)?$/, "", line)
 		n = split(line, mods, /[[:space:]]+/)
+		is_rel = 0
 		out = ""
 		for (i = 1; i <= n; i++) {
 			m = mods[i]
-			if (m == "" || m ~ /^(-|--|\$)/) continue
-			resolved = resolve_mod(m)
+			if (m == "") continue
+			if (m == "--rel") { is_rel = 1; continue }
+			if (m ~ /^(-|--|\$)/) continue
+			resolved = is_rel ? resolve_rel(m) : resolve_mod(m)
 			if (out != "") out = out "; "
 			out = out ". \"" resolved "\""
 		}
@@ -184,8 +197,9 @@ for _ldir in "${_lib_dirs[@]}"; do
 		rel="${src_file#"$_ldir"/}"
 		# First occurrence in LIBSH_PATH wins (matches _libsh_find_lib precedence)
 		[[ -e "$SHADOW_DIR/lib/$rel" ]] && continue
+		rel_dir="lib${rel:+/${rel%/*}}"
 		[[ "$rel" == */* ]] && mkdir -p "$SHADOW_DIR/lib/${rel%/*}"
-		rewrite_stream < "$src_file" > "$SHADOW_DIR/lib/$rel"
+		rewrite_stream "$rel_dir" < "$src_file" > "$SHADOW_DIR/lib/$rel"
 		((lib_count += 1))
 	done < <(find "$_ldir" -type f \( -name '*.bash' -o -name '*.sh' \) -print0)
 done
@@ -202,8 +216,9 @@ for t in "${targets[@]}"; do
 		rel_t="${abs_t#"$LIBSH_HOME"/}"
 		[[ "$rel_t" == "$abs_t" ]] && rel_t="external/${abs_t#/}"
 		if [[ ! -e "$SHADOW_DIR/$rel_t" || "$rel_t" == "libsh.bash" ]]; then
+			rel_dir=""
 			[[ "$rel_t" == */* ]] && mkdir -p "$SHADOW_DIR/${rel_t%/*}"
-			rewrite_stream < "$abs_t" > "$SHADOW_DIR/$rel_t"
+			rewrite_stream "$rel_dir" < "$abs_t" > "$SHADOW_DIR/$rel_t"
 		fi
 		mapped_targets+=("$SHADOW_DIR/$rel_t")
 	else
@@ -227,7 +242,7 @@ for m in "${mapped_targets[@]}"; do
 done
 
 if (( has_stdin )); then
-	rewrite_stream | "$REAL_SC" -x -s bash -P "$SHADOW_DIR:$SHADOW_DIR/lib" "${sc_args[@]}" "${rel_mapped[@]}"
+	rewrite_stream "" | "$REAL_SC" -x -s bash -P "$SHADOW_DIR:$SHADOW_DIR/lib" "${sc_args[@]}" "${rel_mapped[@]}"
 	rc=$?
 else
 	"$REAL_SC" -x -s bash -P "$SHADOW_DIR:$SHADOW_DIR/lib" "${sc_args[@]}" "${rel_mapped[@]}"
