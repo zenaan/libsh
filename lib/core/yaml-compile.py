@@ -1,0 +1,272 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
+# SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
+
+import argparse
+import os
+import sys
+
+try:
+    import yaml
+except ImportError:
+    print("FATAL: PyYAML is required (install python3-yaml)", file=sys.stderr)
+    sys.exit(2)
+
+
+def deep_merge(base, override):
+    """Merge override into base; later scalar/list values override earlier ones."""
+    if not isinstance(base, dict) or not isinstance(override, dict):
+        return override
+    merged = dict(base)
+    for k, v in override.items():
+        if k in merged and isinstance(merged[k], dict) and isinstance(v, dict):
+            merged[k] = deep_merge(merged[k], v)
+        else:
+            merged[k] = v
+    return merged
+
+
+def bash_quote(val):
+    """Single-quote a string safely for GNU Bash evaluation."""
+    if val is None:
+        return "''"
+    if isinstance(val, bool):
+        s = "1" if val else "0"
+    elif isinstance(val, (list, tuple)):
+        s = ",".join(str(x) for x in val)
+    else:
+        s = str(val)
+    return "'" + s.replace("'", "'\\''") + "'"
+
+
+def flatten_dict(data, prefix="", out=None):
+    """Flatten nested dicts into dotted keys for generic LibSH config consumers."""
+    if out is None:
+        out = {}
+    if isinstance(data, dict):
+        for k, v in data.items():
+            key = f"{prefix}.{k}" if prefix else str(k)
+            flatten_dict(v, key, out)
+    elif isinstance(data, list):
+        out[prefix] = ",".join(str(x) for x in data)
+        out[f"{prefix}.__count"] = str(len(data))
+        for idx, item in enumerate(data):
+            flatten_dict(item, f"{prefix}.{idx}", out)
+    else:
+        out[prefix] = data
+    return out
+
+
+def normalize_yaml_11(cfg):
+    """Normalize YAML 1.1 implicit bools (off/on) back to strings in string-typed fields."""
+    settings = cfg.get("settings")
+    if isinstance(settings, dict) and settings.get("unassigned_button_led") is False:
+        settings["unassigned_button_led"] = "off"
+
+    # Normalize `off:` key inside button_modes if unquoted in YAML
+    bmodes = cfg.get("button_modes")
+    if isinstance(bmodes, dict) and False in bmodes:
+        bmodes["off"] = bmodes.pop(False)
+
+    # Normalize `mode: off` or `led: off` inside bindings
+    for bind in cfg.get("bindings") or []:
+        if not isinstance(bind, dict):
+            continue
+        if bind.get("mode") is False:
+            bind["mode"] = "off"
+        if bind.get("led") is False:
+            bind["led"] = "off"
+
+
+def validate_fob_schema(cfg):
+    """Validate merged config against types, curves, and interaction modes."""
+    errors = []
+    settings = cfg.get("settings") or {}
+    unassigned_led = settings.get("unassigned_button_led", "off")
+    if unassigned_led not in ("off", "momentary"):
+        errors.append(
+            f"settings.unassigned_button_led: '{raw_led}' invalid (allowed: \"off\", \"momentary\"; toggle disallowed)"
+        )
+
+    types_sec = cfg.get("types") or {}
+    valid_curves = set((types_sec.get("curves") or {}).keys()) | {"linear", "log", "db"}
+    valid_modes = (
+        set((cfg.get("button_modes") or {}).keys())
+        | set((cfg.get("binding_modes") or {}).keys())
+        | {"direct", "hold", "step", "set", "cycle", "trigger"}
+    )
+
+    surfaces = cfg.get("surfaces") or {}
+    params = cfg.get("params") or {}
+
+    for pname, pdef in params.items():
+        if not isinstance(pdef, dict):
+            errors.append(f"params.{pname}: must be a mapping")
+            continue
+        domain = pdef.get("domain", "range")
+        if domain == "enum_range" and ("min" not in pdef or "max" not in pdef):
+            errors.append(f"params.{pname}: enum_range requires 'min' and 'max'")
+        if domain == "enum_set" and "values" not in pdef:
+            errors.append(f"params.{pname}: enum_set requires 'values'")
+        for s_key, s_def in _iter_shadows(pdef):
+            curve = s_def.get("curve")
+            if curve and curve not in valid_curves:
+                errors.append(f"params.{pname} ({s_key}): unknown curve '{curve}'")
+
+    for idx, bind in enumerate(cfg.get("bindings") or []):
+        if not isinstance(bind, dict):
+            errors.append(f"bindings[{idx}]: must be a mapping")
+            continue
+        surf = bind.get("surface")
+        if surf and surfaces and surf not in surfaces:
+            errors.append(f"bindings[{idx}]: unknown surface '{surf}'")
+        mode = bind.get("mode")
+        if mode and mode not in valid_modes:
+            errors.append(f"bindings[{idx}]: unknown mode '{mode}'")
+        param = bind.get("param")
+        if param and params and param not in params:
+            errors.append(f"bindings[{idx}]: unknown param '{param}'")
+
+    return errors
+
+
+def _iter_shadows(pdef):
+    if isinstance(pdef.get("shadows"), dict):
+        for name, sdef in pdef["shadows"].items():
+            if isinstance(sdef, dict):
+                yield name, sdef
+    elif isinstance(pdef.get("shadow"), dict):
+        yield "default", pdef["shadow"]
+
+
+def _field_str(d, key):
+    val = d.get(key)
+    if val is None:
+        return ""
+    if isinstance(val, bool):
+        return "1" if val else "0"
+    return str(val)
+
+
+def emit_bash(cfg, prefix="CFG"):
+    lines = [
+        "# Auto-generated by lib/core/yaml-compile.py — do not edit manually.",
+        f"declare -gA {prefix}_FLAT=()",
+        f"declare -gA {prefix}_SETTINGS=()",
+        f"declare -gA {prefix}_SURFACES=()",
+        f"declare -gA {prefix}_HOSTS=()",
+        f"declare -gA {prefix}_PARAMS=()",
+        f"declare -gA {prefix}_SHADOW_BY_PARAM=()",
+        f"declare -gA {prefix}_SHADOW_BY_HOST=()",
+        f"declare -ga {prefix}_BINDINGS=()",
+        "",
+    ]
+
+    # 1. Generic flattened dictionary (usable by any LibSH app)
+    flat = flatten_dict(cfg)
+    for k in sorted(flat.keys()):
+        lines.append(f"{prefix}_FLAT[{bash_quote(k)}]={bash_quote(flat[k])}")
+    lines.append("")
+
+    # 2. Structured lookup tables for O(1) runtime routing
+    for k, v in sorted((cfg.get("settings") or {}).items()):
+        lines.append(f"{prefix}_SETTINGS[{bash_quote(k)}]={bash_quote(v)}")
+
+    for sid, sdef in sorted((cfg.get("surfaces") or {}).items()):
+        if not isinstance(sdef, dict):
+            continue
+        val = "|".join(
+            _field_str(sdef, f)
+            for f in ("driver", "hw_id", "alsa_name", "usb_vid_pid", "listen_port")
+        )
+        lines.append(f"{prefix}_SURFACES[{bash_quote(sid)}]={bash_quote(val)}")
+
+    for hid, hdef in sorted((cfg.get("hosts") or {}).items()):
+        if not isinstance(hdef, dict):
+            continue
+        val = "|".join(
+            str(hdef.get(f, ""))
+            for f in ("driver", "osc_url", "listener_port", "midi_in_port")
+        )
+        lines.append(f"{prefix}_HOSTS[{bash_quote(hid)}]={bash_quote(val)}")
+
+    for pid, pdef in sorted((cfg.get("params") or {}).items()):
+        if not isinstance(pdef, dict):
+            continue
+        val = "|".join(
+            str(pdef.get(f, ""))
+            for f in ("domain", "min", "max", "default", "unit", "curve", "step", "active_shadow")
+        )
+        lines.append(f"{prefix}_PARAMS[{bash_quote(pid)}]={bash_quote(val)}")
+
+        active = pdef.get("active_shadow", "default")
+        for sname, sdef in _iter_shadows(pdef):
+            sval = "|".join(
+                _field_str(sdef, f)
+                for f in ("host", "plugin", "target", "curve", "min", "max", "out_transport", "midi_ch", "midi_cc", "invert")
+            )
+            lines.append(f"{prefix}_SHADOW_BY_PARAM[{bash_quote(f'{pid}:{sname}')}]={bash_quote(sval)}")
+            if sname == active:
+                lines.append(f"{prefix}_SHADOW_BY_PARAM[{bash_quote(pid)}]={bash_quote(sval)}")
+            host_key = f"{sdef.get('host', '')}:{sdef.get('plugin', '')}:{sdef.get('target', '')}"
+            lines.append(f"{prefix}_SHADOW_BY_HOST[{bash_quote(host_key)}]={bash_quote(f'{pid}:{sname}')}")
+
+    for bind in cfg.get("bindings") or []:
+        if not isinstance(bind, dict):
+            continue
+        combo = ",".join(str(x) for x in bind.get("combo", []))
+        val = "|".join(
+            str(bind.get(f, ""))
+            for f in ("surface", "layer", "control", "combo", "param", "mode", "step", "value", "led", "target_layer", "action", "cmd")
+        )
+        lines.append(f"{prefix}_BINDINGS+=({bash_quote(val)})")
+
+    return "\n".join(lines) + "\n"
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Compile layered YAML files into sourceable Bash arrays.")
+    parser.add_argument("-o", "--output", help="Output .bash file path (defaults to stdout)")
+    parser.add_argument("-p", "--prefix", default="CFG", help="Bash array prefix (default: CFG)")
+    parser.add_argument("--lint", action="store_true", help="Validate schema rules and exit")
+    parser.add_argument("files", nargs="+", help="YAML files merged left-to-right (later overrides earlier)")
+    args = parser.parse_args()
+
+    merged = {}
+    for path in args.files:
+        if not os.path.exists(path):
+            print(f"FATAL: YAML file not found: {path}", file=sys.stderr)
+            sys.exit(1)
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                doc = yaml.safe_load(fh)
+        except yaml.YAMLError as exc:
+            print(f"YAML parse error in {path}: {exc}", file=sys.stderr)
+            sys.exit(1)
+        if doc is not None:
+            merged = deep_merge(merged, doc)
+
+    normalize_yaml_11(merged)
+
+    errors = validate_fob_schema(merged)
+    if errors:
+        for err in errors:
+            print(f"Schema error: {err}", file=sys.stderr)
+        sys.exit(1)
+
+    if args.lint:
+        sys.exit(0)
+
+    rendered = emit_bash(merged, prefix=args.prefix)
+    if args.output:
+        os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
+        tmp_path = f"{args.output}.tmp.{os.getpid()}"
+        with open(tmp_path, "w", encoding="utf-8") as fh:
+            fh.write(rendered)
+        os.replace(tmp_path, args.output)
+    else:
+        sys.stdout.write(rendered)
+
+
+if __name__ == "__main__":
+    main()

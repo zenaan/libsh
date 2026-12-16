@@ -6,7 +6,7 @@
 settings:
   state_flush: discrete              # discrete | always | exit
   persist_across_reboots: false
-  unassigned_button_led: off         # off | momentary (toggle disallowed)
+  unassigned_button_led: "off"       # off | momentary (toggle disallowed)
 
 surfaces:
   fp1:

@@ -340,6 +340,56 @@ trap_on_exit cleanup_tmp
 
 ---
 
+# lib/core/yaml.bash
+
+Layered YAML-to-Bash compiler and mtime-cached config loader.
+
+## Overview
+
+Compiles one or more YAML files (merged left-to-right; later definitions
+override earlier ones) via `lib/core/yaml-compile.py` into sourceable GNU
+Bash associative arrays (`CFG_FLAT`, `CFG_SETTINGS`, etc.).
+
+## Index
+
+* [yaml_lint](#yaml_lint)
+* [yaml_compile](#yaml_compile)
+* [yaml_load](#yaml_load)
+
+### yaml_lint
+
+Validate syntax and schema rules across one or more layered YAML files.
+
+#### Arguments
+
+* **...** (string): One or more YAML file paths (merged left-to-right).
+
+#### Exit codes
+
+* **0**: Valid YAML and schema.
+* **1**: Parse or schema validation error.
+
+### yaml_compile
+
+Compile layered YAML files into an atomic sourceable Bash file.
+
+#### Arguments
+
+* **$1** (string): Destination `.bash` file path.
+* **...** (string): One or more YAML file paths (merged left-to-right).
+
+### yaml_load
+
+Load layered YAML configs via an mtime-cached compiled Bash file.
+Recompiles only when any source YAML or the compiler script is newer than `$cache_file`.
+
+#### Arguments
+
+* **$1** (string): Cache `.bash` path (e.g., `$STATE_DIR/config.compiled.bash`).
+* **...** (string): One or more YAML file paths (merged left-to-right).
+
+---
+
 # lib/shm/state.bash
 
 Atomic file-backed state persistence (designed for `/dev/shm` or tmpfs).
