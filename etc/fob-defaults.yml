@@ -1,0 +1,196 @@
+# SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
+# SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
+
+# Unified Audio Control Bridge Configuration - defaults
+
+version: 1
+
+# ---------------------------------------------------------------------------
+# 1. Global Daemon & Persistence Settings
+# ---------------------------------------------------------------------------
+settings:
+  # Flush policy for runtime tmpfs state ($XDG_RUNTIME_DIR/$USER-fob/state.env):
+  #   discrete - flush immediately on discrete events (buttons/CLI) and on
+  #              touch-release for continuous controls (default)
+  #   always   - flush on every sample (useful for debugging)
+  #   exit     - flush only when fob exits cleanly
+  state_flush: discrete
+
+  # Copy tmpfs state to ~/.local/state/fob/state.env on clean exit so levels
+  # survive reboots (true | false)
+  persist_across_reboots: false
+
+  # Health check timer interval in seconds (used for host/surface link checks)
+  health_interval: 2
+
+# ---------------------------------------------------------------------------
+# 2. Control Surfaces (Physical MIDI/OSC hardware or software UIs)
+# ---------------------------------------------------------------------------
+surfaces:
+  fp1:
+    driver: faderport_v1          # Matches lib/audio/ctrl/<driver>.bash
+    enabled: true
+    # Hardware matching (at least one required; hw_id preferred for multi-unit disambiguation)
+    alsa_name: "FaderPort"        # Human-readable ALSA client name
+    hw_id: "usb-PreSonus_FaderPort-00"  # Persistent sysfs/udev ID (shown by `zudio list devices`)
+    usb_vid_pid: "194f:0201"
+    # Driver-specific options
+    options:
+      fader_resolution: 10bit     # 10bit (Native Mode) | 7bit
+      momentary_leds: [0, 2, 3, 4, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 20, 23]
+
+  # Example second surface (uncomment when added):
+  # android1:
+  #   driver: osc_touch
+  #   enabled: false
+  #   listen_port: 9753
+
+# ---------------------------------------------------------------------------
+# 3. Audio Hosts & System Backends
+# ---------------------------------------------------------------------------
+hosts:
+  carla:
+    driver: carla_osc             # Matches lib/audio/host/<driver>.bash
+    enabled: true
+    osc_url: "osc.tcp://127.0.0.1:22752"
+    listener_port: 9752
+    midi_in_port: "Carla:events-in"
+
+  pipewire:
+    driver: pipewire_cli
+    enabled: true
+
+# ---------------------------------------------------------------------------
+# 4. Logical Parameters (Virtual States & Host Target Shadowing)
+# ---------------------------------------------------------------------------
+# Every parameter stores a canonical normalized value in [0..1000000] micro-units.
+# Optional `shadow` links a parameter bidirectionally to a host/plugin control.
+params:
+  master.vol:
+    type: continuous              # continuous | bool | enum | action
+    default: 784000               # ~0.0 dB / 100 CC
+    max_norm: 1000000             # Optional safety ceiling (e.g., 787401 for 100/127)
+    shadow:
+      host: carla
+      plugin: "Stereo Balance Control"
+      target: host.volume         # host.volume | host.dry_wet | host.pan_l | host.pan_r | param:<idx>
+      curve: linear               # linear | log | db
+      min: 0.0
+      max: 1.27
+      out_transport: midi_cc      # midi_cc | osc_param
+      midi_ch: 16                 # Dedicated channel avoids Carla's default CC 1 broadcast
+      midi_cc: 7
+
+  master.pan:
+    type: continuous
+    default: 500000               # Center (0.5)
+    shadow:
+      host: carla
+      plugin: "Stereo Balance Control"
+      target: "param:3"           # LSP Balance parameter
+      curve: linear
+      min: -1.0
+      max: 1.0
+      out_transport: midi_cc
+      midi_ch: 16
+      midi_cc: 10
+
+  master.mute:
+    type: bool
+    default: 0
+    shadow:
+      host: pipewire
+      target: default_sink_mute
+
+  fx.comp1:
+    type: bool
+    default: 1
+    shadow:
+      host: carla
+      plugin: "LSP Compressor Stereo"
+      target: "param:4"           # Bypass/Active parameter
+      invert: true                # 1 = active in fob, 0 = bypassed in plugin
+      out_transport: midi_cc
+      midi_ch: 16
+      midi_cc: 20
+
+  routing.abx:
+    type: enum
+    values: [0, 1, 2, 3]
+    default: 0
+    shadow:
+      host: carla
+      plugin: "LSP A.B Tester x4 Stereo"
+      target: "param:3"
+      min: 0.0
+      max: 3.0
+      out_transport: midi_cc
+      midi_ch: 16
+      midi_cc: 21
+
+  # Stateless media/system actions (no persistent state, fire-and-forget)
+  media.play_pause: { type: action, cmd: "playerctl play-pause" }
+  media.stop:       { type: action, cmd: "playerctl stop" }
+  media.prev:       { type: action, cmd: "playerctl previous" }
+  media.next:       { type: action, cmd: "playerctl next" }
+
+# ---------------------------------------------------------------------------
+# 5. Bindings (Surface Controls -> Logical Parameters)
+# ---------------------------------------------------------------------------
+bindings:
+  - surface: fp1
+    control: fader
+    param: master.vol
+    mode: direct                  # direct | toggle | step | set | hold
+
+  - surface: fp1
+    control: fader_touch
+    param: master.vol
+    mode: hold                    # Defers state flush until touch release
+
+  - surface: fp1
+    control: pan_encoder
+    param: master.pan
+    mode: step
+    step: 15625                   # ~2/128 per detent
+
+  - surface: fp1
+    control: btn_solo
+    param: master.pan
+    mode: set
+    value: 500000                 # Reset pan to center
+
+  - surface: fp1
+    control: btn_mute
+    param: master.mute
+    mode: toggle
+
+  - surface: fp1
+    control: btn_punch
+    param: fx.comp1
+    mode: toggle
+
+  - surface: fp1
+    control: btn_output
+    param: routing.abx
+    mode: cycle
+
+  - surface: fp1
+    control: btn_play
+    param: media.play_pause
+    mode: trigger
+
+  - surface: fp1
+    control: btn_stop
+    param: media.stop
+    mode: trigger
+
+  - surface: fp1
+    control: btn_prev
+    param: media.prev
+    mode: trigger
+
+  - surface: fp1
+    control: btn_next
+    param: media.next
+    mode: trigger

@@ -1,0 +1,76 @@
+# ~/.config/fob/config.yml
+# Lean suggested user config template
+
+# Rule: Where a setting is repeated, the latter definition overrides the former.
+
+settings:
+  state_flush: discrete              # discrete | always | exit
+  persist_across_reboots: false
+  unassigned_button_led: off         # off | momentary (toggle disallowed)
+
+surfaces:
+  fp1:
+    driver: faderport_v1
+    hw_id: "usb-PreSonus_FaderPort-00"
+    alsa_name: "FaderPort"
+    # Optional: restrict which buttons can pick a layer when a layer_select button is active
+    layer_select_buttons: [btn_user, btn_punch, btn_shift, btn_rew, btn_ffwd]
+
+hosts:
+  carla:
+    driver: carla_osc
+    osc_url: "osc.tcp://127.0.0.1:22752"
+    listener_port: 9752
+    midi_in_port: "Carla:events-in"
+
+# Override or define virtual parameter shadow targets
+params:
+  master.vol:
+    # Toggleable shadow profiles! Switch between host.volume and plugin trim via a button or CLI
+    active_shadow: host_vol
+    shadows:
+      host_vol:
+        host: carla
+        plugin: "Stereo Balance Control"
+        target: host.volume
+        curve: vol.linear_carla
+        midi_ch: 16
+        midi_cc: 7
+      sbc_trim:
+        host: carla
+        plugin: "Stereo Balance Control"
+        target: "param:0"
+        curve: vol.db_trim
+        midi_ch: 16
+        midi_cc: 8
+
+  routing.abx:
+    domain: enum_range
+    min: 0
+    max: 3
+    default: 0
+    shadow:
+      host: carla
+      plugin: "LSP A.B Tester x4 Stereo"
+      target: "param:3"
+      midi_ch: 16
+      midi_cc: 21
+
+# Layer 0 (base) + Layer 1 bindings, plus multi-button chords & double-clicks
+bindings:
+  - { surface: fp1, layer: 0, control: fader,       param: master.vol, mode: direct }
+  - { surface: fp1, layer: 0, control: fader_touch, param: master.vol, mode: hold }
+  - { surface: fp1, layer: 0, control: pan_encoder, param: master.pan, mode: step, step: 15625 }
+  - { surface: fp1, layer: 0, control: btn_mute,    param: master.mute, mode: toggle }
+  - { surface: fp1, layer: 0, control: btn_solo,    param: master.pan,  mode: set, value: 500000, led: momentary }
+  - { surface: fp1, layer: 0, control: btn_punch,   param: fx.comp1,    mode: toggle }
+  - { surface: fp1, layer: 0, control: btn_output,  param: routing.abx, mode: cycle }
+
+  # Switch master.vol between host.volume and plugin trim on double-click or Shift+Output
+  - { surface: fp1, combo: [btn_shift, btn_output], action: "shadow_cycle master.vol" }
+
+  # Layer modifier button (click = toggle layer 1, hold = momentary layer 1, long-press = reset layer 0)
+  - { surface: fp1, control: btn_shift, mode: layer_shift, target_layer: 1 }
+
+  # Layer 1 alternate bindings
+  - { surface: fp1, layer: 1, control: btn_mute, cmd: "~/bin/my-custom-hook.sh &" }
