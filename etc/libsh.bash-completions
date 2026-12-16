@@ -121,7 +121,7 @@ __libsh_check_complete() {
 			;;
 		lint)
 			if [[ "$cur" == -* ]]; then
-				mapfile -t COMPREPLY < <(compgen -W "-K --keep-shadow-dir --strict -h --help" -- "$cur")
+				mapfile -t COMPREPLY < <(compgen -W "-K --keep-shadow-dir --strict --staged -h --help" -- "$cur")
 			else
 				compopt -o default 2>/dev/null || true
 			fi
@@ -130,7 +130,7 @@ __libsh_check_complete() {
 	esac
 
 	if [[ "$cur" == -* ]]; then
-		mapfile -t COMPREPLY < <(compgen -W "-l --lint-only -d --docs-only -r --reuse-only -t --tests-only -K --keep-shadow-dir --strict --skip-reuse -h --help" -- "$cur")
+		mapfile -t COMPREPLY < <(compgen -W "-l --lint-only -d --docs-only -r --reuse-only -t --tests-only -K --keep-shadow-dir --strict --staged --skip-reuse -h --help" -- "$cur")
 	else
 		mapfile -t COMPREPLY < <(compgen -W "lint docs reuse test help" -- "$cur")
 		compopt -o default 2>/dev/null || true

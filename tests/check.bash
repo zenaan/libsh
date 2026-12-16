@@ -96,7 +96,9 @@ run_shellcheck() {
 	mapfile -d '' -t files < <(
 		find "${scan_targets[@]}" \
 			\( -name '.git' -o -name 'old' \) -prune -o \
-			-type f \( \
+			-type f \
+			! \( -name '*.yml' -o -name '*.yaml' -o -name '*.py' -o -name '*.md' -o -name '*.json' \) \
+			\( \
 				-name '*.bash' -o \
 				-name '*.sh' -o \
 				-path '*/etc/*' -o \
@@ -158,7 +160,7 @@ check_reuse() {
 
 main() {
 	local mode=""
-	local strict=0 skip_reuse=0
+	local strict=0 staged=0 skip_reuse=0
 	local -a sc_opts=()
 	local -a targets=()
 
@@ -194,6 +196,10 @@ main() {
 				;;
 			--strict)
 				strict=1
+				shift
+				;;
+			--staged)
+				staged=1
 				shift
 				;;
 			--)
@@ -234,9 +240,31 @@ main() {
 			check_reuse "${targets[@]}"
 			;;
 		"")
-			run_shellcheck "$strict"
-			check_docs "$strict"
+			# 1. run tests
 			run_tests
+
+			# 2. check docs
+			check_docs "$strict"
+
+			# 3. run shellcheck
+			if (( staged )); then
+				mapfile -d '' -t targets < <(git -C "$LIBSH_HOME" diff --cached --name-only -z --diff-filter=ACMR)
+				if (( ${#targets[@]} == 0 )); then
+					msg_info "No staged files to lint" ""
+				else
+					# Resolve relative to $LIBSH_HOME so paths work from any CWD
+					local -a abs_targets=()
+					local rel=""
+					for rel in "${targets[@]}"; do
+						[[ -e "$LIBSH_HOME/$rel" ]] && abs_targets+=("$LIBSH_HOME/$rel")
+					done
+					(( ${#abs_targets[@]} > 0 )) && run_shellcheck "$strict" "${sc_opts[@]}" -- "${abs_targets[@]}"
+				fi
+			else
+				run_shellcheck "$strict" "${sc_opts[@]}" -- "${targets[@]}"
+			fi
+
+			# 4. check reuse
 			(( skip_reuse )) || check_reuse "$strict"
 			;;
 	esac
