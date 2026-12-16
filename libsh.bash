@@ -198,16 +198,12 @@ _libsh_find_lib() {
 # and print its canonical physical path to stdout.
 _libsh_locate() {
 	local rel=0
-
 	case "${1:-}" in
-		-r|--rel)
-			rel=1
-			shift
-			;;
+		--rel) rel=1; shift; ;;
 	esac
 
 	if [[ $# -ne 1 || -z "${1:-}" ]]; then
-		printf 'Usage: libsh locate [-r|--rel] <asset_or_module>\n' >&2
+		printf 'Usage: libsh locate [--rel] <asset_or_module>\n' >&2
 		return 1
 	fi
 
@@ -323,16 +319,12 @@ _libsh_caller() {
 # (zero subshells on cached or direct hits)
 _libsh_source() {
 	local rel=0
-
 	case "${1:-}" in
-		-r|--rel)
-			rel=1
-			shift
-			;;
+		--rel) rel=1; shift; ;;
 	esac
 
 	if [[ $# -eq 0 ]]; then
-		printf 'Usage: libsh source [-r|--rel] <module>...\n' >&2
+		printf 'Usage: libsh source [--rel] <module>...\n' >&2
 		return 1
 	fi
 
@@ -496,7 +488,7 @@ _libsh_list() {
     shift || return 1
 
     case "$subcmd" in
-        sourced|loaded|source) _libsh_list_loaded "$@" ;;
+        .|sourced|loaded|source) _libsh_list_loaded "$@" ;;
         tree) _libsh_list_tree "$@" ;;
         *) [[ -z "$subcmd" ]] || printf 'libsh list: unknown sub-command: %s\n' "$subcmd" >&2; return 1 ;;
     esac
@@ -536,7 +528,7 @@ libsh() {
 	local subcmd="$1"
 	shift
 	case "$subcmd" in
-		.|source|use) _libsh_source "$@" ;;
+		.|source) _libsh_source "$@" ;;
         locate)   _libsh_locate "$@" ;;
 		guard)    _libsh_guard  "$@" ;;
 		reload)   _libsh_reload "$@" ;;

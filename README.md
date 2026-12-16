@@ -164,7 +164,7 @@ msg_error "Well well," "well, how the things," "cool..."
 ### 4. Writing Library Modules & Nested Dependencies
 Place `libsh guard && return 0` at the top of every library file so it can never be parsed twice—even if sourced directly via `.` as well as imported via `libsh source`.
 
-Inside nested libraries, use `libsh source` for public cross-folder modules and `libsh source --rel` (`-r`) for private sibling helpers:
+Inside nested libraries, use `libsh source` for public cross-folder modules and `libsh source --rel` for private sibling helpers:
 
 ```bash
 # audio/faderport.bash
@@ -235,7 +235,7 @@ ln -s libsh "\$DIR/,"
 
 ### Core Commands (`libsh <command>` or `, <command>`)
 
-#### `libsh source [-r|--rel] <module>...` `, . [-r|--rel] <module>...`
+#### `libsh source [--rel] <module>...` `, . [--rel] <module>...`
 Loads one or more modules with zero-subshell caching. Extensions are inferred automatically if omitted (tries `.bash`, then `.sh`).
 * **Global search (`libsh source core/msg`):** Searches directories in `LIBSH_PATH` in order. Use this for public libraries across folders to avoid brittle `../../` relative paths.
 * **Caller-anchored search (`libsh source --rel _codecs`):** Resolves relative to the physical directory of the file calling `libsh source`. Ideal for private sub-libraries sitting alongside a parent module.
@@ -248,9 +248,9 @@ libsh guard && return 0
 * Returns `0` if the file has already been included (causing the caller to return immediately).
 * Sets the guard variable and returns `1` on first load so file execution proceeds.
 
-#### `libsh locate [-r|--rel] <asset_or_module>` / `, locate [-r|--rel] <asset_or_module>`
+#### `libsh locate [--rel] <asset_or_module>` / `, locate [--rel] <asset_or_module>`
 
-Resolves an asset (such as a Python worker, template, or data file) or a shell module across `LIBSH_PATH`—or relative to the calling file with `-r` / `--rel`—and prints its canonical physical path to `stdout` without sourcing it:
+Resolves an asset (such as a Python worker, template, or data file) or a shell module across `LIBSH_PATH`—or relative to the calling file with `--rel`—and prints its canonical physical path to `stdout` without sourcing it:
 
 ```bash
 worker_py="$(libsh locate audio/fob-out.py)"

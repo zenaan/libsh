@@ -130,7 +130,7 @@ printf '{"sibling":true}\n' > "$SANDBOX/proj/lib/audio/_settings.json"
 cat > "$SANDBOX/proj/lib/audio/asset-caller.bash" <<'EOF'
 libsh guard && return 0
 locate_rel_json() { libsh locate --rel _settings.json; }
-locate_rel_mod()  { libsh locate -r _codecs; }
+locate_rel_mod()  { libsh locate --rel _codecs; }
 EOF
 
 # Create an entry script exercising all features
@@ -298,7 +298,7 @@ assert_contains "16a. libsh locate respects LIBSH_PATH override order" "LOC_PY=$
 assert_contains "16b. libsh locate resolves extensionless raw assets" "LOC_RAW=$SANDBOX/proj/lib/core/manifest" "$out"
 assert_contains "16c. libsh locate falls back to .sh for extensionless modules" "LOC_SH=$SANDBOX/proj/lib/core/posix-only.sh" "$out"
 assert_contains "16d. libsh locate --rel resolves sibling asset" "LOC_REL_JSON=$SANDBOX/proj/lib/audio/_settings.json" "$out"
-assert_contains "16e. libsh locate -r resolves sibling module" "LOC_REL_MOD=$SANDBOX/proj/lib/audio/_codecs.bash" "$out"
+assert_contains "16e. libsh locate --rel resolves sibling module" "LOC_REL_MOD=$SANDBOX/proj/lib/audio/_codecs.bash" "$out"
 assert_contains "16f. libsh locate returns non-zero on missing asset" "LOC_MISSING=failed-cleanly" "$out"
 
 printf '\nSummary: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
