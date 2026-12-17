@@ -89,10 +89,12 @@ def validate_fob_schema(cfg):
         )
 
     types_sec = cfg.get("types") or {}
-    valid_curves = set((types_sec.get("curves") or {}).keys()) | {"linear", "log", "db"}
+    valid_curves = {
+        k for k in (types_sec.get("curves") or {}).keys() if not str(k).startswith("_")
+    } | {"linear", "log", "db"}
     valid_modes = (
-        set((cfg.get("button_modes") or {}).keys())
-        | set((cfg.get("binding_modes") or {}).keys())
+        {k for k in (cfg.get("button_modes") or {}).keys() if not str(k).startswith("_")}
+        | {k for k in (cfg.get("binding_modes") or {}).keys() if not str(k).startswith("_")}
         | {"direct", "hold", "step", "set", "cycle", "trigger"}
     )
 

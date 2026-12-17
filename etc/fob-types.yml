@@ -1,40 +1,56 @@
 # SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
-# etc/fob-types.yml
 # Canonical type definitions, scaling curves, and button interaction modes.
 # Rule: Where a setting is repeated, the latter definition overrides the former.
+# Convention: Keys prefixed with '_' (e.g. '_description') are introspection metadata, not entries.
 
 types:
-  # Value domains
-  range:
-    fields: [min, max, default, unit, curve, step]
-  enum_range:
-    fields: [min, max, default]           # Continuous integer set (e.g., 0..3)
-  enum_set:
-    fields: [values, default]             # Discontinuous integer/string set
-  bool:
-    fields: [default, invert]
-  action:
-    fields: [cmd]                         # Fire-and-forget external command
+  _description: "Value domains and reusable parameter scaling curves"
 
-  # Reusable scaling curves (referenced by name, never repeated)
+  range:
+    _description: "Continuous numeric range mapped across a curve"
+    fields: [min, max, default, unit, curve, step]
+
+  enum_range:
+    _description: "Continuous integer set defined by inclusive min..max bounds"
+    fields: [min, max, default]
+
+  enum_set:
+    _description: "Discontinuous set of discrete integer or string values"
+    fields: [values, default]
+
+  bool:
+    _description: "Two-state boolean toggle (0 or 1) with optional inversion"
+    fields: [default, invert]
+
+  action:
+    _description: "Stateless fire-and-forget external command trigger"
+    fields: [cmd]
+
   curves:
+    _description: "Reusable scaling curves referenced by name across parameters"
+
     vol.linear_carla:
+      _description: "Carla wrapper output volume linear gain (0.0 .. 1.27)"
       domain: range
       min: 0.0
       max: 1.27
       default: 1.0
       unit: "gain"
       curve: linear
+
     vol.db_trim:
+      _description: "Decibel trim range (-20.0 .. +20.0 dB)"
       domain: range
       min: -20.0
       max: 20.0
       default: 0.0
       unit: "dB"
       curve: linear
+
     pan.bipolar:
+      _description: "Bipolar stereo balance/pan range (-1.0 left .. +1.0 right)"
       domain: range
       min: -1.0
       max: 1.0
@@ -42,64 +58,65 @@ types:
       unit: "pan"
       curve: linear
 
-# Interaction & LED state-machine modes for surface buttons
 button_modes:
-  off:
-    description: "Button disabled; LED remains off"
-    led: off
+  _description: "Interaction & LED state-machine modes for surface buttons"
+
+  "off":
+    _description: "Button disabled; LED remains off"
+    led: "off"
 
   momentary:
-    description: "Active only while pressed; deactivates on release"
+    _description: "Active only while pressed; deactivates on release"
     led: momentary
 
   toggle:
-    description: "Latches state on press (0 <-> 1); LED reflects bound parameter state"
+    _description: "Latches state on press (0 <-> 1); LED reflects bound parameter state"
     led: state
 
   hold_toggle:
-    description: "Momentary if held >= hold_ms; latches as toggle on short click"
+    _description: "Momentary if held >= hold_ms; latches as toggle on short click"
     default_hold_ms: 1000
     led: state
 
   timed_hold:
-    description: "Measures hold duration (0..max_hold_ms) to sweep a continuous parameter value (useful on faderless surfaces)"
+    _description: "Measures hold duration (0..max_hold_ms) to sweep a continuous parameter value (useful on faderless surfaces)"
     default_min_ms: 150
     default_max_ms: 3000
     led: momentary
 
   ramped:
-    description: "Momentary with multi-stage acceleration ramp while held (e.g., rew/ffwd scrub)"
+    _description: "Momentary with multi-stage acceleration ramp while held (e.g., rew/ffwd scrub)"
     default_ramp_ms: [400, 1200, 2500]
     led: momentary
 
   double_click:
-    description: "Fires on two presses within click_window_ms"
+    _description: "Fires on two presses within click_window_ms"
     default_click_window_ms: 350
     led: momentary
 
   triple_click:
-    description: "Fires on three presses within click_window_ms"
+    _description: "Fires on three presses within click_window_ms"
     default_click_window_ms: 450
     led: momentary
 
   double_hold:
-    description: "Double-click where the second press is held >= hold_ms; active until release"
+    _description: "Double-click where the second press is held >= hold_ms; active until release"
     default_click_window_ms: 350
     default_hold_ms: 400
     led: momentary
 
   triple_hold:
-    description: "Triple-click where the third press is held >= hold_ms; active until release"
+    _description: "Triple-click where the third press is held >= hold_ms; active until release"
     default_click_window_ms: 450
     default_hold_ms: 400
     led: momentary
 
   layer_shift:
-    description: "Toggle layer on click, momentary layer while held; long-press resets to layer 0"
+    _description: "Toggle layer on click, momentary layer while held; long-press resets to layer 0"
     default_reset_ms: 1500
     led: layer_active
 
   layer_select:
-    description: "Click arms layer picker; next allowed button event selects layer; long-press resets to layer 0"
+    _description: "Click arms layer picker; next allowed button event selects layer; long-press resets to layer 0"
     default_reset_ms: 1500
     led: layer_active
