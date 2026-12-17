@@ -153,3 +153,8 @@ c.write(sys.stdout)
 yaml2ini input.yaml > output.ini
 ---
 
+validate 3-tier YAML declarations/config:
+python3 lib/core/yaml-compile.py --lint etc/fob-types.yml etc/fob-defaults.yml etc/fob-config-example.yml
+then git add etc/*yml and check before commit:
+./tests/check.bash --staged --strict
+
