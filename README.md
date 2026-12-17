@@ -295,31 +295,31 @@ For POSIX `.sh` libraries that cannot call `libsh guard` (or when inspecting gua
 
 # Testing
 
-For ShellCheck to resolve transitive `libsh source` imports (such as `bin/*` scripts relying on `lib/*` modules), `$LIBSH_HOME/tests/check.bash` invokes the `bin/shellcheck` wrapper.
+For ShellCheck to resolve transitive `libsh source` imports (such as `bin/*` scripts relying on `lib/*` modules), `$LIBSH_HOME/bin/check-libsh` invokes the `bin/shellcheck` wrapper.
 `LIBSH_HOME` and `LIBSH_PATH` are auto-configured relative to the repository root (`LIBSH_PATH="$LIBSH_HOME/lib"`) unless overridden in your environment.
 
 Run the end-to-end checks from the repository root:
 
 ```bash
 # Run ShellCheck lint, doc freshness check, and all test suites (auto-detected LIBSH_PATH)
-./tests/check.bash
+./bin/check-libsh
 
 # Strict mode for CI (fail instead of warn if shellcheck or shdoc is missing)
-./tests/check.bash --strict
+./bin/check-libsh --strict
 
 # Run all test suites only (or target a single suite by name/path)
-./tests/check.bash test
-./tests/check.bash test test_libsh.bash
+./bin/check-libsh test
+./bin/check-libsh test test_libsh.bash
 ./tests/test_libsh.bash
 
-# Run ShellCheck lint only (with -K shadow retention, raw shellcheck flags, or LIBSH_PATH override)
-./tests/check.bash lint
-./tests/check.bash -K bin/fob
-./tests/check.bash lint -- -S warning
-LIBSH_PATH="\$HOME/libsh/lib" ./tests/check.bash -l
+# Run ShellCheck lint only (with -K|--keep-shadow-dir shadow retention, raw shellcheck flags, or LIBSH_PATH override)
+./bin/check-libsh lint
+./bin/check-libsh -K bin/fob
+./bin/check-libsh lint -- -S warning
+LIBSH_PATH="\$HOME/libsh/lib" ./bin/check-libsh -l
 
 # Verify generated shdoc Markdown files are up to date
-./tests/check.bash docs
+./bin/check-libsh docs
 ```
 
 Create a git pre-commit hook to run checks and SPDX license verification automatically:
@@ -336,7 +336,7 @@ cat << 'EOF' > .git/hooks/pre-commit
 #!/usr/bin/env bash
 set -euo pipefail
 
-./tests/check.bash
+./bin/check-libsh
 
 if command -v reuse >/dev/null 2>&1; then
 	reuse lint
@@ -367,7 +367,7 @@ chmod +x .git/hooks/pre-commit
 #### How It Works
 * **Unified Shadow Hierarchy & Exact Line Numbers**: When given targets (or `-K`), `bin/shellcheck` constructs a single unified shadow directory in `$TMPDIR`, walks `LIBSH_PATH` in left-to-right priority order (preserving first-match precedence and `.bash` -> `.sh` extension fallback), and expands `libsh` / `,` import lines into single-line native `. "..."` statements via a single-pass `awk` filter. Keeping expansions on the original line guarantees 100% accurate line numbers and fast execution across large library trees.
 * **Editor & CI Integration**:
-  * **CI / Test Suite**: `./tests/check.bash` calls `bin/shellcheck` automatically with zero extra configuration.
+  * **CI / Test Suite**: `./bin/check-libsh` calls `bin/shellcheck` automatically with zero extra configuration.
   * **Editors (VS Code, Neovim, Emacs, JetBrains)**: Prepend `$LIBSH_HOME/bin` to your `PATH` (or point your editor's `shellcheck.executablePath` setting to `bin/shellcheck`). Supports unsaved editor buffers via stdin (`-`) and machine-readable formats (`-f json1`, `-f gcc`).
 * **Inspecting the Flattened Library Tree**: Pass `-K` (`--keep-shadow-dir`) to retain the generated shadow directory after linting and print its path—useful for debugging import resolution or inspecting a flattened, standalone copy of your active `LIBSH_PATH` hierarchy:
 

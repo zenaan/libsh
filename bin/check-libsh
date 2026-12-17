@@ -4,18 +4,13 @@
 
 set -euo pipefail
 
-# Bootstrap libsh relative to this script
+# Bootstrap libsh relative to this executable (supports symlinks and $PATH)
 _self="${BASH_SOURCE[0]}"
 [[ -L "$_self" ]] && _self="$(readlink -f -- "$_self")"
 [[ "$_self" != */* ]] && _self="./$_self"
-TESTS_DIR="$(cd -P -- "${_self%/*}" && printf '%s' "$PWD")"
+. "${_self%/*}/../libsh.bash" && unset _self
 
-# shellcheck source=../libsh.bash
-. "${TESTS_DIR}/../libsh.bash" && unset _self
-
-: "${LIBSH_HOME:="${TESTS_DIR%/*}"}"
-: "${LIBSH_PATH:="$LIBSH_HOME/lib"}"
-
+readonly TESTS_DIR="${LIBSH_HOME}/tests"
 : "${DEBUG:=0}"
 
 libsh source core/msg
@@ -130,11 +125,11 @@ check_docs() {
 		return 0
 	fi
 
-	msg_info "Checking generated docs" "(bin/gen-docs check)..."
-	if "$LIBSH_HOME/bin/gen-docs" check; then
+	msg_info "Checking generated docs" "(bin/gen-docs-libsh check)..."
+	if "$LIBSH_HOME/bin/gen-docs-libsh" check; then
 		msg_info "Documentation check passed" "(up to date)"
 	else
-		msg_fatal "Generated docs are stale" "run bin/gen-docs and commit changes"
+		msg_fatal "Generated docs are stale" "run bin/gen-docs-libsh and commit changes"
 	fi
 }
 

@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
-# Bash completion for `libsh`, `,`, `tests/check.bash`, `bin/gen-docs`, and `bin/shellcheck`
+# Bash completion for `libsh`, `,`, `bin/check-libsh`, `bin/gen-docs`, and `bin/shellcheck`
 
 __libsh_complete() {
 	local cur="${COMP_WORDS[COMP_CWORD]}"
@@ -194,7 +194,7 @@ __libsh_shellcheck_complete() {
 }
 
 complete -F __libsh_complete libsh ,
-complete -F __libsh_check_complete check.bash ./tests/check.bash tests/check.bash
-complete -F __libsh_gen_docs_complete gen-docs ./bin/gen-docs bin/gen-docs
+complete -F __libsh_check_complete check-libsh ./bin/check-libsh bin/check-libsh
+complete -F __libsh_gen_docs_complete gen-docs-libsh ./bin/gen-docs-libsh bin/gen-docs-libsh
 complete -F __libsh_shellcheck_complete shellcheck ./bin/shellcheck bin/shellcheck
 

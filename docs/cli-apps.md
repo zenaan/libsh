@@ -57,7 +57,7 @@ outbound worker handles all ALSA MIDI and OSC socket writes with zero `fork()` o
 
 ---
 
-# bin/gen-docs
+# bin/gen-docs-libsh
 
 Generates SPDX-licensed Markdown API and CLI reference docs using `shdoc`.
 

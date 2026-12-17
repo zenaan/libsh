@@ -71,7 +71,7 @@ git push -u origin wip/faderport-debug
 
 bugs fixed, merge wip into main:
 git status
-./tests/check.bash
+./bin/check-libsh
 git add -A
 git commit -m "Unify FaderPort and Carla OSC bridges into event-driven fob"
 
@@ -156,5 +156,5 @@ yaml2ini input.yaml > output.ini
 validate 3-tier YAML declarations/config:
 python3 lib/core/yaml-compile.py --lint etc/fob-types.yml etc/fob-defaults.yml etc/fob-config-example.yml
 then git add etc/*yml and check before commit:
-./tests/check.bash --staged --strict
+./bin/check-libsh --staged --strict
 

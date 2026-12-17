@@ -15,15 +15,15 @@ Before pushing commits or opening a pull request, run both verification tools fr
 
 ```bash
 # 1. Run ShellCheck static analysis and all isolated test suites
-./tests/check.bash
+./bin/check-libsh
 
 # 2. Verify SPDX copyright & triple-license compliance across all files
 reuse lint
 ```
 
 ### Optional: Run Specific Checks Only
-* **Static lint only:** `./tests/check.bash --lint-only`
-* **Single file lint:** `./tests/check.bash libsh.bash`
+* **Static lint only:** `./bin/check-libsh --lint-only`
+* **Single file lint:** `./bin/check-libsh libsh.bash`
 * **Single test suite:** `./tests/test_circular.bash`
 
 ---
@@ -34,7 +34,7 @@ Every push to `main` and every pull request automatically triggers `.github/work
 
 1. **Tool Setup:** Installs `shellcheck` and `reuse` (via `pipx`).
 2. **License Audit:** Runs `reuse lint` to confirm every new or modified file has valid SPDX headers or `REUSE.toml` coverage.
-3. **Lint & Test Runner:** Runs `./tests/check.bash` to lint all `.bash`, `.sh`, `bin/*`, `etc/*`, and `tests/*` scripts and execute every `tests/test_*.bash` suite.
+3. **Lint & Test Runner:** Runs `./bin/check-libsh` to lint all `.bash`, `.sh`, `bin/*`, `etc/*`, and `tests/*` scripts and execute every `tests/test_*.bash` suite.
 
 ### Viewing CI Results
 * Open the **Actions** tab on GitHub (`https://github.com`) to inspect build logs.
@@ -49,7 +49,7 @@ Every push to `main` and every pull request automatically triggers `.github/work
   * Keep the module strict-mode (`set -euo pipefail`) and `libsh reload` friendly (guard `readonly` variables with `[[ -v VAR ]] || readonly VAR=...`).
 * **New test suites (`tests/test_<name>.bash`):**
   * Make the file executable (`chmod +x tests/test_<name>.bash`).
-  * `./tests/check.bash` automatically discovers and executes any `tests/test_*.bash` file.
+  * `./bin/check-libsh` automatically discovers and executes any `tests/test_*.bash` file.
 * **New dotfiles or non-code assets:**
   * Add the file path to `REUSE.toml` if it cannot hold inline `# SPDX-*` comments.
 
@@ -58,7 +58,7 @@ Every push to `main` and every pull request automatically triggers `.github/work
 ## 4. Versioning & Tagging Releases
 
 1. Update `readonly LIBSH_VERSION="X.Y.Z"` near the top of `libsh.bash`.
-2. Run `./tests/check.bash && reuse lint` locally.
+2. Run `./bin/check-libsh && reuse lint` locally.
 3. Commit and tag the release using annotated tags:
    ```bash
    git add libsh.bash

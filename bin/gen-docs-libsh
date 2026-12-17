@@ -2,16 +2,16 @@
 # SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
-# @file bin/gen-docs
+# @file bin/gen-docs-libsh
 # @brief Generates SPDX-licensed Markdown API and CLI reference docs using `shdoc`.
 # @description
 #   Scans `libsh.bash`, all `.bash`/`.sh` modules under `lib/`, and executable scripts
 #   in `bin/` to build `docs/reference.md` and `docs/cli-apps.md`.
 #
 # @example
-#   bin/gen-docs
-#   bin/gen-docs check
-#   bin/gen-docs --check
+#   bin/gen-docs-libsh
+#   bin/gen-docs-libsh check
+#   bin/gen-docs-libsh --check
 #
 # @arg $1 string Optional mode (`check` | `-c` | `--check` | `help` | `-h` | `--help`).
 #

@@ -3,13 +3,13 @@ run tests from project dir as
 ./tests/test_libsh.bash
 
 to run all tests:
-./tests/check.bash
+./bin/check-libsh
 
 alt:
 bash [../]tests/test_libsh.bash
 
 run shellchecks and tests as (optionally restricting its search dirs):
-[../]tests/check.bash [only/ these/ dirs/ bin/ lib/ tests/]
+[../]bin/check-libsh [only/ these/ dirs/ bin/ lib/ tests/]
 
 Create a git precommit hook for tests:
 
@@ -17,7 +17,7 @@ cat << 'EOF' > .git/hooks/pre-commit
 #!/usr/bin/env bash
 set -euo pipefail
 
-./tests/check.bash
+./bin/check-libsh
 
 if command -v reuse >/dev/null 2>&1; then
 	reuse lint
@@ -32,7 +32,7 @@ _____________________
 check.bash docs:
 How Each Invocation Works
 
-tests/check.bash . -> Checks the entire repo (bin/, lib/, and all other subfolders ...).
-tests/check.bash bin lib tests -> Checks those exact three subfolders.
-tests/check.bash --lint-only core/msg.bash -> Quickly lints a single file you just edited without waiting for the full sandbox test suite.
+bin/check-libsh . -> Checks the entire repo (bin/, lib/, and all other subfolders ...).
+bin/check-libsh bin lib tests -> Checks those exact three subfolders.
+bin/check-libsh --lint-only core/msg.bash -> Quickly lints a single file you just edited without waiting for the full sandbox test suite.
 ____________________
