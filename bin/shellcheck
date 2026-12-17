@@ -138,34 +138,53 @@ rewrite_stream() {
 	BEGIN {
 		n_dirs = split(lib_path, search_dirs, ":")
 	}
-	function resolve_rel(req,    base, path) {
-		base = (src_rel_dir != "") ? shadow_root "/" src_rel_dir "/" req : shadow_root "/" req
-		if (req ~ /\.(bash|sh)$/) return base
-		path = base ".bash"
-		if ((getline _ < path) >= 0) { close(path); return path }
-		path = base ".sh"
-		if ((getline _ < path) >= 0) { close(path); return path }
-		return base ".bash"
+	function is_dir(path,    rc) {
+		rc = system("test -d \"" path "\"")
+		return (rc == 0)
 	}
-	function resolve_mod(req,    d, cand, path) {
+	function expand_dir(dir_abs, shadow_prefix, recurse,    cmd, f, rel_f, res) {
+		cmd = recurse ? "find -L \"" dir_abs "\" -type f ! -name \047.*\047 ! -name \047_*\047 \\( -name \047*.bash\047 -o -name \047*.sh\047 \\) | sort" \
+		              : "find -L \"" dir_abs "\" -maxdepth 1 -type f ! -name \047.*\047 ! -name \047_*\047 \\( -name \047*.bash\047 -o -name \047*.sh\047 \\) | sort"
+		res = ""
+		while ((cmd | getline f) > 0) {
+			rel_f = substr(f, length(dir_abs) + 2)
+			if (res != "") res = res "; "
+			res = res ". \"" shadow_prefix "/" rel_f "\""
+		}
+		close(cmd)
+		return res
+	}
+	function resolve_rel(req, recurse,    base, path) {
+		base = (src_rel_dir != "") ? shadow_root "/" src_rel_dir "/" req : shadow_root "/" req
+		if (is_dir(base)) return expand_dir(base, base, recurse)
+		if (req ~ /\.(bash|sh)$/) return ". \"" base "\""
+		path = base ".bash"
+		if ((getline _ < path) >= 0) { close(path); return ". \"" path "\"" }
+		path = base ".sh"
+		if ((getline _ < path) >= 0) { close(path); return ". \"" path "\"" }
+		return ". \"" base ".bash\""
+	}
+	function resolve_mod(req, recurse,    d, cand, path) {
 		if (req ~ /\.(bash|sh)$/) {
 			for (d = 1; d <= n_dirs; d++) {
 				if (search_dirs[d] == "") continue
 				path = search_dirs[d] "/" req
-				if ((getline _ < path) >= 0) { close(path); return shadow_lib "/" req }
+				if ((getline _ < path) >= 0) { close(path); return ". \"" shadow_lib "/" req "\"" }
 			}
-			return shadow_lib "/" req
+			return ". \"" shadow_lib "/" req "\""
 		}
 		for (d = 1; d <= n_dirs; d++) {
 			if (search_dirs[d] == "") continue
 			cand = req ".bash"
 			path = search_dirs[d] "/" cand
-			if ((getline _ < path) >= 0) { close(path); return shadow_lib "/" cand }
+			if ((getline _ < path) >= 0) { close(path); return ". \"" shadow_lib "/" cand "\"" }
 			cand = req ".sh"
 			path = search_dirs[d] "/" cand
-			if ((getline _ < path) >= 0) { close(path); return shadow_lib "/" cand }
+			if ((getline _ < path) >= 0) { close(path); return ". \"" shadow_lib "/" cand "\"" }
+			path = search_dirs[d] "/" req
+			if (is_dir(path)) return expand_dir(path, shadow_lib "/" req, recurse)
 		}
-		return shadow_lib "/" req ".bash"
+		return ". \"" shadow_lib "/" req ".bash\""
 	}
 	/^[[:space:]]*(libsh|,)[[:space:]]+(source|\.)[[:space:]]+/ {
 		line = $0
@@ -173,15 +192,19 @@ rewrite_stream() {
 		sub(/[[:space:]]*(#.*)?$/, "", line)
 		n = split(line, mods, /[[:space:]]+/)
 		is_rel = 0
+		is_rec = 0
 		out = ""
 		for (i = 1; i <= n; i++) {
 			m = mods[i]
 			if (m == "") continue
 			if (m == "--rel") { is_rel = 1; continue }
+			if (m == "-r" || m == "--recurse") { is_rec = 1; continue }
 			if (m ~ /^(-|--|\$)/) continue
-			resolved = is_rel ? resolve_rel(m) : resolve_mod(m)
-			if (out != "") out = out "; "
-			out = out ". \"" resolved "\""
+			stmt = is_rel ? resolve_rel(m, is_rec) : resolve_mod(m, is_rec)
+			if (stmt != "") {
+				if (out != "") out = out "; "
+				out = out stmt
+			}
 		}
 		if (out != "") { print out; next }
 	}

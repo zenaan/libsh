@@ -211,6 +211,23 @@ if [[ -n "${TEST_LOCATE:-}" ]]; then
 	fi
 fi
 
+if [[ -n "${TEST_DIR_MOD:-}" ]]; then
+	# Flat directory module import (`core` -> loads core/utils, skips _private files)
+	, source core
+	printf 'DIR_FLAT=%s\n' "$(core_util)"
+
+	# Recursive module import (`-r media` -> loads media/audio/dsp/eq)
+	libsh source -r media
+	printf 'DIR_REC=%s\n' "$(eq_preset)"
+
+	# Passing a library file (not a directory) to `-r` must fail cleanly
+	if libsh source -r core/msg >/dev/null 2>&1; then
+		printf 'DIR_REC_FILE=unexpected-ok\n'
+	else
+		printf 'DIR_REC_FILE=failed-cleanly\n'
+	fi
+fi
+
 if [[ -n "${TEST_TREE:-}" ]]; then
 	libsh list loaded
 	libsh list tree
@@ -300,6 +317,12 @@ assert_contains "16c. libsh locate falls back to .sh for extensionless modules" 
 assert_contains "16d. libsh locate --rel resolves sibling asset" "LOC_REL_JSON=$SANDBOX/proj/lib/audio/_settings.json" "$out"
 assert_contains "16e. libsh locate --rel resolves sibling module" "LOC_REL_MOD=$SANDBOX/proj/lib/audio/_codecs.bash" "$out"
 assert_contains "16f. libsh locate returns non-zero on missing asset" "LOC_MISSING=failed-cleanly" "$out"
+
+# Test 17: Directory module sourcing (flat & -r|--recurse)
+out="$(TEST_DIR_MOD=1 "$SANDBOX/proj/bin/app.bash" 2>&1)" || true
+assert_contains "17a. Flat directory module import loads libraries in folder" "DIR_FLAT=core-util" "$out"
+assert_contains "17b. Recursive module import (-r) traverses subdirectories" "DIR_REC=eq:lowpass" "$out"
+assert_contains "17c. Recursive flag (-r) rejects non-directory library file" "DIR_REC_FILE=failed-cleanly" "$out"
 
 printf '\nSummary: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
 (( FAIL_COUNT == 0 ))

@@ -58,6 +58,10 @@ For LibSH development purposes, in addition to the core `libsh.bash` library thi
 
 ## LibSH Quick Start & Usage
 
+> **Terminology:** In LibSH, a **library** is a single `.bash` or `.sh` file (e.g., `core/msg`), whereas a **module** is a directory of libraries (e.g., `core`, `audio`).
+
+---
+
 ### 0. Simple 'quick hack' usage:
 
 ```bash
@@ -235,10 +239,12 @@ ln -s libsh "\$DIR/,"
 
 ### Core Commands (`libsh <command>` or `, <command>`)
 
-#### `libsh source [--rel] <module>...` `, . [--rel] <module>...`
-Loads one or more modules with zero-subshell caching. Extensions are inferred automatically if omitted (tries `.bash`, then `.sh`).
-* **Global search (`libsh source core/msg`):** Searches directories in `LIBSH_PATH` in order. Use this for public libraries across folders to avoid brittle `../../` relative paths.
-* **Caller-anchored search (`libsh source --rel _codecs`):** Resolves relative to the physical directory of the file calling `libsh source`. Ideal for private sub-libraries sitting alongside a parent module.
+#### `libsh source [-r|--recurse] [--rel] <library_or_module>...` / `, . [-r|--recurse] [--rel] <library_or_module>...`
+Loads one or more libraries or module directories with zero-subshell caching. Extensions are inferred automatically for libraries (tries `.bash`, then `.sh`).
+* **Library search (`libsh source core/msg`):** Searches directories in `LIBSH_PATH` in order. Use this for public libraries across folders to avoid brittle `../../` relative paths.
+* **Module directory import (`libsh source core`):** Sources all non-hidden (`.*`), non-private (`_*`) libraries directly inside the `core/` directory (`-maxdepth 1`, sorted deterministically).
+* **Recursive module import (`libsh source -r media` / `--recurse`):** Recursively sources all non-hidden, non-private libraries in the `media/` module hierarchy. Fails with `FATAL` if the target is not a module directory.
+* **Caller-anchored search (`libsh source --rel _codecs`):** Resolves relative to the physical directory of the file calling `libsh source`. Ideal for private sub-libraries sitting alongside a parent library.
 
 #### `libsh guard`
 Zero-boilerplate include guard for library files. Computes the caller's canonical guard variable (see below) from `BASH_SOURCE` without subshells:

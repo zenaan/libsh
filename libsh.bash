@@ -315,63 +315,84 @@ _libsh_caller() {
     __out="<main>"
 }
 
-# Load a library via LIBSH_HOME or LIBSH_PATH - infers .bash then .sh if omitted
-# (zero subshells on cached or direct hits)
+# Load a library file or module directory via LIBSH_HOME or LIBSH_PATH.
+# Infers .bash then .sh if omitted; sources directory modules flat or recursively (-r|--recurse).
 _libsh_source() {
-	local rel=0
-	case "${1:-}" in
-		--rel) rel=1; shift; ;;
-	esac
+	local rel=0 recurse=0
+
+	while (( $# > 0 )); do
+		case "$1" in
+			--rel)        rel=1; shift ;;
+			-r|--recurse) recurse=1; shift ;;
+			--)           shift; break ;;
+			-*)
+				printf 'FATAL: libsh source: unknown option "%s"\n' "$1" >&2
+				return 1
+				;;
+			*) break ;;
+		esac
+	done
 
 	if [[ $# -eq 0 ]]; then
-		printf 'Usage: libsh source [--rel] <module>...\n' >&2
+		printf 'Usage: libsh source [-r|--recurse] [--rel] <library_or_module>...\n' >&2
 		return 1
 	fi
 
+	local bash_source="" caller_file=""
+	_libsh_caller bash_source
 	if (( rel )); then
-		local mod=""
-		for mod in "$@"; do
-			_libsh_source_rel "$mod" || return 1
-		done
-		return 0
+		if [[ "$bash_source" == "<main>" ]]; then
+			printf 'FATAL: libsh source --rel cannot be used from an interactive shell.\n' >&2
+			return 1
+		fi
+		_libsh_resolve_path caller_file "$bash_source" || return 1
 	fi
 
-	local req="" target="" bash_source=""
+	local req="" target="" mod_dir=""
 	for req in "$@"; do
-		[[ -z "$bash_source" ]] && _libsh_caller bash_source
+		if (( recurse )); then
+			if ! _libsh_find_module_dir mod_dir "$req" "$caller_file"; then
+				printf 'FATAL: libsh source -r|--recurse requires a module directory, not found: "%s"\n' "$req" >&2
+				return 1
+			fi
+			_libsh_source_dir "$mod_dir" 1 "$bash_source" || return 1
+			continue
+		fi
 
-		# Fast-path: already resolved this request key
+		if (( rel )); then
+			if _libsh_find_module_dir mod_dir "$req" "$caller_file"; then
+				_libsh_source_dir "$mod_dir" 0 "$bash_source" || return 1
+			else
+				_libsh_source_rel "$req" "$caller_file" "$bash_source" || return 1
+			fi
+			continue
+		fi
+
+		# Fast-path: already resolved this library request key
 		target="${_LIBSH_REQ_TARGET[$req]:-}"
 		if [[ -n "$target" ]]; then
 			_libsh_record_edge "$bash_source" "$target"
 			continue
 		fi
 
-		if ! _libsh_find_lib target "$req"; then
+		if _libsh_find_lib target "$req"; then
+			_libsh_commit_and_source "$target" "$req" "$bash_source" || return 1
+		elif _libsh_find_module_dir mod_dir "$req"; then
+			_libsh_source_dir "$mod_dir" 0 "$bash_source" || return 1
+		else
 			printf 'FATAL: libsh source (.) cannot locate "%s" (LIBSH_PATH=%s)\n' \
 				"$req" "${LIBSH_PATH:-<unset>}" >&2
 			return 1
 		fi
-
-		_libsh_commit_and_source "$target" "$req" "$bash_source" || return 1
 	done
 }
 
 # Load a library relative to the directory of the calling file - infers .bash then .sh if omitted
-# (zero subshells on normal paths)
 _libsh_source_rel() {
-	local req="$1" caller_file="" bash_source=""
-	_libsh_caller bash_source
-	if [[ "$bash_source" == "<main>" ]]; then
-		printf 'FATAL: libsh source --rel cannot be used from an interactive shell.\n' >&2
-		return 1
-	fi
-	_libsh_resolve_path caller_file "$bash_source" || return 1
-
+	local req="$1" caller_file="$2" bash_source="$3"
 	local base="${caller_file%/*}/${req}"
 	local target=""
 
-	# Fast-path cache hit on raw relative key
 	local cached_target="${_LIBSH_REQ_TARGET[$base]:-}"
 	if [[ -n "$cached_target" ]]; then
 		_libsh_record_edge "$bash_source" "$cached_target"
@@ -457,6 +478,58 @@ _libsh_reload() {
 	local bash_source=""
 	_libsh_caller bash_source
 	_libsh_commit_and_source "$target" "$req" "${bash_source:-<interactive>}"
+}
+
+# Resolve a module directory across LIBSH_PATH (or relative to caller) into a nameref.
+# Usage: _libsh_find_module_dir <out_var> <req> [rel_caller_file]
+_libsh_find_module_dir() {
+	local -n __libsh_found_dir="$1"
+	local req="$2"
+	local caller_file="${3:-}"
+	local candidate="" search_dir=""
+	local -a search_dirs=()
+
+	if [[ -n "$caller_file" ]]; then
+		search_dirs=("${caller_file%/*}")
+	elif [[ "$req" == /* ]]; then
+		search_dirs=("/")
+		req="${req#/}"
+	elif [[ -n "${LIBSH_PATH:-}" ]]; then
+		IFS=':' read -ra search_dirs <<< "$LIBSH_PATH"
+	fi
+
+	for search_dir in "${search_dirs[@]}"; do
+		[[ -z "$search_dir" ]] && continue
+		candidate="${search_dir%/}/${req}"
+		if [[ -d "$candidate" ]]; then
+			__libsh_found_dir="$(cd -P -- "$candidate" 2>/dev/null && printf '%s' "$PWD")" || return 1
+			return 0
+		fi
+	done
+
+	return 1
+}
+
+# Source all non-hidden, non-private (.bash/.sh) libraries inside a module directory.
+# Usage: _libsh_source_dir <dir_path> <recurse=0|1> <caller_file>
+_libsh_source_dir() {
+	local dir_path="$1"
+	local recurse="$2"
+	local bash_source="$3"
+	local -a find_opts=(-maxdepth 1)
+	(( recurse )) && find_opts=()
+
+	local -a files=()
+	mapfile -d '' -t files < <(
+		find -L "$dir_path" "${find_opts[@]}" -type f \
+			! -name '.*' ! -name '_*' \
+			\( -name '*.bash' -o -name '*.sh' \) -print0 | sort -z
+	)
+
+	local file=""
+	for file in "${files[@]}"; do
+		_libsh_commit_and_source "$file" "$file" "$bash_source" || return 1
+	done
 }
 
 # Print all loaded libraries in exact chronological load order
@@ -565,4 +638,3 @@ if [[ $- == *i* && -r "$LIBSH_HOME/etc/libsh.bash-completions" ]]; then
 	# shellcheck source=etc/libsh.bash-completions
 	. "$LIBSH_HOME/etc/libsh.bash-completions"
 fi
-
