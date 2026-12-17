@@ -635,6 +635,5 @@ libsh() {
 
 # Enable tab-completion in interactive shells
 if [[ $- == *i* && -r "$LIBSH_HOME/etc/libsh.bash-completions" ]]; then
-	# shellcheck source=etc/libsh.bash-completions
 	. "$LIBSH_HOME/etc/libsh.bash-completions"
 fi

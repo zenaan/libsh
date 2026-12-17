@@ -12,7 +12,6 @@ PROJECT_ROOT="$(cd -P -- "${_SELF%/*}/.." && printf '%s' "$PWD")"
 export LIBSH_HOME="$PROJECT_ROOT"
 export LIBSH_PATH="$PROJECT_ROOT/lib"
 
-# shellcheck source=../libsh.bash
 . "$PROJECT_ROOT/libsh.bash"
 libsh source core/yaml
 

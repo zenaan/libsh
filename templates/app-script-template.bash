@@ -21,7 +21,6 @@ set -euo pipefail
 # _self="${BASH_SOURCE[0]}"
 # [[ -L "$_self" ]] && _self="$(readlink -f -- "$_self")"
 # [[ "$_self" != */* ]] && _self="./$_self"
-# # shellcheck source=../libsh.bash
 # . "${_self%/*}/../libsh.bash" && unset _self
 
 #, . core/msg core/trap           # idiomatic form
