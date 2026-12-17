@@ -107,7 +107,7 @@ run_shellcheck() {
 	)
 
 	if (( ${#files[@]} == 0 )); then
-		msg_warn "No shell scripts found in" "${scan_targets[*]}"
+		msg_info "No shell scripts found in" "${scan_targets[*]}"
 		return 0
 	fi
 
