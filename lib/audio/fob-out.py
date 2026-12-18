@@ -1,8 +1,21 @@
 # SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
-import ctypes, socket, struct, sys, time
+import ctypes, os, signal, socket, struct, sys, time
 from urllib.parse import urlparse
+
+# Ensure kernel sends SIGTERM to this worker if the parent bin/fob process dies
+def _set_pdeathsig(parent_pid, sig=signal.SIGTERM):
+    if sys.platform.startswith("linux"):
+        try:
+            libc = ctypes.CDLL("libc.so.6")
+            libc.prctl(1, sig)  # PR_SET_PDEATHSIG = 1
+            if os.getppid() != parent_pid:
+                sys.exit(0)
+        except OSError:
+            pass
+
+_set_pdeathsig(os.getppid())
 
 asound = ctypes.CDLL("libasound.so.2")
 
@@ -171,19 +184,22 @@ def send_osc(url, path, types, arg):
     except OSError:
         pass
 
-for raw_line in sys.stdin:
-    line = raw_line.rstrip("\n")
-    if not line:
-        continue
-    if line == "QUIT":
-        asound.snd_seq_sync_output_queue(seq)
-        break
-    if line == "RESET":
-        clear_subscriptions()
-        continue
-    parts = line.split("\t")
-    kind = parts[0]
-    if kind == "MIDI" and len(parts) >= 3:
-        send_midi_bytes(parts[1], parts[2])
-    elif kind == "OSC" and len(parts) >= 3:
-        send_osc(parts[1], parts[2], parts[3] if len(parts) > 3 else "", parts[4] if len(parts) > 4 else "")
+try:
+    for raw_line in sys.stdin:
+        line = raw_line.rstrip("\n")
+        if not line:
+            continue
+        if line == "QUIT":
+            asound.snd_seq_sync_output_queue(seq)
+            break
+        if line == "RESET":
+            clear_subscriptions()
+            continue
+        parts = line.split("\t")
+        kind = parts[0]
+        if kind == "MIDI" and len(parts) >= 3:
+            send_midi_bytes(parts[1], parts[2])
+        elif kind == "OSC" and len(parts) >= 3:
+            send_osc(parts[1], parts[2], parts[3] if len(parts) > 3 else "", parts[4] if len(parts) > 4 else "")
+except KeyboardInterrupt:
+    pass

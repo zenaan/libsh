@@ -11,13 +11,15 @@
 
 libsh guard && return 0
 
-libsh source core/msg audio/audio
+libsh source core/msg audio/audio audio/ctrl/faderport_v1
 
 : "${CTRL_PORT:=FaderPort}"
 
+ctrl_fp_bind_port "fp1" "$CTRL_PORT"
+
 declare -ga _LED_STATE=()
 
-# PreSonus FaderPort note/control names
+# Legacy note/control lookup tables kept until bin/fob migrates to compiled YAML config
 # shellcheck disable=SC2034
 declare -gA ctrl_notes=(
 	[0]="Transport User (Next)"
@@ -50,7 +52,6 @@ declare -gA ctrl_notes=(
 	[200]="Volume"
 )
 
-# FaderPort button behavior: 0 = toggle, 1 = momentary
 # shellcheck disable=SC2034
 declare -gA ctrl_note_toggles=(
 	[0]="1"  [1]="0"  [2]="1"  [3]="1"  [4]="1"  [5]="1"  [6]="1"  [7]="1"  [8]="1"  [9]="1"
@@ -58,29 +59,8 @@ declare -gA ctrl_note_toggles=(
 	[20]="1" [21]="1" [22]="0" [23]="1"
 )
 
-# Set FaderPort LED state (0..23), skipping redundant MIDI writes via cache
-# Note: When Carla is closed, PipeWire closes Midi-Bridge's connection to FaderPort,
-# causing Linux snd-usb-audio to idle outgoing USB OUT URBs unless kept awake by
-# _ctrl_keepalive_usb_out().
 set_led() {
-	local note="${1:-}"
-	local on="${2:-0}"
-	[[ -z "$CTRL_PORT" || -z "$note" || "$note" == *[!0-9]* ]] && return 0
-	(( note > 23 )) && return 0
-
-	(( on = on ? 1 : 0 ))
-	[[ "${_LED_STATE[note]:-}" == "$on" ]] && return 0
-
-	local led_note=$(( (note & ~7) + (7 - (note & 7)) ))
-	local note_hex="" state_hex=""
-	printf -v note_hex "%02X" "$led_note"
-	printf -v state_hex "%02X" "$on"
-
-	if _audio_midi_send "$CTRL_PORT" "A0 $note_hex $state_hex"; then
-		_LED_STATE[note]=$on
-	else
-		msg_warn "set_led failed for note $note on" "'$CTRL_PORT'"
-	fi
+	ctrl_fp_set_led_note "fp1" "${1:-}" "${2:-0}"
 }
 
 # Convert volume CC (0..MAX_CC) to FaderPort right-justified 10-bit motor fader bytes
@@ -92,35 +72,18 @@ _ctrl_vol_to_hex() {
 	else
 		val10=$(( 784 + ((vol - 64) * 216 + ((MAX_CC - 64) / 2)) / (MAX_CC - 64) ))
 	fi
-	(( val10 > 1000 )) && val10=1000
-	(( val10 < 0 )) && val10=0
-
-	msb=$(( (val10 >> 7) & 0x07 ))
-	lsb=$(( val10 & 0x7F ))
-	printf -v _ctrl_vol_to_hex_out "B0 00 %02X B0 20 %02X" "$msb" "$lsb"
+	ctrl_fp_norm_to_fader_hex _ctrl_vol_to_hex_out "$(( val10 * 1000 ))"
 }
 
 # Wake up FaderPort Classic Native Mode ADC and turn off all 24 LEDs
 ctrl_init() {
-	if ! _audio_midi_send "$CTRL_PORT" "91 00 64 F0 00 01 06 02 01 01 F7 \
-		A0 00 00 A0 01 00 A0 02 00 A0 03 00 A0 04 00 A0 05 00 A0 06 00 A0 07 00 \
-		A0 08 00 A0 09 00 A0 0A 00 A0 0B 00 A0 0C 00 A0 0D 00 A0 0E 00 A0 0F 00 \
-		A0 10 00 A0 11 00 A0 12 00 A0 13 00 A0 14 00 A0 15 00 A0 16 00 A0 17 00" 2>/dev/null; then
-		msg_error "PreSonus FaderPort not found on" "'$CTRL_PORT'"
-		return 1
-	fi
-
-	local n=0
-	for n in {0..23}; do
-		_LED_STATE[n]=0
-	done
+	ctrl_fp_bind_port "fp1" "$CTRL_PORT"
+	ctrl_fp_init "fp1"
 }
 
 # Flush stale ALSA sequencer subscriptions in fob-out.py after USB disconnect
 ctrl_reset_midi_out() {
-	if [[ -n "${out_wfd:-}" ]]; then
-		{ printf 'RESET\n' >&"$out_wfd"; } 2>/dev/null || true
-	fi
+	ctrl_fp_reset "fp1"
 }
 
 # Read/initialize all 5 audio states and sync Carla, PipeWire, motor fader, and LEDs
@@ -167,37 +130,7 @@ ctrl_init_states() {
 	return 0
 }
 
-# Keep PipeWire's USB-MIDI OUT stream awake so FaderPort LEDs, motor fader, and
-# Native Mode SysEx initialization work reliably whether Carla is open or closed.
-#
-# Why this is required (PipeWire Midi-Bridge + FaderPort Classic V1 behavior):
-#   1. On cold USB power-up, the PreSonus FaderPort Classic V1 always boots into
-#      HUI mode (`Write` LED lit) and ignores button/fader/pan events (emitting
-#      only CC 15 / CC 47 capacitive touch) until it receives the Native Mode
-#      wake-up sequence (`91 00 64` + SysEx `F0 00 01 06 02 01 01 F7`).
-#   2. Under PipeWire, `Midi-Bridge:FaderPort MIDI 1 (playback)` leaves the
-#      underlying `snd-usb-audio` USB-MIDI OUT URB stream closed (silently
-#      dropping all outbound ALSA sequencer traffic to `24:0`) until at least
-#      one PipeWire MIDI capture port is linked to it.
-#   3. PipeWire's `Midi-Bridge` ignores ALSA ports tagged `PORT_TYPE_APPLICATION`,
-#      so `fob-out.py` exposes a silent `PORT_TYPE_MIDI_GENERIC` port named
-#      `fob-keepalive` (`Midi-Bridge:fob-keepalive (capture)`). Linking it to
-#      `Midi-Bridge:FaderPort MIDI 1 (playback)` keeps the USB-MIDI OUT endpoint
-#      open continuously with zero leaked Carla CCs and zero kernel modprobe
-#      tweaks. (Note: holding `Stop` ~2s -> `Output` enters Ableton LIVE/MCU
-#      mode, which uses different note numbers; `Stop` ~2s -> `Undo` exits it.)
 _ctrl_keepalive_usb_out() {
-	local line="" ctrl_in=""
-	while IFS= read -r line; do
-		if [[ "$line" == *"$CTRL_PORT"* && "$line" == *"(playback)"* ]]; then
-			ctrl_in="$line"
-			break
-		fi
-	done < <(pw-link -i 2>/dev/null)
-
-	if [[ -n "$ctrl_in" ]]; then
-		pw-link "Midi-Bridge:Midi Through Port-0 (capture)" "$ctrl_in" 2>/dev/null || true
-	fi
-	return 0
+	ctrl_fp_bind_port "fp1" "$CTRL_PORT"
+	ctrl_fp_keepalive_usb_out "fp1"
 }
-

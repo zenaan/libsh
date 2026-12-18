@@ -167,5 +167,7 @@ If the preview matches wanted outcome, run from repo root:
 git grep -lz 'old_var' | xargs -0 sed -i 's/\bold_var\b/new_var/g'
 v='old_var;' git grep -lz "$v" | xargs -0 sed -i "s/\\b${v}\\b/new_var/g"
 
-----
+---
 stage hunks: git add -p   # (--patch), then git commit as usual
+---
+unstage: git restore --staged <file>
