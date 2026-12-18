@@ -3,6 +3,29 @@ SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
 SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 -->
 
+# bin/check-libsh
+
+Unified test, documentation, ShellCheck, and SPDX REUSE compliance runner for LibSH.
+
+## Overview
+
+Runs the LibSH verification pipeline across four stages:
+1. **Unit & Integration Tests (`test`):** Executes `tests/test_*.bash` suites.
+2. **Documentation Freshness (`docs`):** Verifies `docs/reference.md` and `docs/cli-apps.md` match `shdoc` output via `bin/gen-docs-libsh check`.
+3. **Static Analysis (`lint`):** Lints shell scripts via `bin/shellcheck` with automatic `libsh source` import resolution.
+4. **SPDX License Compliance (`reuse`):** Validates copyright and license headers via `reuse lint`.
+
+### Staged Index Mode (`--staged`)
+
+Designed for Git `pre-commit` hooks (`bin/check-libsh --staged --strict`), `--staged`
+exports the exact Git staging index into an ephemeral directory via `git checkout-index -a`
+(cleaned up automatically on `EXIT`, `INT`, and `TERM` via `core/trap`):
+* **Excludes untracked files & unstaged hunks:** Scratch files (e.g., `TODO`) and uncommitted working-tree edits cannot cause false positives or mask missing changes.
+* **Tests & docs run against staged state:** `run_tests` and `check_docs` verify the exact tree about to be committed.
+* **Scoped ShellCheck & REUSE checks:** `run_shellcheck` lints only staged scripts (resolving `lib/` imports from the staged tree), and `check_reuse` runs `reuse lint-file` on staged files—catching missing SPDX headers as well as unstaged `.license` sidecars or `REUSE.toml` rules.
+
+---
+
 # bin/fob
 
 Unified PreSonus FaderPort Classic V1 (ctrl/CTRL/from_ctrl) to Carla Audio Plugin Host (host/HOST/from_host) bidirectional event based bridge daemon `bin/fob`, and see also the bonus Zudio Commander (cmd/CMD/from_cmd/) CLI command script `bin/zudio`.
@@ -65,6 +88,10 @@ Generates SPDX-licensed Markdown API and CLI reference docs using `shdoc`.
 
 Scans `libsh.bash`, all `.bash`/`.sh` modules under `lib/`, and executable scripts
 in `bin/` to build `docs/reference.md` and `docs/cli-apps.md`.
+
+When `--staged` is passed, exports the Git index to an ephemeral directory via
+`git checkout-index -a` so generated docs reflect only staged changes, ignoring
+unstaged working-tree edits and untracked files.
 
 ---
 

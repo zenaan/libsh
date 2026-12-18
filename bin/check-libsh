@@ -2,6 +2,48 @@
 # SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
+# @file bin/check-libsh
+# @brief Unified test, documentation, ShellCheck, and SPDX REUSE compliance runner for LibSH.
+# @description
+#   Runs the LibSH verification pipeline across four stages:
+#   1. **Unit & Integration Tests (`test`):** Executes `tests/test_*.bash` suites.
+#   2. **Documentation Freshness (`docs`):** Verifies `docs/reference.md` and `docs/cli-apps.md` match `shdoc` output via `bin/gen-docs-libsh check`.
+#   3. **Static Analysis (`lint`):** Lints shell scripts via `bin/shellcheck` with automatic `libsh source` import resolution.
+#   4. **SPDX License Compliance (`reuse`):** Validates copyright and license headers via `reuse lint`.
+#
+#   ### Staged Index Mode (`--staged`)
+#
+#   Designed for Git `pre-commit` hooks (`bin/check-libsh --staged --strict`), `--staged`
+#   exports the exact Git staging index into an ephemeral directory via `git checkout-index -a`
+#   (cleaned up automatically on `EXIT`, `INT`, and `TERM` via `core/trap`):
+#   * **Excludes untracked files & unstaged hunks:** Scratch files (e.g., `TODO`) and uncommitted working-tree edits cannot cause false positives or mask missing changes.
+#   * **Tests & docs run against staged state:** `run_tests` and `check_docs` verify the exact tree about to be committed.
+#   * **Scoped ShellCheck & REUSE checks:** `run_shellcheck` lints only staged scripts (resolving `lib/` imports from the staged tree), and `check_reuse` runs `reuse lint-file` on staged files—catching missing SPDX headers as well as unstaged `.license` sidecars or `REUSE.toml` rules.
+#
+# @example
+#   bin/check-libsh
+#   bin/check-libsh --staged --strict
+#   bin/check-libsh lint bin/fob lib/core/msg.bash
+#   bin/check-libsh test test_state.bash
+#   bin/check-libsh docs
+#   bin/check-libsh reuse
+#
+# @option -l | --lint-only Run only `bin/shellcheck` on all scripts or specified `[target ...]`.
+# @option -d | --docs-only Run only `bin/gen-docs-libsh check`.
+# @option -t | --tests-only Run all test suites or specified `[target ...]` suites.
+# @option -r | --reuse-only Run only SPDX REUSE license verification.
+# @option --staged Export the Git index to a temporary directory and run checks against staged changes only.
+# @option --strict Fail if optional linters (`shellcheck`, `shdoc`, `reuse`) are not installed.
+# @option --skip-reuse Skip the SPDX REUSE compliance step during a full run.
+# @option -K | --keep-shadow-dir Forward `-K` to `bin/shellcheck` to retain its flattened shadow directory.
+# @arg $1 string Optional mode (`lint` | `docs` | `test` | `reuse`), flag, or target path (use `--` to forward raw flags to `shellcheck`).
+# @arg $@ string Additional flags or file/suite targets.
+#
+# @stdout Test suite pass/fail results.
+# @stderr Colored `INFO`, `WARN`, `ERROR`, and `FATAL` diagnostics via `core/msg`.
+# @exitcode 0 All requested checks passed.
+# @exitcode 1 One or more checks failed, or invalid options/targets were supplied.
+
 set -euo pipefail
 
 # Bootstrap libsh relative to this executable (supports symlinks and $PATH)
@@ -10,21 +52,24 @@ _self="${BASH_SOURCE[0]}"
 [[ "$_self" != */* ]] && _self="./$_self"
 . "${_self%/*}/../libsh.bash" && unset _self
 
-readonly TESTS_DIR="${LIBSH_HOME}/tests"
 : "${DEBUG:=0}"
 
-libsh source core/msg
-msg_cmd "LIBSH_HOME=$LIBSH_HOME LIBSH_PATH=$LIBSH_PATH TESTS_DIR=$TESTS_DIR"
+libsh source core/msg core/trap
+msg_cmd "LIBSH_HOME=$LIBSH_HOME LIBSH_PATH=$LIBSH_PATH"
 
 run_tests() {
+	local root_dir="${1:-$LIBSH_HOME}"
+	shift || true
+
+	local tests_dir="$root_dir/tests"
 	local -a suites=()
 	if (( $# > 0 )); then
 		local raw="" resolved=""
 		for raw in "$@"; do
 			if [[ -f "$raw" ]]; then
 				resolved="$(readlink -f -- "$raw")"
-			elif [[ -f "$TESTS_DIR/$raw" ]]; then
-				resolved="$(readlink -f -- "$TESTS_DIR/$raw")"
+			elif [[ -f "$tests_dir/$raw" ]]; then
+				resolved="$(readlink -f -- "$tests_dir/$raw")"
 			else
 				msg_fatal "Test suite not found:" "$raw"
 			fi
@@ -32,12 +77,12 @@ run_tests() {
 		done
 	else
 		mapfile -d '' -t suites < <(
-			find "$TESTS_DIR" -maxdepth 1 -type f \( -name 'test_*.bash' -o \( -name 'test_*' -perm /111 \) \) -print0 | sort -z
+			find "$tests_dir" -maxdepth 1 -type f \( -name 'test_*.bash' -o \( -name 'test_*' -perm /111 \) \) -print0 | sort -z
 		)
 	fi
 
 	if (( ${#suites[@]} == 0 )); then
-		msg_fatal "No test suites found in" "$TESTS_DIR"
+		msg_fatal "No test suites found in" "$tests_dir"
 	fi
 
 	local suite="" failed=0
@@ -55,8 +100,8 @@ run_tests() {
 }
 
 run_shellcheck() {
-	local strict="${1:-0}"
-	shift || true
+	local strict="${1:-0}" root_dir="${2:-$LIBSH_HOME}"
+	shift 2 || true
 
 	if ! command -v shellcheck >/dev/null 2>&1; then
 		if (( strict )); then
@@ -79,7 +124,7 @@ run_shellcheck() {
 	local -a scan_targets=()
 	local raw="" resolved=""
 	if (( $# == 0 )); then
-		scan_targets=("$LIBSH_HOME")
+		scan_targets=("$root_dir")
 	else
 		for raw in "$@"; do
 			resolved="$(readlink -f -- "$raw")" || msg_fatal "Path not found:" "$raw"
@@ -106,16 +151,40 @@ run_shellcheck() {
 		return 0
 	fi
 
+	# Ensure bin/shellcheck builds its shadow tree from root_dir (staged index or working tree)
+	local target_lib_path="$LIBSH_PATH"
+	if [[ "$root_dir" != "$LIBSH_HOME" ]]; then
+		target_lib_path="${LIBSH_PATH//"$LIBSH_HOME"/"$root_dir"}"
+	fi
+
 	msg_info "Running ShellCheck on" "${#files[@]} files..."
-	if PATH="$LIBSH_HOME/bin:$PATH" shellcheck -x -s bash -P "$LIBSH_HOME:$LIBSH_PATH" "${sc_opts[@]}" "${files[@]}"; then
+	if env LIBSH_HOME="$root_dir" LIBSH_PATH="$target_lib_path" "$LIBSH_HOME/bin/shellcheck" "${sc_opts[@]}" "${files[@]}"; then
 		msg_info "ShellCheck passed" "(0 warnings)"
 	else
 		msg_fatal "ShellCheck reported issues" "fix warnings above"
 	fi
 }
 
+# Populates <out_var> with a temporary directory containing the exact Git index
+#
+# Uses `git checkout-index -a` so that `libsh.bash`, sourced dependencies (`lib/...`), `bin/gen-docs-libsh`, `LICENSES/`, `REUSE.toml`, and `*.license` sidecars are all present at their exact staged versions.
+#
+# (Because `git checkout-index -a` exports only files currently in the Git index, untracked files like `TODO` and unstaged hunks are completely excluded.)
+export_staged_index() {
+	local -n _export_staged_index_out="$1"
+	local tmp_dir=""
+	tmp_dir="$(mktemp -d)"
+
+	if ! git -C "$LIBSH_HOME" checkout-index -a -f --prefix="$tmp_dir/"; then
+		rm -rf -- "$tmp_dir"
+		msg_fatal "Failed to export staged Git index" "into $tmp_dir"
+	fi
+
+	_export_staged_index_out="$tmp_dir"
+}
+
 check_docs() {
-	local strict="${1:-0}"
+	local strict="${1:-0}" root_dir="${2:-$LIBSH_HOME}"
 
 	if ! command -v shdoc >/dev/null 2>&1; then
 		if (( strict )); then
@@ -126,15 +195,19 @@ check_docs() {
 	fi
 
 	msg_info "Checking generated docs" "(bin/gen-docs-libsh check)..."
-	if "$LIBSH_HOME/bin/gen-docs-libsh" check; then
+	if env LIBSH_HOME="$root_dir" "$root_dir/bin/gen-docs-libsh" check; then
 		msg_info "Documentation check passed" "(up to date)"
 	else
-		msg_fatal "Generated docs are stale" "run bin/gen-docs-libsh and commit changes"
+		msg_fatal "Generated docs are stale" "run bin/gen-docs-libsh and stage updated docs"
 	fi
 }
 
+# How this handles every edge case:
+#  - Unstaged edits vs. staged hunks: If you added an SPDX header in your working tree (or accidentally deleted one) without staging that hunk, git checkout-index exports only what is in the Git index, so reuse checks what will actually be committed.
+#  - Untracked .license sidecar files: Because git checkout-index only exports files present in the Git index, an untracked foo.license will not be copied into $index_tmp, causing reuse lint-file to immediately catch that the sidecar wasn't staged.
+#  - LICENSES/ and REUSE.toml: Exporting tracked LICENSES/ and REUSE.toml ensures reuse lint-file resolves custom license texts and REUSE.toml annotations cleanly without touching your working tree.
 check_reuse() {
-	local strict="${1:-0}"
+	local strict="${1:-0}" staged="${2:-0}" root_dir="${3:-$LIBSH_HOME}"
 
 	if ! command -v reuse >/dev/null 2>&1; then
 		if (( strict )); then
@@ -144,13 +217,35 @@ check_reuse() {
 		return 0
 	fi
 
-	msg_info "Checking SPDX license headers" "(reuse lint)..."
-	if cd -- "$LIBSH_HOME" && reuse lint >/dev/null; then
-		msg_info "REUSE check passed" "(all files compliant)"
+	if (( staged )); then
+		local -a staged_files=()
+		mapfile -d '' -t staged_files < <(git -C "$LIBSH_HOME" diff --cached --name-only -z --diff-filter=ACMR)
+		if (( ${#staged_files[@]} == 0 )); then
+			msg_info "No staged files for REUSE check" ""
+			return 0
+		fi
+
+		msg_info "Checking SPDX license headers on" "${#staged_files[@]} staged file(s)..."
+		if (cd -- "$root_dir" && reuse lint-file "${staged_files[@]}" >/dev/null); then
+			msg_info "REUSE check passed" "(staged files compliant)"
+		else
+			(cd -- "$root_dir" && reuse lint-file "${staged_files[@]}") || true
+			msg_fatal "REUSE compliance check failed" "add SPDX headers (and ensure any .license sidecars are staged)"
+		fi
 	else
-		reuse lint || true
-		msg_fatal "REUSE compliance check failed" "add SPDX headers above"
+		msg_info "Checking SPDX license headers" "(reuse lint)..."
+		if (cd -- "$root_dir" && reuse lint >/dev/null); then
+			msg_info "REUSE check passed" "(all files compliant)"
+		else
+			(cd -- "$root_dir" && reuse lint) || true
+			msg_fatal "REUSE compliance check failed" "add SPDX headers above"
+		fi
 	fi
+}
+
+_INDEX_TMP=""
+_cleanup_index_tmp() {
+	[[ -n "${_INDEX_TMP:-}" && -d "$_INDEX_TMP" ]] && rm -rf -- "$_INDEX_TMP"
 }
 
 main() {
@@ -203,7 +298,7 @@ main() {
 				break
 				;;
 			help|-h|--help)
-				msg_usage "Usage:" "${0##*/}" "[lint|docs|test] [-K|--keep-shadow-dir] [--strict] [-- <shellcheck-opts>...] [target ...]"
+				msg_usage "Usage:" "${0##*/}" "[lint|docs|test|reuse] [-K|--keep-shadow-dir] [--strict] [--staged] [--skip-reuse] [-- <shellcheck-opts>...] [target ...]"
 				return 0
 				;;
 			-*)
@@ -216,51 +311,59 @@ main() {
 		esac
 	done
 
+	local check_root="$LIBSH_HOME"
+	if (( staged )); then
+		trap_on_exit _cleanup_index_tmp
+		export_staged_index _INDEX_TMP
+		check_root="$_INDEX_TMP"
+	fi
+
 	if [[ -z "$mode" && ( ${#targets[@]} -gt 0 || ${#sc_opts[@]} -gt 0 ) ]]; then
 		mode="lint"
+	fi
+
+	if (( staged )) && [[ -z "$mode" || "$mode" == "lint" ]] && (( ${#targets[@]} == 0 )); then
+		local -a staged_rels=()
+		local rel=""
+		mapfile -d '' -t staged_rels < <(git -C "$LIBSH_HOME" diff --cached --name-only -z --diff-filter=ACMR)
+		for rel in "${staged_rels[@]}"; do
+			[[ -e "$check_root/$rel" ]] && targets+=("$check_root/$rel")
+		done
+		if (( ${#targets[@]} == 0 )); then
+			msg_info "No staged files to lint" ""
+			[[ "$mode" == "lint" ]] && return 0
+		fi
 	fi
 
 	case "$mode" in
 		docs)
 			(( ${#targets[@]} > 0 )) && msg_fatal "Unexpected target arguments with 'docs':" "${targets[*]}"
-			check_docs "$strict"
+			check_docs "$strict" "$check_root"
 			;;
 		lint)
-			run_shellcheck "$strict" "${sc_opts[@]}" -- "${targets[@]}"
+			run_shellcheck "$strict" "$check_root" "${sc_opts[@]}" -- "${targets[@]}"
 			;;
 		test)
-			run_tests "${targets[@]}"
+			run_tests "$check_root" "${targets[@]}"
 			;;
 		reuse)
-			check_reuse "${targets[@]}"
+			(( ${#targets[@]} > 0 )) && msg_fatal "Unexpected target arguments with 'reuse':" "${targets[*]}"
+			check_reuse "$strict" "$staged" "$check_root"
 			;;
 		"")
 			# 1. run tests
-			run_tests
+			run_tests "$check_root"
 
 			# 2. check docs
-			check_docs "$strict"
+			check_docs "$strict" "$check_root"
 
 			# 3. run shellcheck
-			if (( staged )); then
-				mapfile -d '' -t targets < <(git -C "$LIBSH_HOME" diff --cached --name-only -z --diff-filter=ACMR)
-				if (( ${#targets[@]} == 0 )); then
-					msg_info "No staged files to lint" ""
-				else
-					# Resolve relative to $LIBSH_HOME so paths work from any CWD
-					local -a abs_targets=()
-					local rel=""
-					for rel in "${targets[@]}"; do
-						[[ -e "$LIBSH_HOME/$rel" ]] && abs_targets+=("$LIBSH_HOME/$rel")
-					done
-					(( ${#abs_targets[@]} > 0 )) && run_shellcheck "$strict" "${sc_opts[@]}" -- "${abs_targets[@]}"
-				fi
-			else
-				run_shellcheck "$strict" "${sc_opts[@]}" -- "${targets[@]}"
+			if (( ! staged || ${#targets[@]} > 0 )); then
+				run_shellcheck "$strict" "$check_root" "${sc_opts[@]}" -- "${targets[@]}"
 			fi
 
 			# 4. check reuse
-			(( skip_reuse )) || check_reuse "$strict"
+			(( skip_reuse )) || check_reuse "$strict" "$staged" "$check_root"
 			;;
 	esac
 
@@ -268,4 +371,3 @@ main() {
 }
 
 main "$@"
-

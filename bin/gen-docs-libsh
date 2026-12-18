@@ -8,12 +8,20 @@
 #   Scans `libsh.bash`, all `.bash`/`.sh` modules under `lib/`, and executable scripts
 #   in `bin/` to build `docs/reference.md` and `docs/cli-apps.md`.
 #
+#   When `--staged` is passed, exports the Git index to an ephemeral directory via
+#   `git checkout-index -a` so generated docs reflect only staged changes, ignoring
+#   unstaged working-tree edits and untracked files.
+#
 # @example
 #   bin/gen-docs-libsh
+#   bin/gen-docs-libsh --staged
 #   bin/gen-docs-libsh check
 #   bin/gen-docs-libsh --check
 #
-# @arg $1 string Optional mode (`check` | `-c` | `--check` | `help` | `-h` | `--help`).
+# @option -c | --check Verify `docs/reference.md` and `docs/cli-apps.md` are up to date without modifying files.
+# @option --staged Generate or check docs against the staged Git index rather than the working tree.
+# @option -h | --help Display usage information and exit.
+# @arg $1 string Optional mode (`check` | `help`) or flags.
 #
 # @stderr Diagnostic messages on missing `shdoc`, invalid flags, or stale docs in `check` mode.
 # @exitcode 0 Documentation generated (or verified up to date under `check`).
@@ -21,33 +29,48 @@
 
 set -euo pipefail
 
-# Locate repository root relative to this script
-_SELF="${BASH_SOURCE[0]}"
-[[ -L "$_SELF" ]] && _SELF="$(readlink -f -- "$_SELF")"
-[[ "$_SELF" != */* ]] && _SELF="./$_SELF"
-REPO_ROOT="$(cd -P -- "${_SELF%/*}/.." && printf '%s' "$PWD")"
+# Bootstrap libsh relative to this executable (supports symlinks and $PATH)
+_self="${BASH_SOURCE[0]}"
+[[ -L "$_self" ]] && _self="$(readlink -f -- "$_self")"
+[[ "$_self" != */* ]] && _self="./$_self"
+. "${_self%/*}/../libsh.bash" && unset _self
+
+libsh source core/msg core/trap
+
+readonly APP_NAME="${0##*/}"
+readonly REPO_ROOT="${LIBSH_HOME}"
+
+_DOCS_TMP_DIR=""
+_INDEX_TMP_DIR=""
+_cleanup_docs_tmp() {
+	[[ -n "${_DOCS_TMP_DIR:-}" && -d "$_DOCS_TMP_DIR" ]] && rm -rf -- "$_DOCS_TMP_DIR"
+	[[ -n "${_INDEX_TMP_DIR:-}" && -d "$_INDEX_TMP_DIR" ]] && rm -rf -- "$_INDEX_TMP_DIR"
+}
 
 check_only=0
+staged=0
 while (( $# > 0 )); do
 	case "$1" in
 		check|-c|--check)
 			check_only=1
 			shift
 			;;
+		--staged)
+			staged=1
+			shift
+			;;
 		help|-h|--help)
-			printf 'Usage: %s [check|-c|--check] [help|-h|--help]\n' "${0##*/}" >&2
+			msg_usage "Usage:" "$APP_NAME" "[check|-c|--check] [--staged] [help|-h|--help]"
 			exit 0
 			;;
 		*)
-			printf 'FATAL: Unknown option: %s\n' "$1" >&2
-			exit 1
+			msg_fatal "Unknown option:" "$1"
 			;;
 	esac
 done
 
 if ! command -v shdoc >/dev/null 2>&1; then
-	printf 'FATAL: shdoc is not installed or not in PATH\n' >&2
-	exit 1
+	msg_fatal "shdoc is not installed or not in PATH" ""
 fi
 
 run_shdoc() {
@@ -75,55 +98,71 @@ spdx_header() {
 }
 
 render_lib_reference() {
+	local src_root="$1"
 	spdx_header
-	run_shdoc libsh.bash
-	local file="" doc=""
-	while IFS= read -r -d '' file; do
-		doc="$(run_shdoc "$file")"
-		if [[ -n "$doc" ]]; then
-			printf '\n---\n\n%s\n' "$doc"
-		fi
-	done < <(find lib -type f \( -name '*.bash' -o -name '*.sh' \) -print0 | sort -z)
+	(
+		cd -- "$src_root"
+		run_shdoc libsh.bash
+		local file="" doc=""
+		while IFS= read -r -d '' file; do
+			doc="$(run_shdoc "$file")"
+			if [[ -n "$doc" ]]; then
+				printf '\n---\n\n%s\n' "$doc"
+			fi
+		done < <(find lib -type f \( -name '*.bash' -o -name '*.sh' \) -print0 | sort -z)
+	)
 }
 
 render_cli_reference() {
+	local src_root="$1"
 	spdx_header
-	local first=1 app="" doc=""
-	while IFS= read -r -d '' app; do
-		doc="$(run_shdoc "$app")"
-		if [[ -n "$doc" ]]; then
-			if (( first )); then
-				first=0
-			else
-				printf '\n---\n\n'
+	(
+		cd -- "$src_root"
+		local first=1 app="" doc=""
+		while IFS= read -r -d '' app; do
+			doc="$(run_shdoc "$app")"
+			if [[ -n "$doc" ]]; then
+				if (( first )); then
+					first=0
+				else
+					printf '\n---\n\n'
+				fi
+				printf '%s\n' "$doc"
 			fi
-			printf '%s\n' "$doc"
-		fi
-	done < <(find bin -maxdepth 1 -type f -perm /111 -print0 | sort -z)
+		done < <(find bin -maxdepth 1 -type f -perm /111 -print0 | sort -z)
+	)
 }
 
-cd -- "$REPO_ROOT"
+trap_on_exit _cleanup_docs_tmp
+
+src_root="$REPO_ROOT"
+if (( staged )); then
+	_INDEX_TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/libsh-docs-idx.XXXXXX")"
+	if ! git -C "$REPO_ROOT" checkout-index -a -f --prefix="$_INDEX_TMP_DIR/"; then
+		msg_fatal "Failed to export staged Git index" "into $_INDEX_TMP_DIR"
+	fi
+	src_root="$_INDEX_TMP_DIR"
+fi
 
 if (( check_only )); then
-	tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/libsh-docs.XXXXXX")"
-	trap 'rm -rf -- "$tmp_dir"' EXIT
+	_DOCS_TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/libsh-docs.XXXXXX")"
 
-	render_lib_reference > "$tmp_dir/reference.md"
-	render_cli_reference > "$tmp_dir/cli-apps.md"
+	render_lib_reference "$src_root" > "$_DOCS_TMP_DIR/reference.md"
+	render_cli_reference "$src_root" > "$_DOCS_TMP_DIR/cli-apps.md"
 
 	stale=0
-	if ! cmp -s -- "$tmp_dir/reference.md" "docs/reference.md"; then
-		printf 'ERROR: docs/reference.md is out of date (run bin/gen-docs)\n' >&2
+	if ! cmp -s -- "$_DOCS_TMP_DIR/reference.md" "$src_root/docs/reference.md"; then
+		msg_error "docs/reference.md is out of date" "(run $APP_NAME${staged:+ --staged})"
 		stale=1
 	fi
-	if ! cmp -s -- "$tmp_dir/cli-apps.md" "docs/cli-apps.md"; then
-		printf 'ERROR: docs/cli-apps.md is out of date (run bin/gen-docs)\n' >&2
+	if ! cmp -s -- "$_DOCS_TMP_DIR/cli-apps.md" "$src_root/docs/cli-apps.md"; then
+		msg_error "docs/cli-apps.md is out of date" "(run $APP_NAME${staged:+ --staged})"
 		stale=1
 	fi
 	exit "$stale"
 fi
 
-mkdir -p docs
-render_lib_reference > docs/reference.md
-render_cli_reference > docs/cli-apps.md
-
+mkdir -p "$REPO_ROOT/docs"
+render_lib_reference "$src_root" > "$REPO_ROOT/docs/reference.md"
+render_cli_reference "$src_root" > "$REPO_ROOT/docs/cli-apps.md"
+msg_info "Generated documentation" "docs/reference.md and docs/cli-apps.md${staged:+ (from staged index)}"

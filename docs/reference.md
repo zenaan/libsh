@@ -71,21 +71,6 @@ through a persistent worker without per-event process forks.
 
 ---
 
-# lib/audio/ctrl/faderport.bash
-
-Multi-instance PreSonus FaderPort Classic V1 hardware driver.
-
-## Overview
-
-Pure hardware abstraction layer for one or more PreSonus FaderPort Classic V1
-control surfaces (`dev_id` = `fp1`, `fp2`, ...). Translates raw `aseqdump`
-MIDI streams into normalized semantic control events (`fader`, `fader_touch`,
-`pan_encoder`, `btn_*`) and renders LED / 10-bit motorized fader feedback.
-
-Contains zero host (Carla/PipeWire) coupling and zero state persistence policy.
-
----
-
 # lib/audio/faderport.bash
 
 PreSonus FaderPort Classic V1 hardware control, LEDs, motor fader, and PipeWire USB-MIDI keepalive.
