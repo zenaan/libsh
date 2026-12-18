@@ -411,23 +411,23 @@ Atomic file-backed state persistence (designed for `/dev/shm` or tmpfs).
 
 ## Overview
 
-Provides lightweight key-free state file helpers (`state_get` and `state_set`)
+Provides lightweight key-free state file helpers (`shm_state_get` and `shm_state_set`)
 using temporary file creation and atomic rename so concurrent readers never
 observe half-written state files.
 
 ## Index
 
-* [state_get](#state_get)
-* [state_set](#state_set)
+* [shm_state_get](#shm_state_get)
+* [shm_state_set](#shm_state_set)
 
-### state_get
+### shm_state_get
 
 Read a state file into a caller nameref variable, initializing with a default if missing or empty.
 
 #### Example
 
 ```bash
-state_get current_vol "/dev/shm/zudio.vol" "0.75"
+shm_state_get current_vol "/dev/shm/zudio.vol" "0.75"
 ```
 
 #### Arguments
@@ -445,14 +445,14 @@ state_get current_vol "/dev/shm/zudio.vol" "0.75"
 
 * Error diagnostic on invalid argument count or colliding nameref name.
 
-### state_set
+### shm_state_set
 
 Atomically write a value to a state file via temp-file rename.
 
 #### Example
 
 ```bash
-state_set "/dev/shm/zudio.vol" "0.42"
+shm_state_set "/dev/shm/zudio.vol" "0.42"
 ```
 
 #### Arguments

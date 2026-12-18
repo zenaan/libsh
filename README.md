@@ -350,11 +350,12 @@ chmod +x .git/hooks/pre-commit
 ---
 
 ## Conventions & Suggestions
-* **Suggestions are not mandates.**
+* **Suggestions are not absolutes.**
 * **File extensions:** Libraries are internal rather than user-facing, so include extensions to assist editors, syntax highlighting, and linters (`ShellCheck`):
   * `.bash` for libraries requiring GNU Bash features.
   * `.sh` for POSIX-compliant shell libraries.
   * No extension for user-facing executables in `bin/`.
+* **Avoid polluting the namespace:** In LibSH, where reasonable to do so, avoid short method names to not pollute the namespace convenient to users, e.g in `shm/state` instead of `get()` or even `state_get()`, use `shm_state_get()`.
 * **Nameref variable naming (`local -n`):** In LibSH libraries, always name `local -n` reference variables using the leading-underscore, function-scoped pattern `_<funcname>_out` (e.g `local -n _float_to_micros_out="$1"`), or where funcname is short, include also module name `_<modname>_<funcname>_out` (e.g `local -n _audio_get_volume_out="$1"`). Single- and double-underscore prefix is a convention for private or internal variables and functions not meant to be called or used directly by users. In GNU Bash, passing a caller variable whose name matches the target `local -n` variable, triggers a circular nameref loop C-stack overflow (`SIGSEGV`). Using module- and function-name reference variable name scoping, makes accidental collisions with caller variables virtually impossible, eliminating the need for runtime name-collision guards and avoiding extra test + branching overhead in hot paths.
 
 ---

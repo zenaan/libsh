@@ -157,7 +157,7 @@ _cleanup_fob() {
 	fi
 
 	if (( fader_touched )) && [[ -n "${_CACHED_VOL:-}" ]]; then
-		state_set "$VOLUME_STATE_FILE" "$_CACHED_VOL"
+		shm_state_set "$VOLUME_STATE_FILE" "$_CACHED_VOL"
 	fi
 
 	if [[ -n "$lock_fd" ]]; then
@@ -312,7 +312,7 @@ handle_ctrl_event() {
 			fader_touched=0
 			rm -f -- "$FADER_TOUCH_LOCK"
 			vol="${_CACHED_VOL:-$DEFAULT_VOLUME}"
-			state_set "$VOLUME_STATE_FILE" "$vol"
+			shm_state_set "$VOLUME_STATE_FILE" "$vol"
 		fi
 		handle_button 127 "$fader_touched" "$vol" || true
 		return 0

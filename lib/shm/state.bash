@@ -4,18 +4,18 @@
 # LibSH shm/state - zero-subshell state file initialization and atomic updates
 #
 # Functions:
-#  - state_get <out_var> <state_file> <default_val>
-#  - state_set <state_file> <value>
+#  - shm_state_get <out_var> <state_file> <default_val>
+#  - shm_state_set <state_file> <value>
 #
 # Usage example:
 #   STATE_FILE="${XDG_RUNTIME_DIR:-/dev/shm}/faderport-vol.state"
-#   state_get cur_vol "$STATE_FILE" "1.0"
-#   state_set "$STATE_FILE" "$new_vol"
+#   shm_state_get cur_vol "$STATE_FILE" "1.0"
+#   shm_state_set "$STATE_FILE" "$new_vol"
 
 # @file lib/shm/state.bash
 # @brief Atomic file-backed state persistence (designed for `/dev/shm` or tmpfs).
 # @description
-#   Provides lightweight key-free state file helpers (`state_get` and `state_set`)
+#   Provides lightweight key-free state file helpers (`shm_state_get` and `shm_state_set`)
 #   using temporary file creation and atomic rename so concurrent readers never
 #   observe half-written state files.
 
@@ -28,7 +28,7 @@ libsh source core/msg
 # @description Read a state file into a caller nameref variable, initializing with a default if missing or empty.
 #
 # @example
-#   state_get current_vol "/dev/shm/zudio.vol" "0.75"
+#   shm_state_get current_vol "/dev/shm/zudio.vol" "0.75"
 #
 # @arg $1 string Name of the caller variable to populate
 # @arg $2 string Path to the state file.
@@ -37,9 +37,9 @@ libsh source core/msg
 # @stderr Error diagnostic on invalid argument count or colliding nameref name.
 # @exitcode 0 State value retrieved or initialized successfully.
 # @exitcode 1 Invalid arguments or nameref collision.
-state_get() {
+shm_state_get() {
 	if (( $# < 3 )) || [[ -z "${1:-}" || -z "${2:-}" ]]; then
-		msg_error "shm/state state_get():" "expected <STATE_VAR> <STATE_FILE> <DEFAULT>."
+		msg_error "shm/state shm_state_get():" "expected <STATE_VAR> <STATE_FILE> <DEFAULT>."
 		return 1
 	fi
 
@@ -49,7 +49,7 @@ state_get() {
 	if [[ -s "$file" ]]; then
 		read -r val < "$file" || true
 	else
-		state_set "$file" "$default" || return $?
+		shm_state_set "$file" "$default" || return $?
 		val="$default"
 	fi
 
@@ -60,7 +60,7 @@ state_get() {
 # @description Atomically write a value to a state file via temp-file rename.
 #
 # @example
-#   state_set "/dev/shm/zudio.vol" "0.42"
+#   shm_state_set "/dev/shm/zudio.vol" "0.42"
 #
 # @arg $1 string Destination path of the state file.
 # @arg $2 string Value to write (may be an empty string).
@@ -69,9 +69,9 @@ state_get() {
 # @exitcode 0 State written atomically.
 # @exitcode 1 Missing arguments.
 # @exitcode 91 Fatal write or rename failure (triggers `msg_fatal -e 91`).
-state_set() {
+shm_state_set() {
 	if (( $# < 2 )) || [[ -z "${1:-}" ]]; then
-		msg_error "shm/state state_set():" "expected <STATE_FILE> <VALUE>."
+		msg_error "shm/state shm_state_set():" "expected <STATE_FILE> <VALUE>."
 		return 1
 	fi
 
@@ -80,6 +80,6 @@ state_set() {
 
 	if ! { printf '%s\n' "$val" > "$tmp" && mv -f -- "$tmp" "$file"; }; then
 		rm -f -- "$tmp" 2>/dev/null || true
-		msg_fatal -e 91 "shm/state state_set():" "could not write state '$val' to '$file'."
+		msg_fatal -e 91 "shm/state shm_state_set():" "could not write state '$val' to '$file'."
 	fi
 }

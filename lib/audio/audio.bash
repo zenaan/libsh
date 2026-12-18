@@ -244,13 +244,13 @@ _carla_midi_send() {
 	}
 }
 
-get_abx_channel() { state_get "$1" "$CHANNEL_STATE_FILE" "$DEFAULT_CHANNEL1"; }
-get_compressor1() { state_get "$1" "$COMP1_STATE_FILE" "$DEFAULT_COMP1"; }
-get_stereo_pan()  { state_get "$1" "$PAN_STATE_FILE" "$DEFAULT_PAN"; }
-get_mute()        { state_get "$1" "$MUTE_STATE_FILE" "$DEFAULT_MUTE"; }
+get_abx_channel() { shm_state_get "$1" "$CHANNEL_STATE_FILE" "$DEFAULT_CHANNEL1"; }
+get_compressor1() { shm_state_get "$1" "$COMP1_STATE_FILE" "$DEFAULT_COMP1"; }
+get_stereo_pan()  { shm_state_get "$1" "$PAN_STATE_FILE" "$DEFAULT_PAN"; }
+get_mute()        { shm_state_get "$1" "$MUTE_STATE_FILE" "$DEFAULT_MUTE"; }
 
 get_volume() {
-	state_get "$1" "$VOLUME_STATE_FILE" "$DEFAULT_VOLUME" || return $?
+	shm_state_get "$1" "$VOLUME_STATE_FILE" "$DEFAULT_VOLUME" || return $?
 	local -n _audio_get_volume_out="$1"
 	_CACHED_VOL="$_audio_get_volume_out"
 }
@@ -265,7 +265,7 @@ _step_toggle_state() {
 	local action="$2" state_file="$3" default_val="$4" label="$5"
 	local prev=0
 
-	state_get _step_toggle_state_out "$state_file" "$default_val" || return 2
+	shm_state_get _step_toggle_state_out "$state_file" "$default_val" || return 2
 	prev="$_step_toggle_state_out"
 
 	case "$action" in
@@ -277,7 +277,7 @@ _step_toggle_state() {
 	esac
 	(( _step_toggle_state_out == prev )) && return 1
 
-	state_set "$state_file" "$_step_toggle_state_out"
+	shm_state_set "$state_file" "$_step_toggle_state_out"
 	printf '%s - %s - %s\n' "$label" "$action" "$_step_toggle_state_out"
 	return 0
 }
@@ -330,7 +330,7 @@ set_volume() {
 	(( vol == previous )) && [[ "$source" != "from_host" ]] && return 0
 	_CACHED_VOL="$vol"
 
-	state_set "$VOLUME_STATE_FILE" "$vol"
+	shm_state_set "$VOLUME_STATE_FILE" "$vol"
 	printf 'Volume - %s - %s\n' "$target" "$vol"
 
 	[[ $source != from_host && $source != from_host_clamped ]] && { set_volume_host "$vol" || true; }
@@ -382,7 +382,7 @@ stereo_pan() {
 			;;
 	esac
 	(( pan == previous )) && return 0
-	state_set "$PAN_STATE_FILE" "$pan"
+	shm_state_set "$PAN_STATE_FILE" "$pan"
 	printf 'Pan - %s - %s\n' "$action" "$pan"
 
 	[[ $source != from_host ]] && { stereo_pan_host "$pan" || true; }
@@ -487,7 +487,7 @@ set_abx_channel() {
 		*)      return 1 ;;
 	esac
 	(( channel == previous )) && return 0
-	state_set "$CHANNEL_STATE_FILE" "$channel"
+	shm_state_set "$CHANNEL_STATE_FILE" "$channel"
 
 	(( _ABX_NAMES_LOADED )) || load_abx_channel_names
 	printf 'LSP A/B Channel - %s - channel=%s - %s\n' "$action" "$channel" "${abx_channel_names[$channel]}"
