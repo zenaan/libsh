@@ -158,3 +158,14 @@ python3 lib/core/yaml-compile.py --lint etc/fob-types.yml etc/fob-defaults.yml e
 then git add etc/*yml and check before commit:
 ./bin/check-libsh --staged --strict
 
+-----
+repo grep/sed - cross-repo variable name change:
+combine git grep -l (to target only tracked files containing the variable) with sed
+Before modifying any files, check every occurrence using whole-word boundaries (\b) so you don't accidentally match substrings (e.g., renaming foo shouldn't change foobar):
+git grep -w 'oldvarname'  # or git grep "\boldvarname\b"
+If the preview matches wanted outcome, run from repo root:
+git grep -lz 'old_var' | xargs -0 sed -i 's/\bold_var\b/new_var/g'
+v='old_var;' git grep -lz "$v" | xargs -0 sed -i "s/\\b${v}\\b/new_var/g"
+
+----
+stage hunks: git add -p   # (--patch), then git commit as usual

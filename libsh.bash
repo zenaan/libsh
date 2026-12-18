@@ -27,7 +27,7 @@ readonly LIBSH_VERSION="0.2.0"
 # Resolve the canonical physical file path (directory + filename) into a nameref variable.
 # Usage: _libsh_resolve_path <out_var_name> <file_path>
 _libsh_resolve_path() {
-	local -n __libsh_out_path="$1"
+	local -n _libsh_resolve_path_out="$1"
 	local src="$2" dir="" base=""
 
 	# If the file itself is a symlink, resolve its final physical target first
@@ -49,7 +49,7 @@ _libsh_resolve_path() {
 		dir="$(cd -P -- "$dir" 2>/dev/null && printf '%s' "$PWD")" || return 1
 	fi
 
-	__libsh_out_path="${dir}/${base}"
+	_libsh_resolve_path_out="${dir}/${base}"
 }
 
 # 1. Resolve LIBSH_HOME if unset (canonical physical path) i.e caller relies on fallback
@@ -93,7 +93,7 @@ _libsh_record_edge() {
 #
 # Checks LIBSH_PATH directories first, and falls back to LIBSH_HOME only if no LIBSH_PATH entry matched.
 _libsh_guard_varname() {
-	local -n __libsh_out_guard="$1"
+	local -n _libsh_guard_varname_out="$1"
 	local file_path="$2"
 	local rel="$file_path"
 	local matched=0
@@ -124,7 +124,7 @@ _libsh_guard_varname() {
 
 	# Replace non-alphanumeric chars (/, -, .) with underscores and uppercase
 	rel="${rel//[^a-zA-Z0-9_]/_}"
-	__libsh_out_guard="_LIBSH_GUARD_${rel^^}"
+	_libsh_guard_varname_out="_LIBSH_GUARD_${rel^^}"
 }
 
 
@@ -148,7 +148,7 @@ _libsh_guard() {
 # Internal helper: resolve a library or asset path across LIBSH_PATH into a nameref.
 # Usage: _libsh_find_lib <out_var> <req> [asset_mode=0|1]
 _libsh_find_lib() {
-	local -n __libsh_found_path="$1"
+	local -n _libsh_find_lib_out="$1"
 	local req="$2"
 	local asset_mode="${3:-0}"
 	local candidate="" search_dir="" ext=""
@@ -184,7 +184,7 @@ _libsh_find_lib() {
 		for ext in "${candidates[@]}"; do
 			candidate="${search_dir}/${ext}"
 			if [[ -r "$candidate" ]]; then
-				if _libsh_resolve_path __libsh_found_path "$candidate"; then
+				if _libsh_resolve_path _libsh_find_lib_out "$candidate"; then
 					return 0
 				fi
 			fi
@@ -304,15 +304,15 @@ _libsh_commit_and_source() {
 # functions inside libsh.bash so ${BASH_SOURCE[0]} stays accurate.
 #
 _libsh_caller() {
-    local -n __out="$1"
+    local -n _libsh_caller_out="$1"
     local src=""
     for src in "${BASH_SOURCE[@]}"; do
         if [[ "$src" != "${BASH_SOURCE[0]}" ]]; then
-            __out="$src"
+            _libsh_caller_out="$src"
             return 0
         fi
     done
-    __out="<main>"
+    _libsh_caller_out="<main>"
 }
 
 # Load a library file or module directory via LIBSH_HOME or LIBSH_PATH.
@@ -483,7 +483,7 @@ _libsh_reload() {
 # Resolve a module directory across LIBSH_PATH (or relative to caller) into a nameref.
 # Usage: _libsh_find_module_dir <out_var> <req> [rel_caller_file]
 _libsh_find_module_dir() {
-	local -n __libsh_found_dir="$1"
+	local -n _libsh_find_module_dir_out="$1"
 	local req="$2"
 	local caller_file="${3:-}"
 	local candidate="" search_dir=""
@@ -502,7 +502,7 @@ _libsh_find_module_dir() {
 		[[ -z "$search_dir" ]] && continue
 		candidate="${search_dir%/}/${req}"
 		if [[ -d "$candidate" ]]; then
-			__libsh_found_dir="$(cd -P -- "$candidate" 2>/dev/null && printf '%s' "$PWD")" || return 1
+			_libsh_find_module_dir_out="$(cd -P -- "$candidate" 2>/dev/null && printf '%s' "$PWD")" || return 1
 			return 0
 		fi
 	done

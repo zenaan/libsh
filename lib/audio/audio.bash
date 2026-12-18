@@ -105,15 +105,11 @@ declare -ga dev2channel=( "2" "2" "2" "2" )
 
 # Resolve device name to array index (zero subshells)
 dev2idx() {
-	if [[ -z "${1:-}" || "$1" == "_out_idx" ]]; then
-		msg_error "audio/audio dev2idx():" "_missing or invalid index varname."
-		return 1
-	fi
-	local -n _out_idx="$1"
+	local -n _dev2idx_out="$1"
 	local target="${2:-}"
 
 	if [[ -n "$target" && -v dev_idx[$target] ]]; then
-		_out_idx=${dev_idx[$target]}
+		_dev2idx_out=${dev_idx[$target]}
 		return 0
 	fi
 
@@ -255,8 +251,8 @@ get_mute()        { state_get "$1" "$MUTE_STATE_FILE" "$DEFAULT_MUTE"; }
 
 get_volume() {
 	state_get "$1" "$VOLUME_STATE_FILE" "$DEFAULT_VOLUME" || return $?
-	local -n _ref="$1"
-	_CACHED_VOL="$_ref"
+	local -n _audio_get_volume_out="$1"
+	_CACHED_VOL="$_audio_get_volume_out"
 }
 
 # No-op LED hook overridden when audio/faderport is loaded
@@ -265,24 +261,24 @@ set_led() { return 0; }
 # Resolve binary toggle (on|1|off|0|toggle|init), persist state, and update LED.
 # Returns: 0 = changed/init (apply audio/MIDI action), 1 = unchanged (no-op), 2 = bad input.
 _step_toggle_state() {
-	local -n _val_ref="$1"
+	local -n _step_toggle_state_out="$1"
 	local action="$2" state_file="$3" default_val="$4" label="$5"
 	local prev=0
 
-	state_get _val_ref "$state_file" "$default_val" || return 2
-	prev="$_val_ref"
+	state_get _step_toggle_state_out "$state_file" "$default_val" || return 2
+	prev="$_step_toggle_state_out"
 
 	case "$action" in
-		on|1)   _val_ref=1 ;;
-		off|0)  _val_ref=0 ;;
-		toggle) _val_ref=$(( 1 - _val_ref )) ;;
+		on|1)   _step_toggle_state_out=1 ;;
+		off|0)  _step_toggle_state_out=0 ;;
+		toggle) _step_toggle_state_out=$(( 1 - _step_toggle_state_out )) ;;
 		init)   prev=-1 ;;
 		*)      return 2 ;;
 	esac
-	(( _val_ref == prev )) && return 1
+	(( _step_toggle_state_out == prev )) && return 1
 
-	state_set "$state_file" "$_val_ref"
-	printf '%s - %s - %s\n' "$label" "$action" "$_val_ref"
+	state_set "$state_file" "$_step_toggle_state_out"
+	printf '%s - %s - %s\n' "$label" "$action" "$_step_toggle_state_out"
 	return 0
 }
 

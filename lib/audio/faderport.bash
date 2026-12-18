@@ -85,9 +85,8 @@ set_led() {
 
 # Convert volume CC (0..MAX_CC) to FaderPort right-justified 10-bit motor fader bytes
 _ctrl_vol_to_hex() {
-	local -n _out_hex="$1"
-	local vol="$2" val10=0 msb=0 lsb=0
-
+	local -n _ctrl_vol_to_hex_out="$1"
+	local vol="$2" val10=0
 	if (( vol <= 64 )); then
 		val10=$(( (vol * 784 + 32) / 64 ))
 	else
@@ -98,7 +97,7 @@ _ctrl_vol_to_hex() {
 
 	msb=$(( (val10 >> 7) & 0x07 ))
 	lsb=$(( val10 & 0x7F ))
-	printf -v _out_hex "B0 00 %02X B0 20 %02X" "$msb" "$lsb"
+	printf -v _ctrl_vol_to_hex_out "B0 00 %02X B0 20 %02X" "$msb" "$lsb"
 }
 
 # Wake up FaderPort Classic Native Mode ADC and turn off all 24 LEDs

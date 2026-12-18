@@ -17,14 +17,10 @@ libsh guard && return 0
 libsh source core/msg
 
 get_hardware_sink_id() {
-	if [[ -z "${1:-}" || "$1" == "_out_id" ]]; then
-		msg_error "audio/pw get_hardware_sink_id():" "missing or invalid ID varname."
-		return 1
-	fi
-	local -n _out_id="$1"
+	local -n _get_hardware_sink_id_out="$1"
 	local filter="${2:-}"
 	local line="" current_id="" is_sink=0 has_device=0 has_filter=0
-	_out_id=""
+	_get_hardware_sink_id_out=""
 
 	while IFS= read -r line; do
 		if [[ "$line" == *"id "* && "$line" =~ id[[:space:]]+([0-9]+), ]]; then
@@ -44,7 +40,7 @@ get_hardware_sink_id() {
 			fi
 
 			if (( is_sink && has_device && has_filter )); then
-				_out_id="$current_id"
+				_get_hardware_sink_id_out="$current_id"
 				return 0
 			fi
 		fi
@@ -104,13 +100,9 @@ carla_check_port() {
 }
 
 get_carla_sink_id() {
-	if [[ -z "${1:-}" || "$1" == "_out_id" ]]; then
-		msg_error "audio/pw get_carla_sink_id():" "missing or invalid ID varname."
-		return 1
-	fi
-	local -n _out_id="$1"
+	local -n _get_carla_sink_id_out="$1"
 	local line="" current_id="" has_name=0 is_sink=0
-	_out_id=""
+	_get_carla_sink_id_out=""
 
 	while IFS= read -r line; do
 		if [[ "$line" == *"id "* && "$line" =~ id[[:space:]]+([0-9]+), ]]; then
@@ -125,7 +117,7 @@ get_carla_sink_id() {
 			fi
 
 			if (( has_name && is_sink )); then
-				_out_id="$current_id"
+				_get_carla_sink_id_out="$current_id"
 				return 0
 			fi
 		fi
@@ -262,17 +254,13 @@ pw_nodes_linked() {
 }
 
 pw_get_default_sink() {
-	if [[ -z "${1:-}" || "$1" == "_out_name" ]]; then
-		msg_error "audio/pw pw_get_default_sink():" "missing or invalid varname."
-		return 1
-	fi
-	local -n _out_name="$1"
+	local -n _pw_get_default_sink_out="$1"
 	local line=""
-	_out_name=""
+	_pw_get_default_sink_out=""
 
 	while IFS= read -r line; do
 		if [[ "$line" == *"key:'default.audio.sink'"* && "$line" =~ \"name\":\"([^\"]+)\" ]]; then
-			_out_name="${BASH_REMATCH[1]}"
+			_pw_get_default_sink_out="${BASH_REMATCH[1]}"
 			return 0
 		fi
 	done < <(pw-metadata 0)

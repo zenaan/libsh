@@ -30,7 +30,7 @@ libsh source core/msg
 # @example
 #   state_get current_vol "/dev/shm/zudio.vol" "0.75"
 #
-# @arg $1 string Name of the caller variable to populate (must not collide with `_state_out`).
+# @arg $1 string Name of the caller variable to populate
 # @arg $2 string Path to the state file.
 # @arg $3 string Default value written and returned if the file does not exist or is empty.
 #
@@ -38,12 +38,12 @@ libsh source core/msg
 # @exitcode 0 State value retrieved or initialized successfully.
 # @exitcode 1 Invalid arguments or nameref collision.
 state_get() {
-	if (( $# < 3 )) || [[ -z "${1:-}" || "$1" == "_state_out" || -z "${2:-}" ]]; then
+	if (( $# < 3 )) || [[ -z "${1:-}" || -z "${2:-}" ]]; then
 		msg_error "shm/state state_get():" "expected <STATE_VAR> <STATE_FILE> <DEFAULT>."
 		return 1
 	fi
 
-	local -n _state_out="$1"
+	local -n _shm_state_get_out="$1"
 	local file="$2" default="$3" val=""
 
 	if [[ -s "$file" ]]; then
@@ -53,7 +53,7 @@ state_get() {
 		val="$default"
 	fi
 
-	_state_out="${val:-$default}"
+	_shm_state_get_out="${val:-$default}"
 }
 
 # Atomically write <value> to <state_file> (safe for concurrent readers in tmpfs).

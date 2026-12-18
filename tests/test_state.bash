@@ -111,16 +111,11 @@ EOF
 assert_eq "6a. state_get with missing args returns 1" "1" "$rc"
 assert_contains "6b. state_get logs usage error" "ERROR: shm/state state_get(): expected <STATE_VAR> <STATE_FILE> <DEFAULT>." "$RUN_OUT"
 
-F="$STATE_A" run_state <<'EOF'
-	state_get _state_out "$F" "1.0"
-EOF
-assert_eq "6c. state_get rejects colliding nameref name (_state_out)" "1" "$rc"
-
 run_state <<'EOF'
 	state_set
 EOF
-assert_eq "6d. state_set with missing args returns 1" "1" "$rc"
-assert_contains "6e. state_set logs usage error" "ERROR: shm/state state_set(): expected <STATE_FILE> <VALUE>." "$RUN_OUT"
+assert_eq "6c. state_set with missing args returns 1" "1" "$rc"
+assert_contains "6d. state_set logs usage error" "ERROR: shm/state state_set(): expected <STATE_FILE> <VALUE>." "$RUN_OUT"
 
 # Test 7: Unwritable destination triggers msg_fatal -e 91
 UNWRITABLE_PATH="$SANDBOX/nonexistent_dir/locked.state"

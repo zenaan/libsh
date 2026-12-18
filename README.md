@@ -355,6 +355,7 @@ chmod +x .git/hooks/pre-commit
   * `.bash` for libraries requiring GNU Bash features.
   * `.sh` for POSIX-compliant shell libraries.
   * No extension for user-facing executables in `bin/`.
+* **Nameref variable naming (`local -n`):** In LibSH libraries, always name `local -n` reference variables using the leading-underscore, function-scoped pattern `_<funcname>_out` (e.g `local -n _float_to_micros_out="$1"`), or where funcname is short, include also module name `_<modname>_<funcname>_out` (e.g `local -n _audio_get_volume_out="$1"`). Single- and double-underscore prefix is a convention for private or internal variables and functions not meant to be called or used directly by users. In GNU Bash, passing a caller variable whose name matches the target `local -n` variable, triggers a circular nameref loop C-stack overflow (`SIGSEGV`). Using module- and function-name reference variable name scoping, makes accidental collisions with caller variables virtually impossible, eliminating the need for runtime name-collision guards and avoiding extra test + branching overhead in hot paths.
 
 ---
 

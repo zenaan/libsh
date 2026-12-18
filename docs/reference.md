@@ -71,6 +71,21 @@ through a persistent worker without per-event process forks.
 
 ---
 
+# lib/audio/ctrl/faderport.bash
+
+Multi-instance PreSonus FaderPort Classic V1 hardware driver.
+
+## Overview
+
+Pure hardware abstraction layer for one or more PreSonus FaderPort Classic V1
+control surfaces (`dev_id` = `fp1`, `fp2`, ...). Translates raw `aseqdump`
+MIDI streams into normalized semantic control events (`fader`, `fader_touch`,
+`pan_encoder`, `btn_*`) and renders LED / 10-bit motorized fader feedback.
+
+Contains zero host (Carla/PipeWire) coupling and zero state persistence policy.
+
+---
+
 # lib/audio/faderport.bash
 
 PreSonus FaderPort Classic V1 hardware control, LEDs, motor fader, and PipeWire USB-MIDI keepalive.
@@ -417,7 +432,7 @@ state_get current_vol "/dev/shm/zudio.vol" "0.75"
 
 #### Arguments
 
-* **$1** (string): Name of the caller variable to populate (must not collide with `_state_out`).
+* **$1** (string): Name of the caller variable to populate
 * **$2** (string): Path to the state file.
 * **$3** (string): Default value written and returned if the file does not exist or is empty.
 

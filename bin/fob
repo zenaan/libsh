@@ -383,7 +383,7 @@ handle_ctrl_event() {
 
 # Convert decimal float string (e.g. "-20.000000" or "5") to signed micro-units; zero subshells
 _float_to_micros() {
-	local -n _out_micros="$1"
+	local -n _float_to_micros_out="$1"
 	local val="$2" sign=1 int_part="" frac_part=""
 	[[ "$val" =~ ^-?[0-9]+(\.[0-9]+)?$ ]] || return 1
 
@@ -404,7 +404,7 @@ _float_to_micros() {
 	frac_part="${frac_part}000000"
 	frac_part="${frac_part:0:6}"
 
-	_out_micros=$(( sign * (10#$int_part * 1000000 + 10#$frac_part) ))
+	_float_to_micros_out=$(( sign * (10#$int_part * 1000000 + 10#$frac_part) ))
 	return 0
 }
 
