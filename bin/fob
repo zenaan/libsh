@@ -497,7 +497,10 @@ _start_out_worker() {
 	local in_fd="$1"
 	local worker_py=""
 	worker_py="$(libsh locate audio/fob-out.py)" || msg_fatal "Missing outbound worker script:" "audio/fob-out.py"
-	python3 -u "$worker_py" <&"$in_fd" &
+	(
+		exec {lock_fd}<&- # close lock_fd, so only fob PID holds the flock
+		python3 -u "$worker_py" <&"$in_fd"
+	) &
 	out_worker_pid=$!
 }
 
@@ -505,6 +508,7 @@ _start_out_worker() {
 _start_host_feeder() {
 	local out_fd="$1"
 	(
+		exec {lock_fd}<&- # close lock_fd, so only fob PID holds the flock
 		local line=""
 		while IFS= read -r line; do
 			printf 'HOST %s\n' "$line" >&"$out_fd"
@@ -517,6 +521,7 @@ _start_host_feeder() {
 _start_ctrl_feeder() {
 	local out_fd="$1"
 	(
+		exec {lock_fd}<&- # close lock_fd, so only fob PID holds the flock
 		local banner="" line="" dump_fd="" dump_pid="" port_id=""
 		while true; do
 			exec {dump_fd}< <(exec stdbuf -oL aseqdump -p "$CTRL_PORT" 2>/dev/null)
@@ -566,6 +571,7 @@ _start_ctrl_feeder() {
 _start_tick_feeder() {
 	local out_fd="$1"
 	(
+		exec {lock_fd}<&- # close lock_fd, so only fob PID holds the flock
 		while sleep "$CARLA_HEALTH_INTERVAL"; do
 			printf 'TICK check\n' >&"$out_fd"
 		done
@@ -579,6 +585,7 @@ _start_cmd_feeder() {
 	rm -f -- "$FOB_CMD_FIFO"
 	mkfifo -m 600 "$FOB_CMD_FIFO"
 	(
+		exec {lock_fd}<&- # close lock_fd, so only fob PID holds the flock
 		local cmd_fd="" line=""
 		# Open read-write so EOF is never triggered when short-lived zudio writers close
 		exec {cmd_fd}<>"$FOB_CMD_FIFO"
