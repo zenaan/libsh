@@ -61,9 +61,10 @@ Every push to `main` and every pull request automatically triggers `.github/work
 2. Run `./bin/check-libsh && reuse lint` locally.
 3. Commit and tag the release using annotated tags:
    ```bash
-   git add libsh.bash
-   git commit -m "Bump version to vX.Y.Z"
-   git tag -a vX.Y.Z -m "LibSH vX.Y.Z"
-   git push origin main --tags
+   git add libsh.bash                                      # ACTUALLY bump the version :)
+   git commit -m "chore(release): bump version to vX.Y.Z"  # use this message (separate version bumps from features, fixes etc)
+   #git tag -a vX.Y.Z -m "LibSH vX.Y.Z ..."                # use this for minor releases or quick fix point releases
+   git tag -a vX.Y.0                                       # draft a decent summary
+   git push origin main --tags                             # set it free
    ```
 
