@@ -22,7 +22,7 @@ fi
 # Guard against double sourcing
 [[ -n "${_LIBSH_CORE_LOADED:-}" ]] && return 0
 readonly _LIBSH_CORE_LOADED=1
-readonly LIBSH_VERSION="0.2.0"
+readonly LIBSH_VERSION="0.3.0"
 
 # Resolve the canonical physical file path (directory + filename) into a nameref variable.
 # Usage: _libsh_resolve_path <out_var_name> <file_path>
@@ -567,6 +567,184 @@ _libsh_list() {
     esac
 }
 
+_libsh_install_usage() {
+	{
+		printf 'Usage: libsh install [--prefix DIR] [--destdir DIR] [--dry-run] [all|core|zudio|fob]...\n'
+		printf 'Defaults: PREFIX=~/.local (env: PREFIX, DESTDIR), components: all\n'
+	} >&2
+}
+
+_libsh_install() {
+	local prefix="${PREFIX:-${HOME:?HOME must be set}/.local}"
+	local destdir="${DESTDIR:-}"
+	local dry_run=0
+	local -a req_components=()
+
+	while (( $# > 0 )); do
+		case "$1" in
+			--prefix)
+				[[ -n "${2:-}" ]] || { printf 'FATAL: libsh install: --prefix requires a directory\n' >&2; return 1; }
+				prefix="$2"; shift 2 ;;
+			--prefix=*)
+				prefix="${1#*=}"; shift ;;
+			--destdir)
+				[[ -n "${2:-}" ]] || { printf 'FATAL: libsh install: --destdir requires a directory\n' >&2; return 1; }
+				destdir="$2"; shift 2 ;;
+			--destdir=*)
+				destdir="${1#*=}"; shift ;;
+			--dry-run|-n)
+				dry_run=1; shift ;;
+			help|--help|-h)
+				_libsh_install_usage; return 0 ;;
+			--)
+				shift; req_components+=("$@"); break ;;
+			-*)
+				printf 'FATAL: libsh install: unknown option "%s"\n' "$1" >&2
+				return 1 ;;
+			*)
+				req_components+=("$1"); shift ;;
+		esac
+	done
+
+	(( ${#req_components[@]} == 0 )) && req_components=("all")
+
+	local want_core=0 want_zudio=0 want_fob=0 comp=""
+	for comp in "${req_components[@]}"; do
+		case "$comp" in
+			all)   want_core=1; want_zudio=1; want_fob=1 ;;
+			core)  want_core=1 ;;
+			zudio) want_core=1; want_zudio=1 ;;
+			fob)   want_core=1; want_fob=1 ;;
+			help)  _libsh_install_usage; return 0 ;;
+			*)
+				printf 'FATAL: libsh install: unknown component "%s" (expected: all, core, zudio, fob)\n' "$comp" >&2
+				return 1 ;;
+		esac
+	done
+
+	prefix="${prefix%/}"
+	destdir="${destdir%/}"
+	local stage_root="${destdir}${prefix}"
+	local share_dir="${stage_root}/share/libsh"
+	local bin_dir="${stage_root}/bin"
+	local manifest="${share_dir}/.libsh-manifest"
+	local -a installed_paths=()
+
+	_inst_file() {
+		local mode="$1" src="$2" dst="$3"
+		[[ -r "$src" ]] || { printf 'FATAL: missing source file: %s\n' "$src" >&2; return 1; }
+		if (( dry_run )); then
+			printf '[dry-run] install -Dm%s %s -> %s\n' "$mode" "$src" "$dst"
+		else
+			install -Dm"$mode" -- "$src" "$dst" || return 1
+		fi
+		# Record path without DESTDIR prefix so manifest reflects target system paths
+		installed_paths+=("${dst#"$destdir"}")
+	}
+
+	_inst_tree() {
+		local mode="$1" src_dir="$2" dst_dir="$3"
+		[[ -d "$src_dir" ]] || return 0
+		local -a files=()
+		mapfile -d '' -t files < <(find "$src_dir" -type f ! -name '.*' -print0 | sort -z)
+		local f="" rel=""
+		for f in "${files[@]}"; do
+			rel="${f#"$src_dir"/}"
+			_inst_file "$mode" "$f" "${dst_dir}/${rel}" || return 1
+		done
+	}
+
+	# Clean up any stale files from a previous manifest before installing
+	if [[ -f "$manifest" ]] && (( ! dry_run )); then
+		_libsh_uninstall "$manifest" --destdir "$destdir" --quiet || true
+	fi
+
+	if (( want_core )); then
+		_inst_file 0644 "${LIBSH_HOME}/libsh.bash" "${share_dir}/libsh.bash" || return 1
+		_inst_tree 0644 "${LIBSH_HOME}/lib"      "${share_dir}/lib"        || return 1
+		_inst_tree 0644 "${LIBSH_HOME}/LICENSES" "${share_dir}/LICENSES"   || return 1
+		_inst_tree 0644 "${LIBSH_HOME}/docs"     "${share_dir}/docs"       || return 1
+		if [[ -r "${LIBSH_HOME}/etc/libsh.bash-completions" ]]; then
+			_inst_file 0644 "${LIBSH_HOME}/etc/libsh.bash-completions" "${share_dir}/etc/libsh.bash-completions" || return 1
+		fi
+	fi
+
+	if (( want_zudio )); then
+		_inst_file 0755 "${LIBSH_HOME}/bin/zudio" "${bin_dir}/zudio" || return 1
+	fi
+
+	if (( want_fob )); then
+		_inst_file 0755 "${LIBSH_HOME}/bin/fob" "${bin_dir}/fob" || return 1
+	fi
+
+	if (( dry_run )); then
+		printf '[dry-run] write manifest -> %s (%d files)\n' "$manifest" "${#installed_paths[@]}"
+	else
+		installed_paths+=("${manifest#"$destdir"}")
+		printf '%s\n' "${installed_paths[@]}" | LC_ALL=C sort -u > "$manifest"
+		printf 'Installed %d files to %s (manifest: %s)\n' "${#installed_paths[@]}" "$stage_root" "$manifest"
+	fi
+}
+
+_libsh_uninstall() {
+	local prefix="${PREFIX:-${HOME:?HOME must be set}/.local}"
+	local destdir="${DESTDIR:-}"
+	local manifest="" quiet=0
+
+	while (( $# > 0 )); do
+		case "$1" in
+			--prefix)
+				prefix="$2"; shift 2 ;;
+			--prefix=*)
+				prefix="${1#*=}"; shift ;;
+			--destdir)
+				destdir="$2"; shift 2 ;;
+			--destdir=*)
+				destdir="${1#*=}"; shift ;;
+			--quiet|-q)
+				quiet=1; shift ;;
+			help|--help|-h)
+				printf 'Usage: libsh uninstall [--prefix DIR] [--destdir DIR] [/path/to/.libsh-manifest]\n' >&2
+				return 0 ;;
+			-*)
+				printf 'FATAL: libsh uninstall: unknown option "%s"\n' "$1" >&2
+				return 1 ;;
+			*)
+				manifest="$1"; shift ;;
+		esac
+	done
+
+	prefix="${prefix%/}"
+	destdir="${destdir%/}"
+	: "${manifest:=${destdir}${prefix}/share/libsh/.libsh-manifest}"
+
+	if [[ ! -f "$manifest" ]]; then
+		printf 'FATAL: libsh uninstall: manifest not found: %s\n' "$manifest" >&2
+		return 1
+	fi
+
+	local -a entries=()
+	mapfile -t entries < <(LC_ALL=C sort -r "$manifest")
+
+	local entry="" target="" dir="" removed=0
+	for entry in "${entries[@]}"; do
+		[[ -z "$entry" ]] && continue
+		target="${destdir}${entry}"
+		if [[ -e "$target" || -L "$target" ]]; then
+			rm -f -- "$target"
+			(( ++removed ))
+		fi
+		# Prune empty parent directories up to share/libsh or bin
+		dir="${target%/*}"
+		while [[ "$dir" == "${destdir}${prefix}/share/libsh"* && "$dir" != "${destdir}${prefix}/share" ]]; do
+			rmdir -- "$dir" 2>/dev/null || break
+			dir="${dir%/*}"
+		done
+	done
+
+	(( quiet )) || printf 'Uninstalled %d files using %s\n' "$removed" "$manifest"
+}
+
 _libsh_usage() {
     {
 		printf 'libsh %s (GNU Bash %s)\n' "$LIBSH_VERSION" "$BASH_VERSION"
@@ -606,6 +784,8 @@ libsh() {
 		guard)    _libsh_guard  "$@" ;;
 		reload)   _libsh_reload "$@" ;;
 		list|ls)  _libsh_list   "$@" ;;
+        install)   _libsh_install   "$@" ;;
+		uninstall) _libsh_uninstall "$@" ;;
 		help|--help|-h)
 			_libsh_usage "$@"
 			return 0
@@ -635,5 +815,6 @@ libsh() {
 
 # Enable tab-completion in interactive shells
 if [[ $- == *i* && -r "$LIBSH_HOME/etc/libsh.bash-completions" ]]; then
+    # shellcheck source=/dev/null
 	. "$LIBSH_HOME/etc/libsh.bash-completions"
 fi

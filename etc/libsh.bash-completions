@@ -8,7 +8,7 @@ __libsh_complete() {
 	local cword=$COMP_CWORD
 
 	if [[ $cword -eq 1 ]]; then
-		mapfile -t COMPREPLY < <(compgen -W ". source locate guard reload list ls help --help -h version --version -V" -- "$cur")
+		mapfile -t COMPREPLY < <(compgen -W ". source locate guard reload list ls install uninstall help --help -h version --version -V" -- "$cur")
 		return 0
 	fi
 
@@ -19,18 +19,6 @@ __libsh_complete() {
 			if [[ "$subcmd" == "." || "$subcmd" == "source" ]] && [[ "$cur" == -* ]]; then
 				mapfile -t COMPREPLY < <(compgen -W "-r --recurse --rel" -- "$cur")
 				return 0
-			else
-				# Library imports: match .bash / .sh files and strip extensions
-				while IFS= read -r -d '' file; do
-					rel="${file#"$dir/"}"
-					rel="${rel%.*}"
-					modules+=("$rel")
-				done < <(find -L "$dir" -maxdepth 4 -type f ! -name ".*" \( -name "*.bash" -o -name "*.sh" \) -print0 2>/dev/null)
-				# Module directory imports: include non-hidden subdirectories (e.g. core, audio)
-				while IFS= read -r -d '' file; do
-					rel="${file#"$dir/"}"
-					modules+=("$rel")
-				done < <(find -L "$dir" -mindepth 1 -maxdepth 4 -type d ! -name ".*" -print0 2>/dev/null)
 			fi
 			if [[ "$subcmd" == "locate" && $cword -eq 2 && "$cur" == -* ]]; then
 				mapfile -t COMPREPLY < <(compgen -W "--rel" -- "$cur")
@@ -84,6 +72,14 @@ __libsh_complete() {
 							rel="${rel%.*}"
 							modules+=("$rel")
 						done < <(find -L "$dir" -maxdepth 4 -type f ! -name ".*" \( -name "*.bash" -o -name "*.sh" \) -print0 2>/dev/null)
+
+						if [[ "$subcmd" == "." || "$subcmd" == "source" ]]; then
+							# Module directory imports: include non-hidden subdirectories (e.g. core, audio)
+							while IFS= read -r -d '' file; do
+								rel="${file#"$dir/"}"
+								modules+=("$rel")
+							done < <(find -L "$dir" -mindepth 1 -maxdepth 4 -type d ! -name ".*" -print0 2>/dev/null)
+						fi
 					fi
 				done
 			fi
@@ -96,6 +92,34 @@ __libsh_complete() {
 		list|ls)
 			if [[ $cword -eq 2 ]]; then
 				mapfile -t COMPREPLY < <(compgen -W ". sourced source loaded tree" -- "$cur")
+			fi
+			return 0
+			;;
+		install)
+			local prev=""
+			(( COMP_CWORD > 0 )) && prev="${COMP_WORDS[COMP_CWORD - 1]}"
+			if [[ "$prev" == "--prefix" || "$prev" == "--destdir" ]]; then
+				compopt -o dirnames 2>/dev/null || true
+				return 0
+			fi
+			if [[ "$cur" == -* ]]; then
+				mapfile -t COMPREPLY < <(compgen -W "--prefix --destdir --dry-run -n help --help -h" -- "$cur")
+			else
+				mapfile -t COMPREPLY < <(compgen -W "all core zudio fob help" -- "$cur")
+			fi
+			return 0
+			;;
+		uninstall)
+			local prev=""
+			(( COMP_CWORD > 0 )) && prev="${COMP_WORDS[COMP_CWORD - 1]}"
+			if [[ "$prev" == "--prefix" || "$prev" == "--destdir" ]]; then
+				compopt -o dirnames 2>/dev/null || true
+				return 0
+			fi
+			if [[ "$cur" == -* ]]; then
+				mapfile -t COMPREPLY < <(compgen -W "--prefix --destdir --quiet -q help --help -h" -- "$cur")
+			else
+				compopt -o default 2>/dev/null || true
 			fi
 			return 0
 			;;
@@ -197,4 +221,3 @@ complete -F __libsh_complete libsh ,
 complete -F __libsh_check_complete check-libsh ./bin/check-libsh bin/check-libsh
 complete -F __libsh_gen_docs_complete gen-docs-libsh ./bin/gen-docs-libsh bin/gen-docs-libsh
 complete -F __libsh_shellcheck_complete shellcheck ./bin/shellcheck bin/shellcheck
-

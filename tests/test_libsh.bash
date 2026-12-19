@@ -235,6 +235,39 @@ fi
 EOF
 chmod +x "$SANDBOX/proj/bin/app.bash"
 
+# Create dummy project metadata, completions, and executables for `libsh install` tests
+mkdir -p "$SANDBOX/proj/docs" "$SANDBOX/proj/LICENSES" "$SANDBOX/proj/etc"
+printf '# LibSH Docs\n' > "$SANDBOX/proj/docs/README.md"
+printf 'MIT License\n'  > "$SANDBOX/proj/LICENSES/MIT.txt"
+printf '# completions\n'> "$SANDBOX/proj/etc/libsh.bash-completions"
+
+cat > "$SANDBOX/proj/bin/zudio" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+_self="${BASH_SOURCE[0]}"
+[[ -L "$_self" ]] && _self="$(readlink -f -- "$_self")"
+[[ "$_self" != */* ]] && _self="./$_self"
+if [[ -r "${_self%/*}/../libsh.bash" ]]; then
+	. "${_self%/*}/../libsh.bash"
+elif [[ -r "${_self%/*}/../share/libsh/libsh.bash" ]]; then
+	. "${_self%/*}/../share/libsh/libsh.bash"
+else
+	exit 1
+fi
+unset _self
+libsh source core/msg
+msg_text "zudio-installed-ok"
+EOF
+chmod +x "$SANDBOX/proj/bin/zudio"
+
+cat > "$SANDBOX/proj/bin/fob" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+printf 'fob-installed-ok\n'
+EOF
+
+chmod +x "$SANDBOX/proj/bin/zudio" "$SANDBOX/proj/bin/fob"
+
 
 # _______________ PART 2, run tests
 
@@ -324,6 +357,57 @@ assert_contains "17a. Flat directory module import loads libraries in folder" "D
 assert_contains "17b. Recursive module import (-r) traverses subdirectories" "DIR_REC=eq:lowpass" "$out"
 assert_contains "17c. Recursive flag (-r) rejects non-directory library file" "DIR_REC_FILE=failed-cleanly" "$out"
 
+# Test 18: Circular dependency detection and load-stack cleanup
+cat > "$SANDBOX/proj/lib/alpha.bash" <<'EOF'
+libsh guard && return 0
+libsh source beta
+EOF
+cat > "$SANDBOX/proj/lib/beta.bash" <<'EOF'
+libsh guard && return 0
+libsh source alpha
+EOF
+
+rc=0
+out="$(bash -c 'set -euo pipefail; . "'"$SANDBOX"'/proj/libsh.bash"; libsh source alpha' 2>&1)" || rc=$?
+assert_eq "18a. Circular dependency exits with status 1" "1" "$rc"
+assert_contains "18b. Reports circular dependency chain" \
+	"alpha.bash -> $SANDBOX/proj/lib/beta.bash -> $SANDBOX/proj/lib/alpha.bash" "$out"
+
+out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh source alpha 2>/dev/null || true; printf "%d:%d:%d" "${#_LIBSH_LOADING[@]}" "${#_LIBSH_LOAD_STACK[@]}" "${#_LIBSH_LOADED[@]}"')"
+assert_eq "18c. Active load stack and caches stay clean after cycle abort" "0:0:0" "$out"
+
+# Test 19: libsh install & uninstall (component selection, DESTDIR, manifest, cleanup)
+mkdir -p "$SANDBOX/proj/docs" "$SANDBOX/proj/LICENSES" "$SANDBOX/proj/etc"
+printf '# doc\n' > "$SANDBOX/proj/docs/README.md"
+printf 'MIT\n'   > "$SANDBOX/proj/LICENSES/MIT.txt"
+printf '# comp\n'> "$SANDBOX/proj/etc/libsh.bash-completions"
+printf '#!/usr/bin/env bash\necho zudio-installed-ok\n' > "$SANDBOX/proj/bin/zudio"
+printf '#!/usr/bin/env bash\necho fob-installed-ok\n'   > "$SANDBOX/proj/bin/fob"
+chmod +x "$SANDBOX/proj/bin/zudio" "$SANDBOX/proj/bin/fob"
+
+# 19a. Dry-run does not create files
+out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh install --dry-run --prefix "'"$SANDBOX"'/prefix" core' 2>&1)"
+assert_contains "19a. install --dry-run previews file installation" "[dry-run] install -Dm0644" "$out"
+assert_eq "19b. install --dry-run leaves target directory uncreated" "missing" "$([[ -e "$SANDBOX/prefix" ]] && echo exists || echo missing)"
+
+# 19c. Component install (`zudio` installs core + zudio, omits fob) with DESTDIR staging
+bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh install --prefix /opt/libsh --destdir "'"$SANDBOX"'/stage" zudio' >/dev/null
+assert_eq "19c. DESTDIR+PREFIX installs zudio executable" "yes" "$([[ -x "$SANDBOX/stage/opt/libsh/bin/zudio" ]] && echo yes || echo no)"
+assert_eq "19d. Component filter omits unselected fob binary" "no" "$([[ -e "$SANDBOX/stage/opt/libsh/bin/fob" ]] && echo yes || echo no)"
+assert_eq "19e. Core library installed under share/libsh" "yes" "$([[ -r "$SANDBOX/stage/opt/libsh/share/libsh/libsh.bash" ]] && echo yes || echo no)"
+
+# 19f. Manifest records target paths without DESTDIR prefix
+manifest_content="$(<"$SANDBOX/stage/opt/libsh/share/libsh/.libsh-manifest")"
+assert_contains "19f. Manifest records target path without DESTDIR" "/opt/libsh/bin/zudio" "$manifest_content"
+
+# 19g. Installed zudio resolves share/libsh/libsh.bash via relative bootstrap with LIBSH_HOME unset
+out="$(env -u LIBSH_HOME -u LIBSH_PATH "$SANDBOX/stage/opt/libsh/bin/zudio" 2>&1)"
+assert_eq "19g. Installed binary runs with LIBSH_HOME and LIBSH_PATH unset" "zudio-installed-ok" "$out"
+
+# 19h. Uninstall removes all installed files and prunes empty directories
+bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh uninstall --prefix /opt/libsh --destdir "'"$SANDBOX"'/stage"' >/dev/null
+assert_eq "19h. Uninstall removes zudio binary" "no" "$([[ -e "$SANDBOX/stage/opt/libsh/bin/zudio" ]] && echo yes || echo no)"
+assert_eq "19h. Uninstall removes share/libsh directory tree" "no" "$([[ -d "$SANDBOX/stage/opt/libsh/share/libsh" ]] && echo yes || echo no)"
+
 printf '\nSummary: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
 (( FAIL_COUNT == 0 ))
-

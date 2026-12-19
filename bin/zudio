@@ -31,11 +31,19 @@
 
 set -euo pipefail
 
-# Bootstrap libsh relative to this executable (supports symlinks and $PATH)
+# Bootstrap libsh relative to this executable (supports symlinks, $PATH, repo checkout, and $PREFIX/bin)
 _self="${BASH_SOURCE[0]}"
 [[ -L "$_self" ]] && _self="$(readlink -f -- "$_self")"
 [[ "$_self" != */* ]] && _self="./$_self"
-. "${_self%/*}/../libsh.bash" && unset _self
+_libsh_boot="${_self%/*}/../libsh.bash"
+[[ -r "$_libsh_boot" ]] || _libsh_boot="${_self%/*}/../share/libsh/libsh.bash"
+if [[ ! -r "$_libsh_boot" ]]; then
+	printf 'FATAL: cannot locate libsh.bash from %s\n' "$_self" >&2
+	exit 1
+fi
+# shellcheck source=/dev/null
+. "$_libsh_boot"
+unset _self _libsh_boot
 
 # In an independently distributed script depending on a LibSH install, use the following:
 # . "${LIBSH_HOME:-${XDG_DATA_HOME:-${HOME:+$HOME/.local/share}}/libsh}/libsh.bash" 2>/dev/null \
