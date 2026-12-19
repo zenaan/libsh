@@ -22,7 +22,7 @@ fi
 # Guard against double sourcing
 [[ -n "${_LIBSH_CORE_LOADED:-}" ]] && return 0
 _LIBSH_CORE_LOADED=1
-LIBSH_VERSION="0.3.0"
+LIBSH_VERSION="0.4.0"
 
 # Resolve the canonical physical file path (directory + filename) into a nameref variable.
 # Usage: _libsh_resolve_path <out_var_name> <file_path>
