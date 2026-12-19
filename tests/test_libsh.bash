@@ -194,7 +194,7 @@ reload_ver() { printf 'v2'; }
 MODEOF
 	libsh reload core/reloadable
 	after="$(reload_ver)"
-	printf 'RELOAD=%s->%s\n' "$before" "$after"
+	printf 'RELOAD=%s->%s DIRTY=%s\n' "$before" "$after" "${LIBSH_DIRTY:-0}"
 fi
 
 if [[ -n "${TEST_LOCATE:-}" ]]; then
@@ -335,7 +335,7 @@ assert_contains "12. Extensionless source prefers .bash over .sh and preserves i
 
 # Test 13: Interactive module hot-reloading via libsh reload (with libsh guard)
 out="$(TEST_RELOAD=1 "$SANDBOX/proj/bin/app.bash" 2>&1)" || true
-assert_contains "13. libsh reload hot-reloads updated function" "RELOAD=v1->v2" "$out"
+assert_contains "13. libsh reload hot-reloads updated function and sets LIBSH_DIRTY=1" "RELOAD=v1->v2 DIRTY=1" "$out"
 
 # Test 14 & 15: Same-basename modules across different folders get distinct hierarchical guards
 out="$(TEST_SAME_BASENAME=1 "$SANDBOX/proj/bin/app.bash" 2>&1)" || true

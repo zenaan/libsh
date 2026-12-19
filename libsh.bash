@@ -473,7 +473,8 @@ _libsh_reload() {
 	done
 	_LIBSH_LOAD_ORDER=("${new_order[@]}")
 
-	printf 'INFO:  Reloading "%s"\n' "$target" >&2
+	export LIBSH_DIRTY=1
+	printf 'INFO:  Reloading "%s" (LIBSH_DIRTY=1)\n' "$target" >&2
 	local bash_source=""
 	_libsh_caller bash_source
 	_libsh_commit_and_source "$target" "$req" "${bash_source:-<interactive>}"
