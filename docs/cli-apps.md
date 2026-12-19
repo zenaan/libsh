@@ -114,7 +114,19 @@ inspection via `libsh-env env`.
 ## Operation
 
 1. **Shell Integration (`~/.bashrc`):**
-Source this script in `~/.bashrc` and invoke `libsh-env load "${LIBSH_MODE:-auto}"`.
+To enable LibSH environment management, add the snippet from
+`~/.local/share/libsh/etc/libsh.bashrc` (or `etc/libsh.bashrc` in the repo)
+to your `~/.bashrc`:
+
+```bash
+# Bootstrap LibSH
+[[ -r "\(HOME/.local/bin/libsh-env" ]] && . "\)HOME/.local/bin/libsh-env"
+libsh-env load "\${LIBSH_MODE:-auto}"
+
+# Open a fresh, completely clean shell with no preloaded LibSH
+alias cleanshell='exec env -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY LIBSH_MODE=none bash'
+```
+
 Sourcing defines the `libsh-env` shell function in the current shell environment
 and registers interactive tab-completion for `libsh-env`.
 
