@@ -748,7 +748,7 @@ _libsh_uninstall() {
 _libsh_usage() {
     {
 		printf 'libsh %s (GNU Bash %s)\n' "$LIBSH_VERSION" "$BASH_VERSION"
-		printf 'Usage: libsh <.|source|locate|guard|reload|ls|list> [sub-cmd...|args...]\n'
+		printf 'Usage: libsh <.|source|locate|guard|reload|ls|list|install|uninstall> [sub-cmd...|args...]\n'
 	} >&2
 }
 
