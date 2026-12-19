@@ -22,15 +22,18 @@
 #
 #      ```bash
 #      # Bootstrap LibSH
-#      [[ -r "\(HOME/.local/bin/libsh-env" ]] && . "\)HOME/.local/bin/libsh-env"
-#      libsh-env load "\${LIBSH_MODE:-auto}"
+#      if [[ -r "\$HOME/.local/bin/libsh-env" ]]; then
+#      	. "\$HOME/.local/bin/libsh-env"
+#      	libsh-env load "\${LIBSH_MODE:-auto}"
+#      fi
 #
 #      # Open a fresh, completely clean shell with no preloaded LibSH
 #      alias cleanshell='exec env -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY LIBSH_MODE=none bash'
 #      ```
 #
-#      Sourcing defines the `libsh-env` shell function in the current shell environment
-#      and registers interactive tab-completion for `libsh-env`.
+#      Sourcing `bin/libsh-env` defines the `libsh-env` shell function in the
+#      current shell environment and registers interactive tab-completion for
+#      `libsh-env`.
 #
 #   2. **Tab Inheritance (`Ctrl+Shift+T`):**
 #      `libsh-env` exports `LIBSH_MODE` into the active shell's environment. When you
@@ -114,8 +117,10 @@ To enable LibSH environment management, add the snippet from
 to your ~/.bashrc:
 
   # Bootstrap LibSH
-  [[ -r "$HOME/.local/bin/libsh-env" ]] && . "$HOME/.local/bin/libsh-env"
-  libsh-env load "${LIBSH_MODE:-auto}"
+  if [[ -r "$HOME/.local/bin/libsh-env" ]]; then
+  	. "$HOME/.local/bin/libsh-env"
+  	libsh-env load "${LIBSH_MODE:-auto}"
+  fi
 
   # Open a fresh, completely clean shell with no preloaded LibSH
   alias cleanshell='exec env -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY LIBSH_MODE=none bash'

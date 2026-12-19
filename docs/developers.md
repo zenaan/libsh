@@ -17,11 +17,14 @@ When developing LibSH itself while also using a local user installation (`~/.loc
 3. **Clean terminals:** Starts a pristine Bash session with no LibSH variables or functions loaded (`cleanshell` or `libsh-env none`).
 
 ### Option A: Recommended `libsh-env` Setup (Multi-Tab Persistence)
-With `bin/libsh-env` sourced in `~/.bashrc`:
+With `bin/libsh-env` sourced in `~/.bashrc` (see `etc/libsh.bashrc`):
 
 ```bash
-[[ -r "\(HOME/.local/bin/libsh-env" ]] && . "\)HOME/.local/bin/libsh-env"
-libsh-env load "\${LIBSH_MODE:-auto}"
+# Bootstrap LibSH
+if [[ -r "\$HOME/.local/bin/libsh-env" ]]; then
+	. "\$HOME/.local/bin/libsh-env"
+	libsh-env load "\${LIBSH_MODE:-auto}"
+fi
 
 # Open a fresh, completely clean shell with no preloaded LibSH
 alias cleanshell='exec env -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY LIBSH_MODE=none bash'

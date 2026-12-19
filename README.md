@@ -44,17 +44,19 @@ LibSH keeps its core deliberately minimal, providing the three essential primiti
 
 ## Quick Install
 
-Clone the repository and install **core** (which installs `libsh.bash`, `lib/`, `docs/`, completions, and `libsh-env`) or **all** (which also installs the bundled audio utilities) into `~/.local` by default:
+Clone the repository and install **core** (which installs `libsh.bash`, `lib/`, `docs/`, completions, `etc/libsh.bashrc`, and `libsh-env`) or **all** (which also installs the bundled audio utilities) into `~/.local` by default:
 
 ```bash
 git clone https://github.com/zenaan/libsh
 cd libsh
 
-# Install core LibSH + libsh-env into ~/.local (no sudo required)
-bash -c '. ./libsh.bash && libsh install core'
+# Source libsh-env, load the checkout, and install core LibSH + libsh-env into ~/.local
+. bin/libsh-env
+libsh-env load dev
+libsh install core
 
 # Or install everything (core + zudio + fob)
-bash -c '. ./libsh.bash && libsh install all'
+libsh install all
 ```
 
 *(Supports `--prefix /opt/libsh`, `--destdir`, `--dry-run`, and `libsh uninstall`; see [docs/reference.md](docs/reference.md) for full options).*
@@ -63,12 +65,14 @@ bash -c '. ./libsh.bash && libsh install all'
 
 ## Shell Setup (`~/.bashrc` / `~/.profile`)
 
-Add the following to your `~/.bashrc` so interactive shells load LibSH automatically (ensure `~/.local/bin` is on your `PATH`):
+Add the following to your `~/.bashrc` (or copy `~/.local/share/libsh/etc/libsh.bashrc`) so interactive shells load LibSH automatically (ensure `~/.local/bin` is on your `PATH`):
 
 ```bash
-# Load LibSH via the environment manager (supports auto/dev/local/opt/usr/none across tabs)
-[[ -r "$HOME/.local/bin/libsh-env" ]] && . "$HOME/.local/bin/libsh-env"
-libsh-env load "${LIBSH_MODE:-auto}"
+# Bootstrap LibSH
+if [[ -r "\$HOME/.local/bin/libsh-env" ]]; then
+	. "\$HOME/.local/bin/libsh-env"
+	libsh-env load "\${LIBSH_MODE:-auto}"
+fi
 ```
 
 *(Alternatively, if you only ever want your user install loaded directly without `libsh-env`, instead add `. "$HOME/.local/share/libsh/libsh.bash"` to `~/.bashrc`.)*
