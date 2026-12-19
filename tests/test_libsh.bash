@@ -381,9 +381,10 @@ mkdir -p "$SANDBOX/proj/docs" "$SANDBOX/proj/LICENSES" "$SANDBOX/proj/etc"
 printf '# doc\n' > "$SANDBOX/proj/docs/README.md"
 printf 'MIT\n'   > "$SANDBOX/proj/LICENSES/MIT.txt"
 printf '# comp\n'> "$SANDBOX/proj/etc/libsh.bash-completions"
+printf '#!/usr/bin/env bash\necho libsh-env-installed-ok\n' > "$SANDBOX/proj/bin/libsh-env"
 printf '#!/usr/bin/env bash\necho zudio-installed-ok\n' > "$SANDBOX/proj/bin/zudio"
 printf '#!/usr/bin/env bash\necho fob-installed-ok\n'   > "$SANDBOX/proj/bin/fob"
-chmod +x "$SANDBOX/proj/bin/zudio" "$SANDBOX/proj/bin/fob"
+chmod +x "$SANDBOX/proj/bin/libsh-env" "$SANDBOX/proj/bin/zudio" "$SANDBOX/proj/bin/fob"
 
 # 19a. Dry-run does not create files
 out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh install --dry-run --prefix "'"$SANDBOX"'/prefix" core' 2>&1)"
@@ -407,7 +408,8 @@ assert_eq "19g. Installed binary runs with LIBSH_HOME and LIBSH_PATH unset" "zud
 # 19h. Uninstall removes all installed files and prunes empty directories
 bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh uninstall --prefix /opt/libsh --destdir "'"$SANDBOX"'/stage"' >/dev/null
 assert_eq "19h. Uninstall removes zudio binary" "no" "$([[ -e "$SANDBOX/stage/opt/libsh/bin/zudio" ]] && echo yes || echo no)"
-assert_eq "19h. Uninstall removes share/libsh directory tree" "no" "$([[ -d "$SANDBOX/stage/opt/libsh/share/libsh" ]] && echo yes || echo no)"
+assert_eq "19i. Uninstall removes share/libsh directory tree" "no" "$([[ -d "$SANDBOX/stage/opt/libsh/share/libsh" ]] && echo yes || echo no)"
+assert_eq "19j. Uninstall removes share/libsh directory tree" "no" "$([[ -d "$SANDBOX/stage/opt/libsh/share/libsh" ]] && echo yes || echo no)"
 
 printf '\nSummary: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
 (( FAIL_COUNT == 0 ))

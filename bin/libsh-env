@@ -1,0 +1,303 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
+# SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
+
+# @file bin/libsh-env
+# @brief LibSH environment manager for users and developers.
+# @description
+#   Manages loading, switching, inspecting, and unloading LibSH across interactive
+#   shells and new terminal tabs (`Ctrl+Shift+T`) without editing `~/.bashrc`.
+#
+#   Supports automatic Git-checkout detection (`auto`/`dev`), standard installation
+#   prefixes (`local`, `opt`, `usr`), custom paths, dirty-shell tracking (`LIBSH_DIRTY`),
+#   in-place self-upgrading when switching to a newer LibSH tree, and safe subprocess
+#   inspection via `libsh-env env`.
+#
+#   ## Operation
+#
+#   1. **Shell Integration (`~/.bashrc`):**
+#      Source this script in `~/.bashrc` and invoke `libsh-env load "${LIBSH_MODE:-auto}"`.
+#      Sourcing defines the `libsh-env` shell function in the current shell environment
+#      and registers interactive tab-completion for `libsh-env`.
+#
+#   2. **Tab Inheritance (`Ctrl+Shift+T`):**
+#      `libsh-env` exports `LIBSH_MODE` into the active shell's environment. When you
+#      open a new terminal tab or window from that shell, the terminal emulator passes
+#      both `$PWD` and exported environment variables (`LIBSH_MODE`) to the new shell:
+#      - After `libsh-env none`: `LIBSH_MODE=none` is exported, so every `Ctrl+Shift+T`
+#        tab starts completely clean with zero LibSH variables, functions, or dirty state.
+#      - After `libsh-env load dev` (or `auto` inside a repo): new tabs opened in the
+#        repo root or any subdirectory resolve `git rev-parse --show-toplevel` and load
+#        that checkout automatically.
+#      - After `libsh-env load local`: new tabs force `~/.local/share/libsh` even when
+#        opened inside a development repository.
+#
+#   3. **In-Place Switching & `LIBSH_DIRTY` Safety:**
+#      Because Bash cannot automatically track and unset arbitrary functions, aliases,
+#      or `readonly` globals defined by previously sourced user libraries, unloading or
+#      hot-swapping an active LibSH session in the same shell marks `LIBSH_DIRTY=1`
+#      and prints a warning. Tooling such as pre-commit hooks (`bin/check-libsh`) can
+#      check `[[ "${LIBSH_DIRTY:-0}" == "1" ]]` and abort with a clear prompt to open
+#      a fresh terminal tab (`Ctrl+Shift+T`) for a guaranteed clean test run.
+#
+#   4. **Subprocess vs. Sourced Execution:**
+#      - Executing `libsh-env env` as a standalone binary prints the exported LibSH
+#        environment variables (`LIBSH_VERSION`, `LIBSH_DIRTY`, `LIBSH_HOME`, `LIBSH_PATH`).
+#      - Executing state-changing commands (`load`, `unload`, `none`) as a subprocess
+#        prints setup instructions explaining how to source `bin/libsh-env` in `~/.bashrc`.
+
+LIBSH_ENV_VERSION="0.1.0"
+
+_libsh_env_usage() {
+	cat >&2 <<'EOF'
+libsh-env - LibSH environment manager for users and developers
+
+Usage:
+  libsh-env load [auto|dev|local|opt|usr|<dir>]   Load or switch LibSH (default: auto)
+  libsh-env unload | none                         Unload LibSH from current shell (WARN: LIBSH_DIRTY=1)
+  libsh-env status                                Show human-readable mode, paths, and dirty state
+  libsh-env env                                   Print LIBSH_* environment variables (works un-sourced)
+  libsh-env version                               Show libsh-env version
+  libsh-env help                                  Show this help
+
+Modes:
+  auto   Load from current Git repo if inside LibSH, else local -> opt -> usr (default)
+  dev    Load from current Git repo root (via git rev-parse --show-toplevel)
+  local  Load from ~/.local/share/libsh
+  opt    Load from /opt/libsh
+  usr    Load from /usr/local/share/libsh or /usr/share/libsh
+  none   Clean shell with no LibSH loaded (persists to new terminal tabs)
+EOF
+}
+
+_libsh_env_print_env() {
+	printf 'LIBSH_VERSION=%s LIBSH_DIRTY=%s LIBSH_HOME=%s LIBSH_PATH=%s\n' \
+		"${LIBSH_VERSION:-}" \
+		"${LIBSH_DIRTY:-0}" \
+		"${LIBSH_HOME:-}" \
+		"${LIBSH_PATH:-}"
+}
+
+# Handle direct execution (not sourced)
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+	case "${1:-}" in
+		env)
+			_libsh_env_print_env
+			exit 0
+			;;
+		version|--version|-V)
+			printf '%s\n' "$LIBSH_ENV_VERSION"
+			exit 0
+			;;
+		help|--help|-h)
+			_libsh_env_usage
+			exit 0
+			;;
+		*)
+			cat >&2 <<'EOF'
+NOTE: 'libsh-env' was executed as a subprocess, so it cannot modify your shell.
+
+To enable LibSH environment management, add these lines to ~/.bashrc:
+
+  [[ -r "$HOME/.local/bin/libsh-env" ]] && . "$HOME/.local/bin/libsh-env"
+  libsh-env load "${LIBSH_MODE:-auto}"
+
+Then manage your environment anytime (inherited by Ctrl+Shift+T tabs):
+  libsh-env load dev     # Use current git checkout
+  libsh-env load local   # Use ~/.local/share/libsh
+  libsh-env unload       # Unload LibSH (sets LIBSH_MODE=none for new tabs, and LIBSH_DIRTY=1)
+  libsh-env status       # Inspect active mode, paths, and LIBSH_DIRTY
+
+EOF
+			_libsh_env_usage
+			exit 1
+			;;
+	esac
+fi
+
+# Unload active LibSH core state and completions from the current shell.
+# Sets LIBSH_DIRTY=1 if LibSH (or any user modules) was previously loaded.
+_libsh_env_unload() {
+	local was_loaded=0
+	if [[ -n "${_LIBSH_CORE_LOADED:-}" || -n "${LIBSH_HOME:-}" || ${#_LIBSH_LOAD_ORDER[@]} -gt 0 ]]; then
+		was_loaded=1
+	fi
+
+	local var="" fn=""
+	for var in $(compgen -v _LIBSH_); do
+		unset "$var" 2>/dev/null || true
+	done
+	unset LIBSH_HOME LIBSH_PATH LIBSH_VERSION 2>/dev/null || true
+	unset -f libsh , 2>/dev/null || true
+
+	for fn in $(compgen -A function _libsh_); do
+		[[ "$fn" == _libsh_env* ]] && continue
+		unset -f "$fn" 2>/dev/null || true
+	done
+
+	# Remove libsh completions while preserving __libsh_env_complete
+	complete -r libsh , 2>/dev/null || true
+	unset -f __libsh_complete 2>/dev/null || true
+
+	if (( was_loaded )); then
+		export LIBSH_DIRTY=1
+		printf 'WARN:  libsh-env: LibSH unloaded, but declarations from previously loaded libraries will not be cleared (LIBSH_DIRTY=1).\n' >&2
+		printf '       Open a new terminal tab (Ctrl+Shift+T) if you need a guaranteed clean environment.\n' >&2
+	fi
+}
+
+# Resolve target directory for a given mode
+_libsh_env_resolve_dir() {
+	local mode="$1"
+	local repo_root=""
+
+	case "$mode" in
+		dev)
+			repo_root="$(git rev-parse --show-toplevel 2>/dev/null)" || return 1
+			[[ -r "$repo_root/libsh.bash" ]] && printf '%s\n' "$repo_root" && return 0
+			return 1
+			;;
+		local)
+			[[ -r "$HOME/.local/share/libsh/libsh.bash" ]] && printf '%s\n' "$HOME/.local/share/libsh" && return 0
+			return 1
+			;;
+		opt)
+			[[ -r "/opt/libsh/libsh.bash" ]] && printf '%s\n' "/opt/libsh" && return 0
+			return 1
+			;;
+		usr)
+			if [[ -r "/usr/local/share/libsh/libsh.bash" ]]; then
+				printf '%s\n' "/usr/local/share/libsh" && return 0
+			elif [[ -r "/usr/share/libsh/libsh.bash" ]]; then
+				printf '%s\n' "/usr/share/libsh" && return 0
+			fi
+			return 1
+			;;
+		auto)
+			_libsh_env_resolve_dir dev   && return 0
+			_libsh_env_resolve_dir local && return 0
+			_libsh_env_resolve_dir opt   && return 0
+			_libsh_env_resolve_dir usr   && return 0
+			return 1
+			;;
+		*)
+			[[ -r "${mode%/}/libsh.bash" ]] && printf '%s\n' "${mode%/}" && return 0
+			return 1
+			;;
+	esac
+}
+
+# Compare dotted semver strings: returns 0 if $1 > $2
+_libsh_env_ver_gt() {
+	[[ "$1" != "$2" ]] && [[ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n1)" == "$1" ]]
+}
+
+# @description Interactive LibSH environment loader, switcher, and inspector.
+#
+# @example
+#   libsh-env load auto
+#   libsh-env load dev
+#   libsh-env unload
+#   libsh-env status
+#   libsh-env env
+#
+# @arg $1 string Subcommand: `load`, `unload` (`none`), `status`, `env`, `version`, or `help`.
+# @arg $2 string Optional mode for `load`: `auto`, `dev`, `local`, `opt`, `usr`, or `<dir>`.
+#
+# @stdout Formatted status output for `status`, variable list for `env`, or version for `version`.
+# @stderr Warnings when hot-swapping/unloading (`LIBSH_DIRTY=1`) or missing target paths.
+#
+# @exitcode 0 Subcommand succeeded.
+# @exitcode 1 Unknown subcommand or requested `libsh.bash` target could not be found.
+libsh-env() {
+	local cmd="${1:-status}"
+	shift || true
+
+	case "$cmd" in
+		unload|none|clean)
+			_libsh_env_unload
+			export LIBSH_MODE="none"
+			;;
+		load)
+			local mode="${1:-auto}"
+			if [[ "$mode" == "none" ]]; then
+				_libsh_env_unload
+				export LIBSH_MODE="none"
+				return 0
+			fi
+
+			local target_dir=""
+			if ! target_dir="$(_libsh_env_resolve_dir "$mode")"; then
+				if [[ "$mode" == "auto" ]]; then
+					export LIBSH_MODE="auto"
+					return 0
+				fi
+				printf 'FATAL: libsh-env: cannot locate libsh.bash for mode "%s"\n' "$mode" >&2
+				return 1
+			fi
+
+			# Self-upgrade check if target ships a newer bin/libsh-env (guarded against loops)
+			local candidate_env="$target_dir/bin/libsh-env"
+			if [[ -z "${_LIBSH_ENV_RELOADING:-}" && -r "$candidate_env" ]]; then
+				local cand_ver=""
+				cand_ver="$(sed -n 's/^LIBSH_ENV_VERSION="\([^"]*\)"/\1/p' "$candidate_env" | head -n1)"
+				if [[ -n "$cand_ver" ]] && _libsh_env_ver_gt "$cand_ver" "$LIBSH_ENV_VERSION"; then
+					printf 'INFO:  libsh-env: upgrading in-place (%s -> %s) from %s\n' \
+						"$LIBSH_ENV_VERSION" "$cand_ver" "$candidate_env" >&2
+					_LIBSH_ENV_RELOADING=1
+					# shellcheck source=/dev/null
+					. "$candidate_env"
+					unset _LIBSH_ENV_RELOADING
+					libsh-env load "$mode"
+					return $?
+				fi
+			fi
+
+			_libsh_env_unload
+			export LIBSH_MODE="$mode"
+			# shellcheck source=/dev/null
+			. "$target_dir/libsh.bash"
+			;;
+		status)
+			printf 'LIBSH_MODE:    %s\n' "${LIBSH_MODE:-<unset>}"
+			printf 'LIBSH_VERSION: %s\n' "${LIBSH_VERSION:-<not loaded>}"
+			printf 'LIBSH_HOME:    %s\n' "${LIBSH_HOME:-<not loaded>}"
+			printf 'LIBSH_PATH:    %s\n' "${LIBSH_PATH:-<not loaded>}"
+			printf 'LIBSH_DIRTY:   %s\n' "${LIBSH_DIRTY:-0}"
+			;;
+		env)
+			_libsh_env_print_env
+			;;
+		version|--version|-V)
+			printf '%s\n' "$LIBSH_ENV_VERSION"
+			;;
+		help|--help|-h)
+			_libsh_env_usage
+			;;
+		*)
+			printf 'FATAL: libsh-env: unknown command "%s"\n' "$cmd" >&2
+			_libsh_env_usage
+			return 1
+			;;
+	esac
+}
+
+__libsh_env_complete() {
+	local cur="${COMP_WORDS[COMP_CWORD]}"
+	local cword=$COMP_CWORD
+
+	if [[ $cword -eq 1 ]]; then
+		mapfile -t COMPREPLY < <(compgen -W "load unload none status env version --version -V help --help -h" -- "$cur")
+		return 0
+	fi
+
+	if [[ "${COMP_WORDS[1]}" == "load" && $cword -eq 2 ]]; then
+		mapfile -t COMPREPLY < <(compgen -W "auto dev local opt usr none" -- "$cur")
+		compopt -o dirnames 2>/dev/null || true
+		return 0
+	fi
+}
+
+if [[ $- == *i* ]]; then
+	complete -F __libsh_env_complete libsh-env
+fi

@@ -21,8 +21,8 @@ fi
 
 # Guard against double sourcing
 [[ -n "${_LIBSH_CORE_LOADED:-}" ]] && return 0
-readonly _LIBSH_CORE_LOADED=1
-readonly LIBSH_VERSION="0.3.0"
+_LIBSH_CORE_LOADED=1
+LIBSH_VERSION="0.3.0"
 
 # Resolve the canonical physical file path (directory + filename) into a nameref variable.
 # Usage: _libsh_resolve_path <out_var_name> <file_path>
@@ -59,7 +59,6 @@ if [[ -z "${LIBSH_HOME:-}" ]]; then
 	LIBSH_HOME="${_libsh_root_file%/*}"
 	unset _libsh_root_file
 fi
-readonly LIBSH_HOME
 export LIBSH_HOME
 
 # 2. Initialize LIBSH_PATH if unset (preserves developer overrides)
@@ -661,6 +660,7 @@ _libsh_install() {
 
 	if (( want_core )); then
 		_inst_file 0644 "${LIBSH_HOME}/libsh.bash" "${share_dir}/libsh.bash" || return 1
+        _inst_file 0755 "${LIBSH_HOME}/bin/libsh-env" "${bin_dir}/libsh-env" || return 1
 		_inst_tree 0644 "${LIBSH_HOME}/lib"      "${share_dir}/lib"        || return 1
 		_inst_tree 0644 "${LIBSH_HOME}/LICENSES" "${share_dir}/LICENSES"   || return 1
 		_inst_tree 0644 "${LIBSH_HOME}/docs"     "${share_dir}/docs"       || return 1

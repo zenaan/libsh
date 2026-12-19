@@ -15,6 +15,8 @@ Runs the LibSH verification pipeline across four stages:
 3. **Static Analysis (`lint`):** Lints shell scripts via `bin/shellcheck` with automatic `libsh source` import resolution.
 4. **SPDX License Compliance (`reuse`):** Validates copyright and license headers via `reuse lint`.
 
+> **Note:** Fails fast if LIBSH_DIRTY=1 (set by `libsh-env <unload|none>`).
+
 ### Staged Index Mode (`--staged`)
 
 Designed for Git `pre-commit` hooks (`bin/check-libsh --staged --strict`), `--staged`
@@ -92,6 +94,91 @@ in `bin/` to build `docs/reference.md` and `docs/cli-apps.md`.
 When `--staged` is passed, exports the Git index to an ephemeral directory via
 `git checkout-index -a` so generated docs reflect only staged changes, ignoring
 unstaged working-tree edits and untracked files.
+
+---
+
+# bin/libsh-env
+
+LibSH environment manager for users and developers.
+
+## Overview
+
+Manages loading, switching, inspecting, and unloading LibSH across interactive
+shells and new terminal tabs (`Ctrl+Shift+T`) without editing `~/.bashrc`.
+
+Supports automatic Git-checkout detection (`auto`/`dev`), standard installation
+prefixes (`local`, `opt`, `usr`), custom paths, dirty-shell tracking (`LIBSH_DIRTY`),
+in-place self-upgrading when switching to a newer LibSH tree, and safe subprocess
+inspection via `libsh-env env`.
+
+## Operation
+
+1. **Shell Integration (`~/.bashrc`):**
+Source this script in `~/.bashrc` and invoke `libsh-env load "${LIBSH_MODE:-auto}"`.
+Sourcing defines the `libsh-env` shell function in the current shell environment
+and registers interactive tab-completion for `libsh-env`.
+
+2. **Tab Inheritance (`Ctrl+Shift+T`):**
+`libsh-env` exports `LIBSH_MODE` into the active shell's environment. When you
+open a new terminal tab or window from that shell, the terminal emulator passes
+both `$PWD` and exported environment variables (`LIBSH_MODE`) to the new shell:
+- After `libsh-env none`: `LIBSH_MODE=none` is exported, so every `Ctrl+Shift+T`
+tab starts completely clean with zero LibSH variables, functions, or dirty state.
+- After `libsh-env load dev` (or `auto` inside a repo): new tabs opened in the
+repo root or any subdirectory resolve `git rev-parse --show-toplevel` and load
+that checkout automatically.
+- After `libsh-env load local`: new tabs force `~/.local/share/libsh` even when
+opened inside a development repository.
+
+3. **In-Place Switching & `LIBSH_DIRTY` Safety:**
+Because Bash cannot automatically track and unset arbitrary functions, aliases,
+or `readonly` globals defined by previously sourced user libraries, unloading or
+hot-swapping an active LibSH session in the same shell marks `LIBSH_DIRTY=1`
+and prints a warning. Tooling such as pre-commit hooks (`bin/check-libsh`) can
+check `[[ "${LIBSH_DIRTY:-0}" == "1" ]]` and abort with a clear prompt to open
+a fresh terminal tab (`Ctrl+Shift+T`) for a guaranteed clean test run.
+
+4. **Subprocess vs. Sourced Execution:**
+- Executing `libsh-env env` as a standalone binary prints the exported LibSH
+environment variables (`LIBSH_VERSION`, `LIBSH_DIRTY`, `LIBSH_HOME`, `LIBSH_PATH`).
+- Executing state-changing commands (`load`, `unload`, `none`) as a subprocess
+prints setup instructions explaining how to source `bin/libsh-env` in `~/.bashrc`.
+
+## Index
+
+* [libsh-env](#libsh-env)
+
+### libsh-env
+
+Interactive LibSH environment loader, switcher, and inspector.
+
+#### Example
+
+```bash
+libsh-env load auto
+libsh-env load dev
+libsh-env unload
+libsh-env status
+libsh-env env
+```
+
+#### Arguments
+
+* **$1** (string): Subcommand: `load`, `unload` (`none`), `status`, `env`, `version`, or `help`.
+* **$2** (string): Optional mode for `load`: `auto`, `dev`, `local`, `opt`, `usr`, or `<dir>`.
+
+#### Exit codes
+
+* **0**: Subcommand succeeded.
+* **1**: Unknown subcommand or requested `libsh.bash` target could not be found.
+
+#### Output on stdout
+
+* Formatted status output for `status`, variable list for `env`, or version for `version`.
+
+#### Output on stderr
+
+* Warnings when hot-swapping/unloading (`LIBSH_DIRTY=1`) or missing target paths.
 
 ---
 

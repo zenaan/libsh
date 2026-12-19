@@ -11,6 +11,8 @@
 #   3. **Static Analysis (`lint`):** Lints shell scripts via `bin/shellcheck` with automatic `libsh source` import resolution.
 #   4. **SPDX License Compliance (`reuse`):** Validates copyright and license headers via `reuse lint`.
 #
+#   > **Note:** Fails fast if LIBSH_DIRTY=1 (set by `libsh-env <unload|none>`).
+#
 #   ### Staged Index Mode (`--staged`)
 #
 #   Designed for Git `pre-commit` hooks (`bin/check-libsh --staged --strict`), `--staged`
@@ -44,7 +46,14 @@
 # @exitcode 0 All requested checks passed.
 # @exitcode 1 One or more checks failed, or invalid options/targets were supplied.
 
+if [[ "${LIBSH_DIRTY:-0}" == "1" ]]; then
+	printf 'FATAL: LIBSH_DIRTY=1 (stale declarations from an unloaded/reloaded LibSH session exist).\n' >&2
+	printf '       Open a new terminal tab (Ctrl+Shift+T) for a clean environment.\n' >&2
+	exit 1
+fi
+
 set -euo pipefail
+unset LIBSH_HOME LIBSH_PATH  # this script applies only to its own repo
 
 # Bootstrap libsh relative to this executable (supports symlinks and $PATH)
 _self="${BASH_SOURCE[0]}"

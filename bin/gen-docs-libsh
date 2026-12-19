@@ -28,6 +28,7 @@
 # @exitcode 1 Missing `shdoc`, unknown option, or stale documentation detected.
 
 set -euo pipefail
+unset LIBSH_HOME LIBSH_PATH  # this script applies only to its own repo
 
 # Bootstrap libsh relative to this executable (supports symlinks and $PATH)
 _self="${BASH_SOURCE[0]}"
@@ -152,11 +153,11 @@ if (( check_only )); then
 
 	stale=0
 	if ! cmp -s -- "$_DOCS_TMP_DIR/reference.md" "$src_root/docs/reference.md"; then
-		msg_error "docs/reference.md is out of date" "(run $APP_NAME${staged:+ --staged})"
+		msg_error "docs/reference.md is out of date" "(run $APP_NAME${staged:+ [--staged]})"
 		stale=1
 	fi
 	if ! cmp -s -- "$_DOCS_TMP_DIR/cli-apps.md" "$src_root/docs/cli-apps.md"; then
-		msg_error "docs/cli-apps.md is out of date" "(run $APP_NAME${staged:+ --staged})"
+		msg_error "docs/cli-apps.md is out of date" "(run $APP_NAME${staged:+ [--staged]})"
 		stale=1
 	fi
 	exit "$stale"
