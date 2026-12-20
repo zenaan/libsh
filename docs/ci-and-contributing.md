@@ -5,66 +5,86 @@ SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 # Local Checks, CI Workflow & Versioning Guide
 
-This guide covers how to run pre-commit checks locally, how automated GitHub Actions CI works, and how to release new versions of **LibSH**.
+This guide covers how to run pre-commit and staging checks locally, how automated GitHub Actions CI works, and how to tag and release new versions of **LibSH** and **`libsh-env`**.
 
 ---
 
 ## 1. Pre-Commit Local Checks
 
-Before pushing commits or opening a pull request, run both verification tools from the repository root:
+Before committing or pushing changes, run `./bin/check-libsh` from the repository root:
 
 ```bash
-# 1. Run ShellCheck static analysis and all isolated test suites
-./bin/check-libsh
+# Run the full verification pipeline (tests, shdoc freshness, ShellCheck, SPDX REUSE)
+./bin/check-libsh --strict
 
-# 2. Verify SPDX copyright & triple-license compliance across all files
-reuse lint
+# Pre-commit / staged-index mode: verifies ONLY staged Git index contents
+./bin/check-libsh --staged --strict
 ```
 
-### Optional: Run Specific Checks Only
-* **Static lint only:** `./bin/check-libsh --lint-only`
-* **Single file lint:** `./bin/check-libsh libsh.bash`
-* **Single test suite:** `./tests/test_circular.bash`
+### Optional: Run Individual Stages Only
+* **Unit & integration tests only:** `./bin/check-libsh test` (or `./bin/check-libsh test test_libsh-env.bash`)
+* **Documentation freshness only:** `./bin/check-libsh docs`
+* **Static lint only:** `./bin/check-libsh lint` (or `./bin/check-libsh lint bin/fob lib/core/msg.bash`)
+* **SPDX license audit only:** `./bin/check-libsh reuse`
+
+> **Note:** Both `bin/check-libsh` and `bin/gen-docs-libsh` automatically filter candidate paths through `lib/vcs/ignore.bash` (`vcs_filter_ignored`), so editor swap files (`*.swp`), backups (`*~`), and `.gitignore`d artifacts are never scanned.
 
 ---
 
 ## 2. Automated GitHub Actions CI
 
-Every push to `main` and every pull request automatically triggers `.github/workflows/ci.yml` on `ubuntu-latest`. The workflow executes three stages:
+Every push to `main` and every pull request automatically triggers `.github/workflows/ci.yml` on `ubuntu-latest` (using `actions/checkout` with `fetch-depth: 0` so commit-range checks can inspect `HEAD~1` and `origin/$GITHUB_BASE_REF`):
 
-1. **Tool Setup:** Installs `shellcheck` and `reuse` (via `pipx`).
-2. **License Audit:** Runs `reuse lint` to confirm every new or modified file has valid SPDX headers or `REUSE.toml` coverage.
-3. **Lint & Test Runner:** Runs `./bin/check-libsh` to lint all `.bash`, `.sh`, `bin/*`, `etc/*`, and `tests/*` scripts and execute every `tests/test_*.bash` suite.
+1. **REUSE Compliance Check:** Runs `fsfe/reuse-action` to confirm every tracked file has valid SPDX headers or `REUSE.toml` coverage.
+2. **Tool Setup (`shdoc`):** Builds and caches `reconquest/shdoc` (`v1.4`).
+3. **Lint, Docs Freshness & Test Suite:** Runs `./bin/check-libsh --strict --skip-reuse`, executing:
+   * All `tests/test_*.bash` suites.
+   * `bin/gen-docs-libsh check` to verify `docs/reference.md` and `docs/cli-apps.md` match `shdoc` output.
+   * `check_libsh_env_version` to emit a GitHub `::warning` annotation if `bin/libsh-env` changed without bumping `LIBSH_ENV_VERSION`.
+   * `bin/shellcheck` across all `.bash`, `.sh`, `bin/*`, `etc/*`, and `tests/*` files.
 
 ### Viewing CI Results
-* Open the **Actions** tab on GitHub (`https://github.com`) to inspect build logs.
-* Failed steps expand automatically to show the exact ShellCheck warning, REUSE file gap, or failing assertion line.
+* Open the **Actions** tab on GitHub to inspect build logs and warning annotations.
+* Failed steps expand automatically to show the exact ShellCheck warning, stale documentation diff, or failing test assertion.
 
 ---
 
 ## 3. Adding New Modules or Tests
 
 * **New library modules (`lib/<domain>/<name>.bash`):**
-  * Start with the two SPDX comment lines followed by `libsh guard && return 0`.
+  * Start with the two `# SPDX-*` comment lines, `shdoc` annotations (`# @file`, `# @brief`, `# @description`), and `libsh guard && return 0`.
   * Keep the module strict-mode (`set -euo pipefail`) and `libsh reload` friendly (guard `readonly` variables with `[[ -v VAR ]] || readonly VAR=...`).
 * **New test suites (`tests/test_<name>.bash`):**
   * Make the file executable (`chmod +x tests/test_<name>.bash`).
   * `./bin/check-libsh` automatically discovers and executes any `tests/test_*.bash` file.
 * **New dotfiles or non-code assets:**
-  * Add the file path to `REUSE.toml` if it cannot hold inline `# SPDX-*` comments.
+  * Add inline `# SPDX-*` headers where supported, or register the path in `REUSE.toml`.
 
 ---
 
 ## 4. Versioning & Tagging Releases
 
-1. Update `readonly LIBSH_VERSION="X.Y.Z"` near the top of `libsh.bash`.
-2. Run `./bin/check-libsh && reuse lint` locally.
-3. Commit and tag the release using annotated tags:
+LibSH maintains **two independent annotated tag streams** so the core loader and the `libsh-env` environment manager can evolve at their own pace:
+
+* **Core LibSH (`libsh.bash` and `lib/`):** Tagged as `vX.Y.Z` (e.g., `v0.4.0`).
+* **Environment Manager (`bin/libsh-env`):** Tagged as `libsh-env-vX.Y.Z` (e.g., `libsh-env-v0.4.0`).
+
+### Tagging a Core LibSH Release (`vX.Y.Z`)
+1. Update `LIBSH_VERSION="X.Y.Z"` near the top of `libsh.bash`.
+2. Regenerate docs if needed (`./bin/gen-docs-libsh`) and verify `./bin/check-libsh --staged --strict`.
+3. Commit and create an annotated tag:
    ```bash
-   git add libsh.bash                                      # ACTUALLY bump the version :)
-   git commit -m "chore(release): bump version to vX.Y.Z"  # use this message (separate version bumps from features, fixes etc)
-   #git tag -a vX.Y.Z -m "LibSH vX.Y.Z ..."                # use this for minor releases or quick fix point releases
-   git tag -a vX.Y.0                                       # draft a decent summary
-   git push origin main --tags                             # set it free
+   git add libsh.bash docs/reference.md
+   git commit -m "chore(release): bump LibSH version to vX.Y.Z"
+   git tag -a vX.Y.Z -m "LibSH vX.Y.Z"
+   git push origin main --follow-tags
    ```
 
+### Tagging a `libsh-env` Release (`libsh-env-vX.Y.Z`)
+1. Bump `LIBSH_ENV_VERSION="X.Y.Z"` in `bin/libsh-env` (enables automatic in-place self-upgrading for existing user installs).
+2. Regenerate CLI docs (`./bin/gen-docs-libsh`) and verify `./bin/check-libsh --staged --strict`.
+3. Tag the final commit of the release/housekeeping series and push:
+   ```bash
+   git tag -a libsh-env-vX.Y.Z -m "libsh-env X.Y.Z"
+   git push origin main --follow-tags
+   ```

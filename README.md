@@ -24,7 +24,7 @@ Motivated by yearnings (and prior years' test implementations) of and for Bash m
 * **Zero-fork runtime & near-zero startup overhead:** `libsh.bash` resolves `LIBSH_HOME` automatically via pure-Bash parameter expansion (using at most **one subshell** only when resolving symlinks or relative `..` segments), while include guards (`libsh guard && return 0`) and cached imports execute 100% in-process with zero forks.
 * **Multi-key zero-fork caching (`_LIBSH_REQ_TARGET` & `_LIBSH_LOADED`):** The first `libsh source` caches the request key, canonical path, and logical stem so every subsequent import anywhere in the dependency graph resolves immediately with **zero subshells, zero loops, and zero disk stats**.
 * **Pure-Bash canonicalization & symlink deduplication:** Resolves symlinks across directory and file components via built-in `cd -P` only when symlinks or `.`/`..` segments are present — avoiding external `realpath` forks while ensuring two symlinked paths to the same physical file are never parsed twice.
-* **Nested hierarchies & safe path handling:** Supports arbitrary folder trees (`core/`, `audio/`) alongside caller-relative imports (`libsh source --rel`), passing `--` to every `cd` and path operation so filenames starting with `-` are handled safely.
+* **Nested hierarchies & safe path handling:** Supports arbitrary folder trees (`core/`, `audio/`) alongside caller-relative imports (`libsh source --rel`), safely handling leading-dash paths across every cd and path operation.
 * **Zero-subshell circular dependency detection:** Tracks in-flight imports via an active load stack (`_LIBSH_LOADING` & `_LIBSH_LOAD_STACK`) separate from completed loads, aborting immediately with the exact import chain (e.g., `alpha.bash -> beta.bash -> alpha.bash`) and cleaning up stack state on failure.
 * **Dependency introspection & live hot-reloading:** Inspect exact chronological load order (`libsh list loaded`), view parent-to-child import trees (`libsh list tree`), or reload modified modules live during development (`libsh reload`).
 * **POSIX `.sh` support:** Defaults to `.bash` module load and falls back cleanly to `.sh`.
@@ -52,7 +52,8 @@ cd libsh
 
 # Source libsh-env, load the checkout, and install core LibSH + libsh-env into ~/.local
 . bin/libsh-env
-libsh-env load dev
+libsh-env load dev    # canonical env load
+libsh-env dev         # cozy alternative env load
 libsh install core
 
 # Or install everything (core + zudio + fob)
@@ -68,22 +69,30 @@ libsh install all
 Add the following to your `~/.bashrc` (or copy `~/.local/share/libsh/etc/libsh.bashrc`) so interactive shells load LibSH automatically (ensure `~/.local/bin` is on your `PATH`):
 
 ```bash
-# Bootstrap LibSH
-if [[ -r "\$HOME/.local/bin/libsh-env" ]]; then
-	. "\$HOME/.local/bin/libsh-env"
-	libsh-env load "\${LIBSH_MODE:-auto}"
+[[ -r "$HOME/.local/share/libsh/etc/libsh.bashrc" ]] && { . "$HOME/.local/share/libsh/etc/libsh.bashrc"; }   # Load LibSH, now!
+```
+
+```bash
+# Load LibSH, simple version:
+if [[ -r "$HOME/.local/bin/libsh-env" ]]; then
+	. "$HOME/.local/bin/libsh-env"      # load LibSH environment manager
+	#libsh_env_post_load() { ...; }     # post load hook - customize LIBSH_PATH, custom env
+	#libsh_env_post_unload() { ...; }   # post unload hook - clean up custom env
+	libsh-env init                      # load current LibSH mode
 fi
 ```
 
-*(Alternatively, if you only ever want your user install loaded directly without `libsh-env`, instead add `. "$HOME/.local/share/libsh/libsh.bash"` to `~/.bashrc`.)*
+See `~/.local/share/libsh/etc/libsh.bashrc-verbose` for alternative versions with some explanations.
 
 ### How `LIBSH_HOME` and `LIBSH_PATH` Work
-* **Automatic detection & export:** Sourcing `libsh.bash` automatically resolves `LIBSH_HOME` to the physical directory containing `libsh.bash`, initializes `LIBSH_PATH="$LIBSH_HOME/lib"`, and **exports both** into your environment.
-* **Only override `LIBSH_PATH` to add external libraries:** Because `LIBSH_HOME` and `LIBSH_PATH` are already exported automatically, leave `LIBSH_PATH` unset in your `~/.bashrc` unless you are prepending or appending your own extra library directories:
+* **Automatic detection & export:** Loading `libsh.bash` (usually via `bin/libsh-env` bootstrap) automatically resolves `LIBSH_HOME` to the physical directory containing `libsh.bash`, initializes `LIBSH_PATH="$LIBSH_HOME/lib"`, and **exports both** into your environment.
+* **Extend `LIBSH_PATH` to add your external libraries:** Extend your LibSH library with local modules by prepending or appending to `LIBSH_PATH` in `~/.bashrc` after loading LibSH. If using `libsh-env` then do this in the post load hook by declaring a shell function `libsh_env_post_load() { ...; }` in your `.bashrc`:
 
 ```bash
-# Optional: only set LIBSH_PATH if adding external library directories
-export LIBSH_PATH="$HOME/.local/share/my-bash-libs:$LIBSH_HOME/lib"
+# Optional: customize LIBSH_PATH with local/external libs:
+libsh_env_post_load() {
+	export LIBSH_PATH="$HOME/dev/my-bash-modules:$LIBSH_PATH"
+}
 ```
 
 * **Developing on LibSH itself?** See the [Developer Guide (`docs/developers.md`)](docs/developers.md) for switching between your local install, Git checkout, and clean shells (`cleanshell` / `libsh-env`).
@@ -131,7 +140,7 @@ msg_text "Ooh, it's about to get interesting.."
 ---
 
 ### 3. Production & Distributed Scripts (Standard Fallback Chain)
-For distributed apps or root/`udev` scripts that may run without an interactive `~/.bashrc`, use the standard fallback chain:
+For distributed apps or root/`udev` scripts that may run without an interactive `~/.bashrc` (and also do not need `libsh-env`), use the standard fallback chain:
 
 ```bash
 #!/usr/bin/env bash
@@ -154,9 +163,9 @@ msg_info "Starting cool encoder" "v1.0"
 
 #### Path Priority Order
 
-| Priority | Path | Managed By | Purpose |
+| Prio | Path | Managed By | Purpose |
 | :--- | :--- | :--- | :--- |
-| **1 (Highest)** | `$LIBSH_HOME` | User / Project | Active development, testing, and per-project overrides |
+| **1** | `$LIBSH_HOME` | User / Project | Active development, testing, and per-project overrides |
 | **2** | `${XDG_DATA_HOME:-$HOME/.local/share}/libsh` | User | User-installed personal libraries |
 | **3** | `/usr/local/share/libsh/` | Local Admin | Site-wide manual installs and local overrides |
 | **4** | `/opt/libsh/` | Third-Party / Admin | Self-contained bundle or root/`udev` scripts |
@@ -190,16 +199,20 @@ msg_error "Well well," "well, how the things," "cool..."
 Place `libsh guard && return 0` at the top of every library file so it can never be parsed twice. Use `libsh source` for public cross-folder modules and `libsh source --rel` for private sibling helpers (`_helper.bash`):
 
 ```bash
-# audio/faderport.bash
-libsh guard && return 0
+# audio/convert_ding.bash
 
-libsh source core/msg          # load public cross-folder dependency
-, . --rel _codecs              # load private sibling helper (audio/_codecs.bash or .sh)
+libsh guard && return 0                 # LibSH loader library re-load guard boilerplate
+
+libsh source core/msg                   # load public cross-folder dependency
+, . --rel _codecs                       # load private sibling helper (audio/_codecs.bash or .sh)
+DING="$(, locate sounds/ding.mp3)"      # locate asset "ding.mp3" in LIBSH_PATH
 
 audio_convert() {
-	msg_info "Converting track" "$1"
-	_codec_run_ffmpeg "$1"
+	msg_info "Converting track" "$1"    # print a message using core/msg function
+	_codec_run_ffmpeg "$1"              # call a function inside _codecs
 }
+
+audio_convert "$DING"
 ```
 
 #### Module Variable Scoping (`declare -g`)
@@ -214,7 +227,7 @@ In addition to the core `libsh.bash` loader and `lib/` modules, LibSH ships user
 ### Environment Manager
 | Script | Description |
 | :--- | :--- |
-| [`bin/libsh-env`](bin/libsh-env) | Interactive LibSH environment manager for users and developers — switch between `auto`, `dev`, `local`, `opt`, `usr`, and `none` across terminal tabs, inspect status, and guard against dirty shell states. |
+| [`bin/libsh-env`](bin/libsh-env) | Interactive LibSH environment manager for users and developers — switch between `auto`, `dev`, `local`, `opt`, `usr`, `dir`, `.`, `none` and a `/named/dir` across terminal tabs, inspect status, and guard against dirty shell states. |
 
 ### Audio & Hardware Utilities
 | Script | Description |

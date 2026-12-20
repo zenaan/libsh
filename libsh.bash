@@ -673,6 +673,9 @@ _libsh_install() {
         if [[ -r "${LIBSH_HOME}/etc/libsh.bashrc" ]]; then
 			_inst_file 0644 "${LIBSH_HOME}/etc/libsh.bashrc" "${share_dir}/etc/libsh.bashrc" || return 1
 		fi
+        if [[ -r "${LIBSH_HOME}/etc/libsh.bashrc-verbose" ]]; then
+			_inst_file 0644 "${LIBSH_HOME}/etc/libsh.bashrc-verbose" "${share_dir}/etc/libsh.bashrc-verbose" || return 1
+		fi
 	fi
 
 	if (( want_zudio )); then
