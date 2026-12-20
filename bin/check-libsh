@@ -63,7 +63,8 @@ _self="${BASH_SOURCE[0]}"
 
 : "${DEBUG:=0}"
 
-libsh source core/msg core/trap
+libsh source core/msg core/trap vcs/ignore
+
 msg_cmd "LIBSH_HOME=$LIBSH_HOME LIBSH_PATH=$LIBSH_PATH"
 
 run_tests() {
@@ -73,20 +74,24 @@ run_tests() {
 	local tests_dir="$root_dir/tests"
 	local -a suites=()
 	if (( $# > 0 )); then
-		local raw="" resolved=""
+		local raw="" resolved="" missing=0
 		for raw in "$@"; do
 			if [[ -f "$raw" ]]; then
 				resolved="$(readlink -f -- "$raw")"
 			elif [[ -f "$tests_dir/$raw" ]]; then
 				resolved="$(readlink -f -- "$tests_dir/$raw")"
 			else
-				msg_fatal "Test suite not found:" "$raw"
+				msg_error "Test suite not found:" "$raw"
+				missing=1
+				continue
 			fi
 			suites+=("$resolved")
 		done
+		(( missing )) && return 1
 	else
+		[[ -d "$tests_dir" ]] || msg_fatal "Tests directory not found:" "$tests_dir"
 		mapfile -d '' -t suites < <(
-			find "$tests_dir" -maxdepth 1 -type f \( -name 'test_*.bash' -o \( -name 'test_*' -perm /111 \) \) -print0 | sort -z
+			find "$tests_dir" -maxdepth 1 -type f \( -name 'test_*.bash' -o \( -name 'test_*' -perm /111 \) \) -print0 | sort -z | vcs_filter_ignored "$LIBSH_HOME" "$root_dir"
 		)
 	fi
 
@@ -135,10 +140,17 @@ run_shellcheck() {
 	if (( $# == 0 )); then
 		scan_targets=("$root_dir")
 	else
+		local missing=0
 		for raw in "$@"; do
-			resolved="$(readlink -f -- "$raw")" || msg_fatal "Path not found:" "$raw"
+			if [[ ! -e "$raw" ]]; then
+				msg_error "Path not found:" "$raw"
+				missing=1
+				continue
+			fi
+			resolved="$(readlink -f -- "$raw")"
 			scan_targets+=("$resolved")
 		done
+		(( missing )) && return 1
 	fi
 
 	local -a files=()
@@ -152,7 +164,7 @@ run_shellcheck() {
 				-name '*.sh' -o \
 				-path '*/etc/*' -o \
 				\( \( -path '*/bin/*' -o -path '*/tests/*' \) -perm /111 \) \
-			\) -print0 | sort -z
+			\) -print0 | sort -z | vcs_filter_ignored "$LIBSH_HOME" "$root_dir"
 	)
 
 	if (( ${#files[@]} == 0 )); then
@@ -235,18 +247,20 @@ check_reuse() {
 		fi
 
 		msg_info "Checking SPDX license headers on" "${#staged_files[@]} staged file(s)..."
-		if (cd -- "$root_dir" && reuse lint-file "${staged_files[@]}" >/dev/null); then
+		local reuse_out=""
+		if reuse_out="$(cd -- "$root_dir" && reuse lint-file "${staged_files[@]}" 2>&1)"; then
 			msg_info "REUSE check passed" "(staged files compliant)"
 		else
-			(cd -- "$root_dir" && reuse lint-file "${staged_files[@]}") || true
+			printf '%s\n' "$reuse_out" >&2
 			msg_fatal "REUSE compliance check failed" "add SPDX headers (and ensure any .license sidecars are staged)"
 		fi
 	else
 		msg_info "Checking SPDX license headers" "(reuse lint)..."
-		if (cd -- "$root_dir" && reuse lint >/dev/null); then
+		local reuse_out=""
+		if reuse_out="$(cd -- "$root_dir" && reuse lint 2>&1)"; then
 			msg_info "REUSE check passed" "(all files compliant)"
 		else
-			(cd -- "$root_dir" && reuse lint) || true
+			printf '%s\n' "$reuse_out" >&2
 			msg_fatal "REUSE compliance check failed" "add SPDX headers above"
 		fi
 	fi
@@ -372,7 +386,7 @@ main() {
 			fi
 
 			# 4. check reuse
-			(( skip_reuse )) || check_reuse "$strict" "$staged" "$check_root"
+			if (( ! skip_reuse )); then check_reuse "$strict" "$staged" "$check_root"; fi
 			;;
 	esac
 

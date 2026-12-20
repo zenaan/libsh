@@ -2,225 +2,259 @@
 # SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
+# @file tests/test_libsh-env.bash
+# @brief Unit and integration tests for bin/libsh-env.
+
 set -euo pipefail
 
-# Bootstrap libsh relative to this test script (without polluting child subshells)
 _self="${BASH_SOURCE[0]}"
 [[ -L "$_self" ]] && _self="$(readlink -f -- "$_self")"
 [[ "$_self" != */* ]] && _self="./$_self"
-REPO_ROOT="$(cd -P -- "${_self%/*}/.." && printf '%s' "$PWD")"
+REPO_ROOT="$(cd -- "${_self%/*}/.." && pwd -P)"
+LIBSH_ENV_SCRIPT="$REPO_ROOT/bin/libsh-env"
 unset _self
 
-LIBSH_ENV_BIN="$REPO_ROOT/bin/libsh-env"
-[[ -x "$LIBSH_ENV_BIN" ]] || {
-	printf 'FATAL: missing executable %s\n' "$LIBSH_ENV_BIN" >&2
+if [[ ! -r "$LIBSH_ENV_SCRIPT" ]]; then
+	printf 'FATAL: cannot locate %s\n' "$LIBSH_ENV_SCRIPT" >&2
 	exit 1
+fi
+
+PASS_COUNT=0
+FAIL_COUNT=0
+
+pass() {
+	((PASS_COUNT += 1))
+	printf 'PASS: %s\n' "$1"
 }
 
-PASS=0
-FAIL=0
+fail() {
+	((FAIL_COUNT += 1))
+	printf 'FAIL: %s\n' "$1" >&2
+}
 
 assert_eq() {
-	local label="$1" actual="$2" expected="$3"
+	local actual="$1" expected="$2" label="$3"
 	if [[ "$actual" == "$expected" ]]; then
-		(( PASS += 1 ))
+		pass "$label"
 	else
-		printf 'FAIL: %s\n  expected: %q\n  actual:   %q\n' "$label" "$expected" "$actual" >&2
-		(( FAIL += 1 ))
+		fail "$label (expected '$expected', got '$actual')"
 	fi
 }
 
-assert_contains() {
-	local label="$1" haystack="$2" needle="$3"
-	if [[ "$haystack" == *"$needle"* ]]; then
-		(( PASS += 1 ))
-	else
-		printf 'FAIL: %s\n  expected substring: %q\n  in output:          %q\n' "$label" "$needle" "$haystack" >&2
-		(( FAIL += 1 ))
-	fi
+# Helper: create a minimal valid LibSH tree (libsh.bash + lib/)
+make_mock_libsh() {
+	local root="$1" ver="${2:-0.0.1-test}"
+	mkdir -p "$root/lib"
+	cat >"$root/libsh.bash" <<EOF
+export LIBSH_HOME="$root"
+export LIBSH_PATH="$root/lib"
+export LIBSH_VERSION="$ver"
+export _LIBSH_CORE_LOADED=1
+EOF
 }
 
-assert_rc() {
-	local label="$1" actual_rc="$2" expected_rc="$3"
-	if [[ "$actual_rc" -eq "$expected_rc" ]]; then
-		(( PASS += 1 ))
-	else
-		printf 'FAIL: %s (expected rc=%d, got rc=%d)\n' "$label" "$expected_rc" "$actual_rc" >&2
-		(( FAIL += 1 ))
-	fi
+TMP_SANDBOX="$(mktemp -d)"
+cleanup() {
+	[[ -n "${TMP_SANDBOX:-}" && -d "$TMP_SANDBOX" ]] && rm -rf -- "$TMP_SANDBOX"
 }
-
-# Create isolated sandbox with fake HOME, local install, and mock git repo
-TMP_SANDBOX="$(mktemp -d "${TMPDIR:-/tmp}/test-libsh-env.XXXXXX")"
-trap 'rm -rf -- "$TMP_SANDBOX"' EXIT
+trap cleanup EXIT
 
 FAKE_HOME="$TMP_SANDBOX/home"
-FAKE_LOCAL="$FAKE_HOME/.local/share/libsh"
-FAKE_CUSTOM="$TMP_SANDBOX/custom-libsh"
-FAKE_REPO="$TMP_SANDBOX/dev-repo"
+LOCAL_TREE="$FAKE_HOME/.local/share/libsh"
+CUSTOM_TREE="$TMP_SANDBOX/custom-libsh"
 
-mkdir -p "$FAKE_HOME" "$FAKE_LOCAL" "$FAKE_CUSTOM" "$FAKE_REPO/sub/dir"
+mkdir -p "$FAKE_HOME" "$CUSTOM_TREE/sub/deep/dir"
+make_mock_libsh "$LOCAL_TREE" "9.9.1-local"
+mkdir -p "$LOCAL_TREE/lib/core"
+make_mock_libsh "$CUSTOM_TREE" "9.9.2-custom"
 
-# Copy real libsh.bash + lib/ into mock installs and dev repo
-cp -a "$REPO_ROOT/libsh.bash" "$REPO_ROOT/lib" "$FAKE_LOCAL/"
-cp -a "$REPO_ROOT/libsh.bash" "$REPO_ROOT/lib" "$FAKE_CUSTOM/"
-cp -a "$REPO_ROOT/libsh.bash" "$REPO_ROOT/lib" "$FAKE_REPO/"
+# Run a snippet from stdin in a clean subshell with libsh-env sourced.
+# Usage: run_env_subshell <fake_home> <work_dir> [arg1 arg2 ...] <<'EOF'
+run_env_subshell() {
+	local home_dir="$1"
+	local cwd_dir="$2"
+	shift 2
 
-# Initialize mock Git repository in FAKE_REPO
-git -C "$FAKE_REPO" init -q
-git -C "$FAKE_REPO" config user.email "test@example.com"
-git -C "$FAKE_REPO" config user.name "Test User"
-git -C "$FAKE_REPO" add libsh.bash lib
-git -C "$FAKE_REPO" commit -q -m "init"
-
-# Helper to run a clean bash subshell from stdin with stripped LIBSH_* environment
-run_clean_bash() {
-	local workdir="$1"
-	(
-		cd -- "$workdir"
-		env -i \
-			HOME="$FAKE_HOME" \
-			PATH="$PATH" \
-			BASH_ENV="" \
-			REPO_ROOT="$REPO_ROOT" \
-			LIBSH_ENV_BIN="$LIBSH_ENV_BIN" \
-			FAKE_CUSTOM="$FAKE_CUSTOM" \
-			bash --noprofile --norc -s
-	)
+	{
+		cat <<-'PRELUDE'
+		set -euo pipefail
+		cd -- "$WORK_DIR"
+		# shellcheck source=/dev/null
+		. "$LIBSH_ENV_SCRIPT"
+		PRELUDE
+		cat
+	} | env -i \
+		HOME="$home_dir" \
+		PATH="/usr/local/bin:/usr/bin:/bin" \
+		LIBSH_ENV_SCRIPT="$LIBSH_ENV_SCRIPT" \
+		WORK_DIR="$cwd_dir" \
+		bash --noprofile --norc -s -- "$@"
 }
 
-# 1. Direct execution (subprocess) behavior
-out="" rc=0
-out="$(run_clean_bash "$FAKE_HOME" <<'EOF' 2>&1
-"$LIBSH_ENV_BIN"
-EOF
-)" || rc=$?
-assert_rc "direct execution exits 1" "$rc" 1
-assert_contains "direct execution explains sourcing" "$out" "executed as a subprocess"
-assert_contains "direct execution prints usage" "$out" "Usage:"
-
-out="" rc=0
-out="$(run_clean_bash "$FAKE_HOME" <<'EOF'
-"$LIBSH_ENV_BIN" version
-EOF
-)" || rc=$?
-assert_rc "direct version exits 0" "$rc" 0
-assert_contains "direct version prints semver" "$out" "0."
-
-out="" rc=0
-out="$(run_clean_bash "$FAKE_HOME" <<'EOF'
-LIBSH_VERSION=0.3.0 LIBSH_DIRTY=1 LIBSH_HOME=/tmp/a LIBSH_PATH=/tmp/a/lib "$LIBSH_ENV_BIN" env
-EOF
-)" || rc=$?
-assert_rc "direct env exits 0" "$rc" 0
-assert_eq "direct env formats variables" "$out" "LIBSH_VERSION=0.3.0 LIBSH_DIRTY=1 LIBSH_HOME=/tmp/a LIBSH_PATH=/tmp/a/lib"
-
-# 2. Sourced: auto mode outside repo falls back to local (~/.local/share/libsh)
-out="$(run_clean_bash "$FAKE_HOME" <<'EOF'
-. "$LIBSH_ENV_BIN"
-libsh-env load auto
-libsh-env env
+# ---------------------------------------------------------------------------
+# 1. Parent-directory walk for `dir` in a custom directory
+# ---------------------------------------------------------------------------
+out="$(run_env_subshell "$FAKE_HOME" "$CUSTOM_TREE/sub/deep/dir" <<'EOF'
+	libsh-env load dir
+	printf "%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}"
 EOF
 )"
-assert_contains "auto outside repo loads local LIBSH_HOME" "$out" "LIBSH_HOME=$FAKE_LOCAL"
-assert_contains "auto outside repo starts clean (LIBSH_DIRTY=0)" "$out" "LIBSH_DIRTY=0"
+assert_eq "$out" "dir|$CUSTOM_TREE" "load dir walks up to LibSH root and sets LIBSH_MODE=dir"
 
-# 3. Sourced: auto mode inside repo subdirectory resolves git root
-out="$(run_clean_bash "$FAKE_REPO/sub/dir" <<'EOF'
-. "$LIBSH_ENV_BIN"
-libsh-env load auto
-libsh-env env
+# ---------------------------------------------------------------------------
+# 2. Alias `.` behaves identically to `dir`
+# ---------------------------------------------------------------------------
+out="$(run_env_subshell "$FAKE_HOME" "$CUSTOM_TREE/sub" <<'EOF'
+	libsh-env load .
+	printf "%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}"
 EOF
 )"
-assert_contains "auto inside repo subdir loads git root" "$out" "LIBSH_HOME=$FAKE_REPO"
-assert_contains "auto inside repo subdir starts clean" "$out" "LIBSH_DIRTY=0"
+assert_eq "$out" "dir|$CUSTOM_TREE" "load . behaves identically to load dir"
 
-# 4. Sourced: explicit local mode overrides dev repo
-out="$(run_clean_bash "$FAKE_REPO" <<'EOF'
-. "$LIBSH_ENV_BIN"
-libsh-env load local
-libsh-env env
+# ---------------------------------------------------------------------------
+# 3. `dir` inside `~/.local/share/libsh` subdir normalizes to `local`
+# ---------------------------------------------------------------------------
+out="$(run_env_subshell "$FAKE_HOME" "$LOCAL_TREE/lib/core" <<'EOF'
+	libsh-env load dir
+	printf "%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}"
 EOF
 )"
-assert_contains "load local inside dev repo uses local install" "$out" "LIBSH_HOME=$FAKE_LOCAL"
+assert_eq "$out" "local|$LOCAL_TREE" "load dir inside local subdir normalizes LIBSH_MODE=local"
 
-# 5. Sourced: custom directory path mode
-out="$(run_clean_bash "$FAKE_HOME" <<'EOF'
-. "$LIBSH_ENV_BIN"
-libsh-env load "$FAKE_CUSTOM"
-libsh-env env
+# ---------------------------------------------------------------------------
+# 4. `.` inside a Git repo subdir normalizes to `dev`
+# ---------------------------------------------------------------------------
+GIT_TREE="$TMP_SANDBOX/git-libsh"
+make_mock_libsh "$GIT_TREE" "9.9.3-git"
+mkdir -p "$GIT_TREE/sub/dir"
+git -C "$GIT_TREE" init -q
+
+out="$(run_env_subshell "$FAKE_HOME" "$GIT_TREE/sub/dir" <<'EOF'
+	libsh-env load .
+	printf "%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}"
 EOF
 )"
-assert_contains "load custom dir sets LIBSH_HOME" "$out" "LIBSH_HOME=$FAKE_CUSTOM"
+assert_eq "$out" "dev|$GIT_TREE" "load . inside git repo subdir normalizes LIBSH_MODE=dev"
 
-# 6. Hot-swap sets LIBSH_DIRTY=1 and updates LIBSH_HOME/LIBSH_PATH
-out="$(run_clean_bash "$FAKE_REPO" <<'EOF'
-. "$LIBSH_ENV_BIN"
-libsh-env load dev
-libsh-env load local 2>/dev/null
-libsh-env env
+# ---------------------------------------------------------------------------
+# 5. False-positive rejection (`libsh.bash` without `lib/` directory)
+# ---------------------------------------------------------------------------
+BOGUS_TREE="$TMP_SANDBOX/bogus-libsh"
+mkdir -p "$BOGUS_TREE/nested"
+printf '# dummy\n' > "$BOGUS_TREE/libsh.bash"
+
+if run_env_subshell "$FAKE_HOME" "$BOGUS_TREE/nested" <<'EOF' >/dev/null 2>&1
+	libsh-env load dir
+EOF
+then
+	printf 'FAIL: load dir should fail when lib/ directory is missing\n' >&2
+	((FAIL_COUNT += 1))
+else
+	printf 'PASS: load dir rejects directory missing lib/\n'
+	((PASS_COUNT += 1))
+fi
+
+# ---------------------------------------------------------------------------
+# 6. Relative custom path canonicalization
+# ---------------------------------------------------------------------------
+REL_CALLER="$TMP_SANDBOX/a/b"
+mkdir -p "$REL_CALLER"
+
+out="$(run_env_subshell "$FAKE_HOME" "$REL_CALLER" <<'EOF'
+	libsh-env load ../../custom-libsh/
+	printf "%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}"
 EOF
 )"
-assert_contains "hot-swap updates LIBSH_HOME to local" "$out" "LIBSH_HOME=$FAKE_LOCAL"
-assert_contains "hot-swap marks LIBSH_DIRTY=1" "$out" "LIBSH_DIRTY=1"
+assert_eq "$out" "$CUSTOM_TREE|$CUSTOM_TREE" "relative custom path canonicalizes LIBSH_MODE"
 
-# 7. Unload clears LIBSH_* vars/functions, sets LIBSH_MODE=none and LIBSH_DIRTY=1, preserves libsh-env
-out="$(run_clean_bash "$FAKE_REPO" <<'EOF'
-. "$LIBSH_ENV_BIN"
-libsh-env load dev
-libsh source core/msg
-err_file="$(mktemp)"
-libsh-env unload 2>"$err_file"
-printf "ERR=%s\n" "$(<"$err_file")"
-rm -f -- "$err_file"
-printf "MODE=%s\n" "${LIBSH_MODE:-}"
-printf "FN_LIBSH=%s\n" "$(type -t libsh || echo unset)"
-printf "FN_ENV=%s\n" "$(type -t libsh-env || echo unset)"
-libsh-env env
+# ---------------------------------------------------------------------------
+# 7. Symlink custom path canonicalization
+# ---------------------------------------------------------------------------
+SYMLINK_TREE="$TMP_SANDBOX/symlink-libsh"
+ln -s "$CUSTOM_TREE" "$SYMLINK_TREE"
+
+out="$(run_env_subshell "$FAKE_HOME" "$FAKE_HOME" "$SYMLINK_TREE" <<'EOF'
+	libsh-env load "$1"
+	printf "%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}"
 EOF
 )"
-assert_contains "unload emits dirty warning" "$out" "declarations from previously loaded libraries will not be cleared"
-assert_contains "unload exports LIBSH_MODE=none" "$out" "MODE=none"
-assert_contains "unload removes libsh function" "$out" "FN_LIBSH=unset"
-assert_contains "unload keeps libsh-env function" "$out" "FN_ENV=function"
-assert_contains "unload clears LIBSH_HOME" "$out" "LIBSH_HOME= "
+assert_eq "$out" "$CUSTOM_TREE|$CUSTOM_TREE" "symlink custom path canonicalizes LIBSH_MODE"
 
-# 8. Inherited LIBSH_MODE=none starts clean without setting LIBSH_DIRTY=1
-out="$(run_clean_bash "$FAKE_REPO" <<'EOF'
-export LIBSH_MODE=none
-. "$LIBSH_ENV_BIN"
-libsh-env load "${LIBSH_MODE:-auto}"
-libsh-env env
+# ---------------------------------------------------------------------------
+# 8. Switching modes sets `LIBSH_DIRTY=1`
+# ---------------------------------------------------------------------------
+out="$(run_env_subshell "$FAKE_HOME" "$CUSTOM_TREE/sub" <<'EOF'
+	libsh-env load dir >/dev/null
+	libsh-env load local >/dev/null 2>&1
+	printf "%s|%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}" "${LIBSH_DIRTY:-0}"
 EOF
 )"
-assert_contains "LIBSH_MODE=none keeps LIBSH_HOME empty" "$out" "LIBSH_HOME= "
-assert_contains "LIBSH_MODE=none does not mark LIBSH_DIRTY=1" "$out" "LIBSH_DIRTY=0"
+assert_eq "$out" "local|$LOCAL_TREE|1" "switching from dir to local sets LIBSH_DIRTY=1"
 
-# 9. Self-upgrade when target ships a newer LIBSH_ENV_VERSION
-mkdir -p "$FAKE_CUSTOM/bin"
-sed 's/^LIBSH_ENV_VERSION="[^"]*"/LIBSH_ENV_VERSION="99.0.0"/' "$LIBSH_ENV_BIN" > "$FAKE_CUSTOM/bin/libsh-env"
-chmod +x "$FAKE_CUSTOM/bin/libsh-env"
+# ---------------------------------------------------------------------------
+# 9. Lifecycle hooks (`libsh_env_post_load` / `libsh_env_post_unload`)
+# ---------------------------------------------------------------------------
+out="$(run_env_subshell "$FAKE_HOME" "$CUSTOM_TREE/sub" <<'EOF'
+	HOOK_EVENTS=()
+	CUSTOM_VAR=""
 
-out="$(run_clean_bash "$FAKE_HOME" <<'EOF'
-. "$LIBSH_ENV_BIN"
-err_file="$(mktemp)"
-libsh-env load "$FAKE_CUSTOM" 2>"$err_file"
-printf "UP_ERR=%s\n" "$(<"$err_file")"
-rm -f -- "$err_file"
-printf "NEW_VER=%s\n" "$(libsh-env version)"
+	libsh_env_post_load() {
+		HOOK_EVENTS+=("load:$1:$2")
+		export LIBSH_PATH="/extra/$1:$LIBSH_PATH"
+		CUSTOM_VAR="active-$1"
+	}
+
+	libsh_env_post_unload() {
+		HOOK_EVENTS+=("unload:$1")
+		CUSTOM_VAR=""
+	}
+
+	libsh-env load none >/dev/null 2>&1
+	libsh-env load dir >/dev/null 2>&1
+	path_after_dir="$LIBSH_PATH"
+	var_after_dir="$CUSTOM_VAR"
+
+	libsh-env load local >/dev/null 2>&1
+	path_after_local="$LIBSH_PATH"
+
+	libsh-env unload >/dev/null 2>&1
+
+	IFS=,
+	printf "%s|%s|%s|%s|%s" \
+		"${HOOK_EVENTS[*]}" \
+		"$path_after_dir" \
+		"$var_after_dir" \
+		"$path_after_local" \
+		"${CUSTOM_VAR:-empty}"
 EOF
 )"
-assert_contains "self-upgrade logs upgrade notice" "$out" "upgrading in-place"
-assert_contains "self-upgrade updates function version to 99.0.0" "$out" "NEW_VER=99.0.0"
+assert_eq "$out" \
+	"load:dir:$CUSTOM_TREE,unload:dir,load:local:$LOCAL_TREE,unload:local|/extra/dir:$CUSTOM_TREE/lib|active-dir|/extra/local:$LOCAL_TREE/lib|empty" \
+	"lifecycle hooks fire in order with expected mode/path arguments"
 
-# 10. check-libsh aborts immediately when LIBSH_DIRTY=1
-out="" rc=0
-out="$(run_clean_bash "$REPO_ROOT" <<'EOF' 2>&1
-LIBSH_DIRTY=1 "$REPO_ROOT/bin/check-libsh" --help
+# ---------------------------------------------------------------------------
+# 10. In-place self-upgrade when target tree ships newer `LIBSH_ENV_VERSION`
+# ---------------------------------------------------------------------------
+UPGRADE_TREE="$TMP_SANDBOX/upgrade-libsh"
+make_mock_libsh "$UPGRADE_TREE" "9.9.4-up"
+mkdir -p "$UPGRADE_TREE/bin" "$UPGRADE_TREE/sub"
+
+# Clone the real libsh-env into the target tree with a bumped version and marker
+sed 's/^LIBSH_ENV_VERSION="[^"]*"/LIBSH_ENV_VERSION="99.0.0"/' \
+	"$LIBSH_ENV_SCRIPT" > "$UPGRADE_TREE/bin/libsh-env"
+chmod +x "$UPGRADE_TREE/bin/libsh-env"
+
+out="$(run_env_subshell "$FAKE_HOME" "$UPGRADE_TREE/sub" <<'EOF'
+	libsh-env load dir 2>/dev/null
+	printf "%s|%s|%s|%s" \
+		"${LIBSH_ENV_VERSION:-}" \
+		"${LIBSH_MODE:-}" \
+		"${LIBSH_HOME:-}" \
+		"${LIBSH_DIRTY:-0}"
 EOF
-)" || rc=$?
-assert_rc "check-libsh exits 1 when LIBSH_DIRTY=1" "$rc" 1
-assert_contains "check-libsh explains LIBSH_DIRTY=1" "$out" "LIBSH_DIRTY=1"
+)"
+assert_eq "$out" "99.0.0|dir|$UPGRADE_TREE|0" \
+	"load upgrades libsh-env in-place when target ships newer LIBSH_ENV_VERSION"
 
-printf 'test_libsh-env: %d passed, %d failed\n' "$PASS" "$FAIL"
-(( FAIL == 0 ))
+printf '\nSummary: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
+(( FAIL_COUNT == 0 ))

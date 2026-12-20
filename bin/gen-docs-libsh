@@ -36,7 +36,7 @@ _self="${BASH_SOURCE[0]}"
 [[ "$_self" != */* ]] && _self="./$_self"
 . "${_self%/*}/../libsh.bash" && unset _self
 
-libsh source core/msg core/trap
+libsh source core/msg core/trap vcs/ignore
 
 readonly APP_NAME="${0##*/}"
 readonly REPO_ROOT="${LIBSH_HOME}"
@@ -110,7 +110,7 @@ render_lib_reference() {
 			if [[ -n "$doc" ]]; then
 				printf '\n---\n\n%s\n' "$doc"
 			fi
-		done < <(find lib -type f \( -name '*.bash' -o -name '*.sh' \) -print0 | sort -z)
+		done < <(find lib -type f \( -name '*.bash' -o -name '*.sh' \) -print0 | sort -z | vcs_filter_ignored "$REPO_ROOT" ".")
 	)
 }
 
@@ -130,7 +130,7 @@ render_cli_reference() {
 				fi
 				printf '%s\n' "$doc"
 			fi
-		done < <(find bin -maxdepth 1 -type f -perm /111 -print0 | sort -z)
+		done < <(find bin -maxdepth 1 -type f -perm /111 -print0 | sort -z | vcs_filter_ignored "$REPO_ROOT" ".")
 	)
 }
 

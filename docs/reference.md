@@ -469,3 +469,51 @@ shm_state_set "/dev/shm/zudio.vol" "0.42"
 #### Output on stderr
 
 * Error diagnostic on invalid arguments, or fatal message if the write fails.
+
+---
+
+# lib/vcs/ignore.bash
+
+Filter file path streams using active Version Control System ignore rules.
+
+## Overview
+
+Filters NUL-delimited file paths on standard input against the ignore rules
+(such as `.gitignore`) of a target VCS repository root, passing through
+all paths unchanged when no supported VCS repository is detected.
+
+Currently supports Git repositories (falling back to pass-through outside Git).
+
+## Index
+
+* [vcs_filter_ignored](#vcs_filter_ignored)
+
+### vcs_filter_ignored
+
+Filter NUL-delimited paths on stdin, omitting paths ignored by the VCS at `<repo_dir>`.
+Accepts absolute paths under `[base_dir]` or repository-relative paths (e.g. `lib/foo.bash`
+or `./lib/foo.bash`) and preserves the original input path format on stdout.
+
+#### Example
+
+```bash
+find "$root_dir" -type f -print0 | sort -z | vcs_filter_ignored "$REPO_ROOT" "$root_dir"
+find lib -type f -print0 | sort -z | vcs_filter_ignored "$REPO_ROOT"
+```
+
+#### Arguments
+
+* **$1** (string): Path to the VCS repository root (e.g. `$LIBSH_HOME`).
+* **$2** (string): Optional path prefix to strip before querying VCS ignore rules (defaults to `$1`).
+
+#### Exit codes
+
+* **0**: Filtering completed successfully.
+
+#### Input on stdin
+
+* NUL-delimited list of file paths.
+
+#### Output on stdout
+
+* NUL-delimited list of non-ignored file paths (preserving original formatting).

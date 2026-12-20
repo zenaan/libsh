@@ -107,8 +107,9 @@ Manages loading, switching, inspecting, and unloading LibSH across interactive
 shells and new terminal tabs (`Ctrl+Shift+T`) without editing `~/.bashrc`.
 
 Supports automatic Git-checkout detection (`auto`/`dev`), standard installation
-prefixes (`local`, `opt`, `usr`), custom paths, dirty-shell tracking (`LIBSH_DIRTY`),
-in-place self-upgrading when switching to a newer LibSH tree, and safe subprocess
+prefixes (`local`, `opt`, `usr`), directory-aware mode detection (`dir`/`.`),
+custom paths, dirty-shell tracking (`LIBSH_DIRTY`), in-place self-upgrading
+(of `libsh-env()`) when switching to a newer LibSH tree, and safe subprocess
 inspection via `libsh-env env`.
 
 ## Operation
@@ -121,8 +122,10 @@ to your `~/.bashrc`:
 ```bash
 # Bootstrap LibSH
 if [[ -r "\$HOME/.local/bin/libsh-env" ]]; then
-. "\$HOME/.local/bin/libsh-env"
-libsh-env load "\${LIBSH_MODE:-auto}"
+. "\$HOME/.local/bin/libsh-env"         # load LibSH environment manager
+#libsh_env_post_load() { ...; }         # post load hook - customize LIBSH_PATH, custom env
+#libsh_env_post_unload() { ...; }       # post unload hook - clean up custom env
+libsh-env load "\${LIBSH_MODE:-auto}"   # load current LibSH mode
 fi
 
 # Open a fresh, completely clean shell with no preloaded LibSH
@@ -144,20 +147,39 @@ repo root or any subdirectory resolve `git rev-parse --show-toplevel` and load
 that checkout automatically.
 - After `libsh-env load local`: new tabs force `~/.local/share/libsh` even when
 opened inside a development repository.
+- After `libsh-env load dir` (or `.`): walks up from `$PWD` to find a LibSH root;
+if it matches a standard mode (`dev`, `local`, `opt`, `usr`), sets `LIBSH_MODE`
+to that mode, otherwise sets `LIBSH_MODE=dir`.
+- After `libsh-env load <dir>`: canonicalizes `<dir>` to an absolute physical path
+and exports it as `LIBSH_MODE`, so new tabs `libsh-env load` that
+exact directory regardless of their starting `$PWD`.
 
 3. **In-Place Switching & `LIBSH_DIRTY` Safety:**
 Because Bash cannot automatically track and unset arbitrary functions, aliases,
 or `readonly` globals defined by previously sourced user libraries, unloading or
 hot-swapping an active LibSH session in the same shell marks `LIBSH_DIRTY=1`
-and prints a warning. Tooling such as pre-commit hooks (`bin/check-libsh`) can
-check `[[ "${LIBSH_DIRTY:-0}" == "1" ]]` and abort with a clear prompt to open
-a fresh terminal tab (`Ctrl+Shift+T`) for a guaranteed clean test run.
+and prints a warning. Project-local tools (`bin/check-libsh`,
+`bin/gen-docs-libsh`), and if needed then additional tooling in e.g.
+`pre-commit` hooks, can check `[[ "${LIBSH_DIRTY:-0}" == "1" ]]` and abort
+with a clear prompt to open a fresh terminal tab (`Ctrl+Shift+T`) for a
+guaranteed clean test run.
 
 4. **Subprocess vs. Sourced Execution:**
 - Executing `libsh-env env` as a standalone binary prints the exported LibSH
 environment variables (`LIBSH_VERSION`, `LIBSH_DIRTY`, `LIBSH_HOME`, `LIBSH_PATH`).
 - Executing state-changing commands (`load`, `unload`, `none`) as a subprocess
 prints setup instructions explaining how to source `bin/libsh-env` in `~/.bashrc`.
+
+5. **Lifecycle Hooks (`libsh_env_post_load` / `libsh_env_post_unload`):**
+Users can define optional shell functions in `~/.bashrc` (or any time
+before calling `libsh-env load` or `unload`) to customize `LIBSH_PATH` or clean up
+site state across initial mode loads, mode switches, and unloads:
+- `libsh_env_post_load "$LIBSH_MODE" "$LIBSH_HOME"`: Invoked after `libsh.bash`
+loads successfully (skipped for `none`). Ideal for mode-conditional
+`LIBSH_PATH` prepends/appends or site module preloading.
+- `libsh_env_post_unload "$PREV_MODE"`: Invoked immediately after
+`unload` and before switching modes, whenever an active LibSH session
+was previously loaded.
 
 ## Index
 
@@ -172,6 +194,9 @@ Interactive LibSH environment loader, switcher, and inspector.
 ```bash
 libsh-env load auto
 libsh-env load dev
+libsh-env load dir
+libsh-env load .
+libsh-env load ~/test/libsh-scratch
 libsh-env unload
 libsh-env status
 libsh-env env
@@ -180,7 +205,7 @@ libsh-env env
 #### Arguments
 
 * **$1** (string): Subcommand: `load`, `unload` (`none`), `status`, `env`, `version`, or `help`.
-* **$2** (string): Optional mode for `load`: `auto`, `dev`, `local`, `opt`, `usr`, or `<dir>`.
+* **$2** (string): Optional mode for `load`: `auto`, `dev`, `local`, `opt`, `usr`, `dir`, `.`, or `<dir>`.
 
 #### Exit codes
 
