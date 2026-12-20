@@ -130,7 +130,7 @@ _libsh_guard_varname() {
 
 # Library include-guard helper (zero-fork when already loaded, reload-friendly).
 # Usage at top of any library file:
-#   libsh_guard && return 0
+#   libsh guard && return 0
 _libsh_guard() {
 	local caller_file="" guard_var="" bash_source=""
 	_libsh_caller bash_source

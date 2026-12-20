@@ -14,7 +14,11 @@
 #
 #   libsh_env_post_load() { export LIBSH_PATH="$HOME/dev/my-modules:$LIBSH_PATH"; }
 
-_libsh_etc_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+_libsh_etc_dir="${BASH_SOURCE[0]}"
+[[ "$_libsh_etc_dir" != */* ]] && _libsh_etc_dir="./$_libsh_etc_dir"
+_libsh_etc_dir="${_libsh_etc_dir%/*}"
+[[ "$_libsh_etc_dir" == -* ]] && _libsh_etc_dir="./$_libsh_etc_dir"
+_libsh_etc_dir="$(unset CDPATH; builtin cd -P "$_libsh_etc_dir" >/dev/null 2>&1 && printf '%s\n' "$PWD")"
 _libsh_env_bin=""
 if [[ -r "$_libsh_etc_dir/../bin/libsh-env" ]]; then
 	# Raw repo checkout or /opt/libsh layout (<root>/etc/libsh.bashrc -> <root>/bin/libsh-env)

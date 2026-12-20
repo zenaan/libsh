@@ -486,5 +486,21 @@ EOF
 assert_eq "$out" "auto|$FHS_PREFIX/share/libsh" \
 	"etc/libsh.bashrc falls back to command -v libsh-env when copied standalone"
 
+# 15d. Leading-dash directory and non-empty CDPATH (without `cd --`)
+DASH_BASHRC_ROOT="$TMP_SANDBOX/-dash-bashrc-repo"
+make_mock_libsh "$DASH_BASHRC_ROOT" "9.9.8-dash-rc"
+mkdir -p "$DASH_BASHRC_ROOT/bin" "$DASH_BASHRC_ROOT/etc"
+cp "$LIBSH_ENV_SCRIPT" "$DASH_BASHRC_ROOT/bin/libsh-env"
+cp "$LIBSH_BASHRC" "$DASH_BASHRC_ROOT/etc/libsh.bashrc"
+
+out="$(CDPATH="/tmp:/var" run_bashrc_subshell "$RAW_HOME" "$TMP_SANDBOX" "./-dash-bashrc-repo/etc/libsh.bashrc" <<'EOF'
+	# shellcheck source=/dev/null
+	. "$BASHRC_FILE"
+	printf "%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}"
+EOF
+)"
+assert_eq "$out" "auto|$LOCAL_TREE" \
+	"etc/libsh.bashrc resolves leading-dash directory with CDPATH set without cd --"
+
 printf 'Summary: %d passed, %d failed\n\n' "$PASS_COUNT" "$FAIL_COUNT"
 (( FAIL_COUNT == 0 ))

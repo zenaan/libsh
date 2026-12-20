@@ -10,7 +10,10 @@ set -euo pipefail
 _SELF="${BASH_SOURCE[0]}"
 [[ -L "$_SELF" ]] && _SELF="$(readlink -f -- "$_SELF")"
 [[ "$_SELF" != */* ]] && _SELF="./$_SELF"
-PROJECT_ROOT="$(cd -P -- "${_SELF%/*}/.." && printf '%s' "$PWD")"
+_SELF_DIR="${_SELF%/*}/.."
+[[ "$_SELF_DIR" == -* ]] && _SELF_DIR="./$_SELF_DIR"
+PROJECT_ROOT="$(unset CDPATH; builtin cd -P "$_SELF_DIR" >/dev/null 2>&1 && printf '%s' "$PWD")"
+unset _SELF _SELF_DIR
 
 PASS_COUNT=0
 FAIL_COUNT=0
@@ -409,7 +412,6 @@ assert_eq "19g. Installed binary runs with LIBSH_HOME and LIBSH_PATH unset" "zud
 bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh uninstall --prefix /opt/libsh --destdir "'"$SANDBOX"'/stage"' >/dev/null
 assert_eq "19h. Uninstall removes zudio binary" "no" "$([[ -e "$SANDBOX/stage/opt/libsh/bin/zudio" ]] && echo yes || echo no)"
 assert_eq "19i. Uninstall removes share/libsh directory tree" "no" "$([[ -d "$SANDBOX/stage/opt/libsh/share/libsh" ]] && echo yes || echo no)"
-assert_eq "19j. Uninstall removes share/libsh directory tree" "no" "$([[ -d "$SANDBOX/stage/opt/libsh/share/libsh" ]] && echo yes || echo no)"
 
 printf 'Summary: %d passed, %d failed\n\n' "$PASS_COUNT" "$FAIL_COUNT"
 (( FAIL_COUNT == 0 ))
