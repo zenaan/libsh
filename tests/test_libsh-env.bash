@@ -24,12 +24,12 @@ FAIL_COUNT=0
 
 pass() {
 	((PASS_COUNT += 1))
-	printf 'PASS: %s\n' "$1"
+	printf '  [PASS]: %s\n' "$1"
 }
 
 fail() {
 	((FAIL_COUNT += 1))
-	printf 'FAIL: %s\n' "$1" >&2
+	printf '  [FAIL]: %s\n' "$1" >&2
 }
 
 assert_eq() {
@@ -148,10 +148,10 @@ if run_env_subshell "$FAKE_HOME" "$BOGUS_TREE/nested" <<'EOF' >/dev/null 2>&1
 	libsh-env load -q dir
 EOF
 then
-	printf 'FAIL: load dir should fail when lib/ directory is missing\n' >&2
+	printf '  [FAIL]: load dir should fail when lib/ directory is missing\n' >&2
 	((FAIL_COUNT += 1))
 else
-	printf 'PASS: load dir rejects directory missing lib/\n'
+	printf '  [PASS]: load dir rejects directory missing lib/\n'
 	((PASS_COUNT += 1))
 fi
 
@@ -398,15 +398,15 @@ EOF
 else
 	case "$err_bad" in
 		*"FATAL: libsh-env: unknown command or target \"bogus-subcmd\""*)
-			printf 'PASS: unknown non-directory subcommand exits non-zero with FATAL\n'
+			printf '  [PASS]: unknown non-directory subcommand exits non-zero with FATAL\n'
 			((PASS_COUNT += 1))
 			;;
 		*)
-			printf 'FAIL: unexpected stderr for unknown subcommand: %s\n' "$err_bad" >&2
+			printf '  [FAIL]: unexpected stderr for unknown subcommand: %s\n' "$err_bad" >&2
 			((FAIL_COUNT += 1))
 			;;
 	esac
 fi
 
-printf '\nSummary: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
+printf 'Summary: %d passed, %d failed\n\n' "$PASS_COUNT" "$FAIL_COUNT"
 (( FAIL_COUNT == 0 ))

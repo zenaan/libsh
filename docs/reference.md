@@ -32,25 +32,22 @@ Also exposed via the zero-friction `,` alias for `libsh` and `.` alias for
 worker_py="$(libsh locate audio/fob-out.py)"
 , list .
 , list tree
+, status
+, env
 ```
 
 #### Arguments
 
-* **$1** (string): Subcommand: `source` (`.`), `locate`, `guard`, `reload`, `list` (`ls`), `help`, or `version` (`--version`, `-V`).
+* **$1** (string): Subcommand: `source` (`.`), `locate`, `guard`, `reload`, `list` (`ls`), `install`, `uninstall`, `env`, `status`, `help`, or `version` (`--version`, `-V`).
 * **...** (any): Additional arguments passed to the chosen subcommand.
-
-#### Exit codes
-
-* **0**: Subcommand succeeded (or module already included when calling `libsh guard`).
-* **1**: Invalid subcommand, missing module/asset, circular dependency detected, or first-time `libsh guard` pass.
 
 #### Output on stdout
 
-* Canonical file path for `locate`, version string for `version`, or dependency output for `list`.
+* Canonical file path for `locate`, version string for `version`, dependency output for `list`, runtime summary for `status`, or `KEY=VALUE` pairs for `env`.
 
 #### Output on stderr
 
-* Usage hints, missing-module diagnostics, or circular dependency chains on error.
+* Usage hints, missing-module diagnostics, `libsh-env` redirect warnings, or circular dependency chains on error.
 
 
 ---

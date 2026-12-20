@@ -8,7 +8,7 @@ __libsh_complete() {
 	local cword=$COMP_CWORD
 
 	if [[ $cword -eq 1 ]]; then
-		mapfile -t COMPREPLY < <(compgen -W ". source locate guard reload list ls install uninstall help --help -h version --version -V" -- "$cur")
+		mapfile -t COMPREPLY < <(compgen -W ". source locate guard reload list ls install uninstall env status help --help -h version --version -V" -- "$cur")
 		return 0
 	fi
 
@@ -180,7 +180,7 @@ __libsh_check_complete() {
 __libsh_gen_docs_complete() {
 	local cur="${COMP_WORDS[COMP_CWORD]}"
 	if [[ "$cur" == -* ]]; then
-		mapfile -t COMPREPLY < <(compgen -W "-c --check -h --help" -- "$cur")
+		mapfile -t COMPREPLY < <(compgen -W "-c --check --staged -h --help" -- "$cur")
 	else
 		mapfile -t COMPREPLY < <(compgen -W "check help" -- "$cur")
 	fi

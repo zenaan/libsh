@@ -754,10 +754,27 @@ _libsh_uninstall() {
 	(( quiet )) || printf 'Uninstalled %d files using %s\n' "$removed" "$manifest"
 }
 
+_libsh_env() {
+	printf 'LIBSH_VERSION=%s\n' "${LIBSH_VERSION:-}"
+	printf 'LIBSH_DIRTY=%s\n'   "${LIBSH_DIRTY:-0}"
+	printf 'LIBSH_HOME=%s\n'    "${LIBSH_HOME:-}"
+	printf 'LIBSH_PATH=%s\n'    "${LIBSH_PATH:-}"
+}
+
+_libsh_status() {
+	printf 'LIBSH_VERSION:  %s\n' "${LIBSH_VERSION:-<unset>}"
+	printf 'LIBSH_HOME:     %s\n' "${LIBSH_HOME:-<unset>}"
+	printf 'LIBSH_PATH:     %s\n' "${LIBSH_PATH:-<unset>}"
+	printf 'LIBSH_DIRTY:    %s\n' "${LIBSH_DIRTY:-0}"
+	printf 'Loaded modules: %d\n' "${#_LIBSH_LOAD_ORDER[@]}"
+	printf 'Dependency edges: %d\n' "${#_LIBSH_DEPS[@]}"
+    printf "Hint: run 'libsh-env status' for bootstrap mode and saved state.\n"
+}
+
 _libsh_usage() {
     {
 		printf 'libsh %s (GNU Bash %s)\n' "$LIBSH_VERSION" "$BASH_VERSION"
-		printf 'Usage: libsh <.|source|locate|guard|reload|ls|list|install|uninstall> [sub-cmd...|args...]\n'
+        printf 'Usage: libsh <.|source|locate|guard|reload|ls|list|status|env|install|uninstall> [sub-cmd...|args...]\n'
 	} >&2
 }
 
@@ -771,15 +788,14 @@ _libsh_usage() {
 #   worker_py="$(libsh locate audio/fob-out.py)"
 #   , list .
 #   , list tree
+#   , status
+#   , env
 #
-# @arg $1 string Subcommand: `source` (`.`), `locate`, `guard`, `reload`, `list` (`ls`), `help`, or `version` (`--version`, `-V`).
+# @arg $1 string Subcommand: `source` (`.`), `locate`, `guard`, `reload`, `list` (`ls`), `install`, `uninstall`, `env`, `status`, `help`, or `version` (`--version`, `-V`).
 # @arg $@ any Additional arguments passed to the chosen subcommand.
 #
-# @stdout Canonical file path for `locate`, version string for `version`, or dependency output for `list`.
-# @stderr Usage hints, missing-module diagnostics, or circular dependency chains on error.
-#
-# @exitcode 0 Subcommand succeeded (or module already included when calling `libsh guard`).
-# @exitcode 1 Invalid subcommand, missing module/asset, circular dependency detected, or first-time `libsh guard` pass.
+# @stdout Canonical file path for `locate`, version string for `version`, dependency output for `list`, runtime summary for `status`, or `KEY=VALUE` pairs for `env`.
+# @stderr Usage hints, missing-module diagnostics, `libsh-env` redirect warnings, or circular dependency chains on error.
 libsh() {
 	if [[ $# -eq 0 ]]; then
 		_libsh_usage
@@ -795,6 +811,13 @@ libsh() {
 		list|ls)  _libsh_list   "$@" ;;
         install)   _libsh_install   "$@" ;;
 		uninstall) _libsh_uninstall "$@" ;;
+        env)       _libsh_env       "$@" ;;
+        status)    _libsh_status    "$@" ;;
+        load|unload|none|clean|init)
+            printf "WARN:  libsh: '%s' is managed by 'libsh-env' (did you mean 'libsh-env %s'?)\n" \
+				"$subcmd" "$subcmd${*:+ $*}" >&2
+			return 1
+			;;
 		help|--help|-h)
 			_libsh_usage "$@"
 			return 0
