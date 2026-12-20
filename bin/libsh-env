@@ -112,11 +112,10 @@ EOF
 }
 
 _libsh_env_print_env() {
-	printf 'LIBSH_VERSION=%s LIBSH_DIRTY=%s LIBSH_HOME=%s LIBSH_PATH=%s\n' \
-		"${LIBSH_VERSION:-}" \
-		"${LIBSH_DIRTY:-0}" \
-		"${LIBSH_HOME:-}" \
-		"${LIBSH_PATH:-}"
+	printf 'LIBSH_VERSION=%s\n' "${LIBSH_VERSION:-}"
+	printf 'LIBSH_DIRTY=%s\n'   "${LIBSH_DIRTY:-0}"
+	printf 'LIBSH_HOME=%s\n'    "${LIBSH_HOME:-}"
+	printf 'LIBSH_PATH=%s\n'    "${LIBSH_PATH:-}"
 }
 
 # Handle direct execution (not sourced)
@@ -368,13 +367,12 @@ _libsh_env_load() {
 		return 0
 	fi
 
-	(( quiet )) || printf 'INFO:  libsh-env: attempting to load mode "%s"\n' "$mode" >&2
-
 	local target_dir=""
 	if ! target_dir="$(_libsh_env_resolve_dir "$mode")"; then
 		if [[ "$mode" == "auto" ]]; then
 			export LIBSH_MODE="auto"
 			_libsh_env_save_mode "$LIBSH_MODE"
+			(( quiet )) || printf 'INFO:  libsh-env: no LibSH installation found for mode "auto"\n' >&2
 			return 0
 		fi
 		printf 'FATAL: libsh-env: cannot locate libsh.bash for mode "%s"\n' "$mode" >&2
@@ -417,6 +415,9 @@ _libsh_env_load() {
 	_libsh_env_save_mode "$LIBSH_MODE"
 	# shellcheck source=/dev/null
 	. "$target_dir/libsh.bash"
+
+	(( quiet )) || printf 'INFO:  libsh-env: loaded mode "%s" (%s) from %s\n' \
+		"$LIBSH_MODE" "${LIBSH_VERSION:-unknown}" "$LIBSH_HOME" >&2
 
 	# Run post mode change load hook function if defined, skipped for `none`
 	if declare -F libsh_env_post_load >/dev/null; then
@@ -474,6 +475,7 @@ libsh-env() {
 			_libsh_env_load "$@"
 			;;
 		status)
+			printf 'libsh-env:     %s\n' "$LIBSH_ENV_VERSION"
 			printf 'LIBSH_MODE:    %s\n' "${LIBSH_MODE:-<unset> (saved: $(_libsh_env_default_mode))}"
 			printf 'LIBSH_VERSION: %s\n' "${LIBSH_VERSION:-<not loaded>}"
 			printf 'LIBSH_HOME:    %s\n' "${LIBSH_HOME:-<not loaded>}"
