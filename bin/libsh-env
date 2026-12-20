@@ -83,15 +83,16 @@
 #        `unload` and before switching modes, whenever an active LibSH session
 #        was previously loaded.
 
-LIBSH_ENV_VERSION="0.3.0"
+LIBSH_ENV_VERSION="0.4.0"
 
 _libsh_env_usage() {
 	cat >&2 <<'EOF'
 libsh-env - LibSH environment manager for users and developers
 
 Usage:
-  libsh-env load [-q|--quiet] [auto|dev|local|opt|usr|dir|.|<dir>]   Load or switch LibSH (default: auto)
+  libsh-env [load] [-q|--quiet] [auto|dev|local|opt|usr|dir|.|<dir>]   Load or switch LibSH (default mode: auto)
 
+  libsh-env init            Restore saved mode (or auto) quietly
   libsh-env unload | none   Unload LibSH from current shell (WARN: LIBSH_DIRTY=1)
   libsh-env status          Show human-readable mode, paths, and dirty state
   libsh-env env             Print LIBSH_* environment variables (works un-sourced)
@@ -154,12 +155,12 @@ to your ~/.bashrc:
 
 Then manage your environment anytime (inherited by <Ctrl+Shift+T> tabs) using the
 `libsh-env()` shell function:
-  libsh-env load dev          # Use current git checkout
-  libsh-env load local        # Use ~/.local/share/libsh
-  libsh-env load dir          # Use LibSH tree containing PWD (alias: .)
-  libsh-env load /tmp/libsh   # Use LibSH tree located at /tmp/libsh
-  libsh-env unload            # Unload LibSH (sets LIBSH_MODE=none for new tabs)
-  libsh-env status            # Inspect active mode, paths, and LIBSH_DIRTY
+  libsh-env [load] dev          # Use current git checkout (tries git rev-parse walk up)
+  libsh-env [load] local        # Use ~/.local/share/libsh
+  libsh-env [load] dir          # Use LibSH tree containing PWD (alias: .)
+  libsh-env [load] /tmp/libsh   # Use LibSH tree located at /tmp/libsh
+  libsh-env unload              # Unload LibSH (sets LIBSH_MODE=none for new tabs)
+  libsh-env status              # Inspect active mode, paths, and LIBSH_DIRTY
 
 Switching and unloading libsh environment exports LIBSH_DIRTY=1
 
@@ -429,14 +430,17 @@ _libsh_env_load() {
 #   libsh-env load
 #   libsh-env load --quiet auto
 #   libsh-env load dev
+#   libsh-env load .
+#   libsh-env .
 #   libsh-env load dir
 #   libsh-env load ~/test/libsh-scratch
+#   libsh-env ~/test/libsh-scratch
 #   libsh-env unload
 #   libsh-env status
 #   libsh-env env
 #
 # @arg $1 string Subcommand: `load`, `unload` (`none`), `status`, `env`, `version`, or `help`.
-# @arg $2 string Optional `-q` | `--quiet` flag (for `load`), or mode: `auto`, `dev`, `local`, `opt`, `usr`, `dir` (`.`), or `<dir>`.
+# @arg $2 string Optional `-q` | `--quiet` flag (for `load`), or mode: `auto`, `dev`, `local`, `opt`, `usr`, `dir` (`.`), or `<dir>`. Note: `load` may be omitted.
 # @arg $3 string Optional mode when `$2` is `-q` | `--quiet`.
 #
 # @stdout Formatted status output for `status`, variable list for `env`, or version for `version`.
@@ -449,6 +453,9 @@ libsh-env() {
 	shift || true
 
 	case "$cmd" in
+		-q|--quiet|auto|dev|local|opt|usr|dir|.)
+			_libsh_env_load "$cmd" "$@"
+			;;
 		init)
 			local init_mode=""
 			init_mode="$(_libsh_env_default_mode)"
@@ -483,9 +490,13 @@ libsh-env() {
 			_libsh_env_usage
 			;;
 		*)
-			printf 'FATAL: libsh-env: unknown command "%s"\n' "$cmd" >&2
-			_libsh_env_usage
-			return 1
+			if [[ -d "$cmd" ]]; then
+				_libsh_env_load "$cmd" "$@"
+			else
+				printf 'FATAL: libsh-env: unknown command or target "%s"\n' "$cmd" >&2
+				_libsh_env_usage
+				return 1
+			fi
 			;;
 	esac
 }
@@ -495,12 +506,14 @@ __libsh_env_complete() {
 	local cword=$COMP_CWORD
 
 	if [[ $cword -eq 1 ]]; then
-		mapfile -t COMPREPLY < <(compgen -W "load unload none status env version --version -V help --help -h" -- "$cur")
+		mapfile -t COMPREPLY < <(compgen -W "load init unload none status env version --version -V help --help -h -q --quiet auto dev local opt usr dir ." -- "$cur")
+		compopt -o dirnames 2>/dev/null || true
 		return 0
 	fi
 
-	if [[ "${COMP_WORDS[1]}" == "load" ]]; then
-		local prev="${COMP_WORDS[cword - 1]}"
+	local first="${COMP_WORDS[1]}"
+	local prev="${COMP_WORDS[cword - 1]}"
+	if [[ "$first" == "load" ]]; then
 		if [[ $cword -eq 2 || ( $cword -eq 3 && ( "$prev" == "-q" || "$prev" == "--quiet" ) ) ]]; then
 			local opts="auto dev local opt usr dir . none"
 			[[ $cword -eq 2 ]] && opts="-q --quiet $opts"
@@ -508,6 +521,10 @@ __libsh_env_complete() {
 			compopt -o dirnames 2>/dev/null || true
 			return 0
 		fi
+	elif [[ ( "$first" == "-q" || "$first" == "--quiet" ) && $cword -eq 2 ]]; then
+		mapfile -t COMPREPLY < <(compgen -W "auto dev local opt usr dir . none" -- "$cur")
+		compopt -o dirnames 2>/dev/null || true
+		return 0
 	fi
 }
 

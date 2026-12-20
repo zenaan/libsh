@@ -348,5 +348,53 @@ EOF
 )"
 assert_eq "$out" "none|<unset>|0" "fresh tab after libsh-env none starts clean via init"
 
+# ---------------------------------------------------------------------------
+# 14. Top-level shorthand `libsh-env <mode|.|dir>` (without explicit `load`)
+# ---------------------------------------------------------------------------
+# 14a. `libsh-env .` walks up and sets LIBSH_MODE=dir
+out="$(run_env_subshell "$FAKE_HOME" "$CUSTOM_TREE/sub" <<'EOF'
+	libsh-env . >/dev/null 2>&1
+	printf "%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}"
+EOF
+)"
+assert_eq "$out" "dir|$CUSTOM_TREE" "top-level 'libsh-env .' loads dir mode"
+
+# 14b. `libsh-env dev` inside Git repo loads dev mode
+out="$(run_env_subshell "$FAKE_HOME" "$GIT_TREE/sub/dir" <<'EOF'
+	libsh-env dev >/dev/null 2>&1
+	printf "%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}"
+EOF
+)"
+assert_eq "$out" "dev|$GIT_TREE" "top-level 'libsh-env dev' loads dev mode"
+
+# 14c. `libsh-env -q <relative_dir>` loads and canonicalizes custom path
+out="$(run_env_subshell "$FAKE_HOME" "$REL_CALLER" <<'EOF'
+	libsh-env -q ../../custom-libsh/
+	printf "%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}"
+EOF
+)"
+assert_eq "$out" "$CUSTOM_TREE|$CUSTOM_TREE" "top-level 'libsh-env -q <dir>' canonicalizes custom path"
+
+# 14d. Unknown non-directory command fails with FATAL diagnostic
+err_bad=""
+if err_bad="$(run_env_subshell "$FAKE_HOME" "$FAKE_HOME" 2>&1 >/dev/null <<'EOF'
+	libsh-env bogus-subcmd
+EOF
+)"; then
+	printf 'FAIL: unknown subcommand should exit non-zero\n' >&2
+	((FAIL_COUNT += 1))
+else
+	case "$err_bad" in
+		*"FATAL: libsh-env: unknown command or target \"bogus-subcmd\""*)
+			printf 'PASS: unknown non-directory subcommand exits non-zero with FATAL\n'
+			((PASS_COUNT += 1))
+			;;
+		*)
+			printf 'FAIL: unexpected stderr for unknown subcommand: %s\n' "$err_bad" >&2
+			((FAIL_COUNT += 1))
+			;;
+	esac
+fi
+
 printf '\nSummary: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
 (( FAIL_COUNT == 0 ))

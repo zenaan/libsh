@@ -195,8 +195,11 @@ Interactive LibSH environment loader, switcher, and inspector.
 libsh-env load
 libsh-env load --quiet auto
 libsh-env load dev
+libsh-env load .
+libsh-env .
 libsh-env load dir
 libsh-env load ~/test/libsh-scratch
+libsh-env ~/test/libsh-scratch
 libsh-env unload
 libsh-env status
 libsh-env env
@@ -205,7 +208,7 @@ libsh-env env
 #### Arguments
 
 * **$1** (string): Subcommand: `load`, `unload` (`none`), `status`, `env`, `version`, or `help`.
-* **$2** (string): Optional `-q` | `--quiet` flag (for `load`), or mode: `auto`, `dev`, `local`, `opt`, `usr`, `dir` (`.`), or `<dir>`.
+* **$2** (string): Optional `-q` | `--quiet` flag (for `load`), or mode: `auto`, `dev`, `local`, `opt`, `usr`, `dir` (`.`), or `<dir>`. Note: `load` may be omitted.
 * **$3** (string): Optional mode when `$2` is `-q` | `--quiet`.
 
 #### Exit codes
