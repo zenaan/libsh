@@ -126,6 +126,6 @@ EOF
 assert_eq "7a. shm_state_set exits with code 91 on write failure" "91" "$rc"
 assert_contains "7b. shm_state_set emits FATAL message on write failure" "FATAL: shm/state shm_state_set(): could not write state '1.0' to '$UNWRITABLE_PATH'." "$RUN_OUT"
 
-printf '\nSummary: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
+printf 'Summary: %d passed, %d failed\n\n' "$PASS_COUNT" "$FAIL_COUNT"
 (( FAIL_COUNT == 0 ))
 

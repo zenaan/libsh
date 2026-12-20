@@ -118,5 +118,5 @@ else
 	assert_eq "4. yaml_lint rejects unassigned_button_led: toggle" "rejected" "rejected"
 fi
 
-printf '\nSummary: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
+printf 'Summary: %d passed, %d failed\n\n' "$PASS_COUNT" "$FAIL_COUNT"
 (( FAIL_COUNT == 0 ))

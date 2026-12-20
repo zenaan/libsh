@@ -184,6 +184,6 @@ run_msg '
 '
 assert_eq "14. _MSG_THEME is unset after module initialization" "clean" "$RUN_OUT"
 
-printf '\nSummary: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
+printf 'Summary: %d passed, %d failed\n\n' "$PASS_COUNT" "$FAIL_COUNT"
 (( FAIL_COUNT == 0 ))
 

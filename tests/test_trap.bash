@@ -109,6 +109,6 @@ assert_eq "5b. SIGINT runs the EXIT cleanup stack" "int-cleaned" "$RUN_OUT"
 run_trap 'trap_on_exit ""'
 assert_eq "6. trap_on_exit rejects empty function name" "1" "$rc"
 
-printf '\nSummary: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
+printf 'Summary: %d passed, %d failed\n\n' "$PASS_COUNT" "$FAIL_COUNT"
 (( FAIL_COUNT == 0 ))
 

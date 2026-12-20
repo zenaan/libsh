@@ -20,10 +20,10 @@ assert_eq() {
 	local expected="$2"
 	local label="$3"
 	if [[ "$actual" == "$expected" ]]; then
-		printf 'PASS: %s\n' "$label"
+		printf '  [PASS]: %s\n' "$label"
 		((PASS_COUNT += 1))
 	else
-		printf 'FAIL: %s (expected %q, got %q)\n' "$label" "$expected" "$actual" >&2
+		printf '  [FAIL]: %s (expected %q, got %q)\n' "$label" "$expected" "$actual" >&2
 		((FAIL_COUNT += 1))
 	fi
 }
@@ -110,5 +110,5 @@ assert_eq "$out" 	"$PLAIN_DIR/lib/core/msg.bash,$PLAIN_DIR/lib/core/.msg.bash.sw
 # ---------------------------------------------------------------------------
 # Summary
 # ---------------------------------------------------------------------------
-printf '\nResults: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
+printf 'Results: %d passed, %d failed\n\n' "$PASS_COUNT" "$FAIL_COUNT"
 (( FAIL_COUNT == 0 ))
