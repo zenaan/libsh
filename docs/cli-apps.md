@@ -104,37 +104,43 @@ LibSH environment manager for users and developers.
 ## Overview
 
 Manages loading, switching, inspecting, and unloading LibSH across interactive
-shells and new terminal tabs (`Ctrl+Shift+T`) without editing `~/.bashrc`.
+shells and new terminal tabs (`Ctrl+Shift+T`) without editing `~/.bashrc` each
+time you change the LibSH mode.
 
 Supports automatic Git-checkout detection (`auto`/`dev`), standard installation
 prefixes (`local`, `opt`, `usr`), directory-aware mode detection (`dir`/`.`),
-custom paths, dirty-shell tracking (`LIBSH_DIRTY`), in-place self-upgrading
-(of `libsh-env()`) when switching to a newer LibSH tree, and safe subprocess
-inspection via `libsh-env env`.
+custom paths (`../my/libsh`), dirty-shell tracking (`LIBSH_DIRTY`), in-place
+self-upgrading (of `libsh-env()`) when switching to a newer LibSH tree, and safe
+subprocess inspection via `libsh-env env`.
 
 ## Operation
 
 1. **Shell Integration (`~/.bashrc`):**
-To enable LibSH environment management, add one of the 2 snippets from
-`~/.local/share/libsh/etc/libsh.bashrc` (or `etc/libsh.bashrc` in the repo)
-to your `~/.bashrc` e.g:
+To enable LibSH environment management, in `~/.bashrc` source `etc/libsh.bashrc`
+from your install prefix or repo checkout (it automatically locates its paired
+`bin/libsh-env`):
 
 ```bash
-# Bootstrap LibSH
-if [[ -r "$HOME/.local/bin/libsh-env" ]]; then
-. "$HOME/.local/bin/libsh-env"     # load LibSH environment manager
-#libsh_env_post_load() { ...; }     # post load hook - customize LIBSH_PATH, custom env
+. ~/.local/share/libsh/etc/libsh.bashrc   # Installed to ~/.local, just load it thanks
+. ~/dev/libsh/etc/libsh.bashrc            # Repo at ~/dev/libsh, just load it thanks
+```
+
+```bash
+# Alternatively, customize ~/.bashrc pre-loading of LibSH in your shells:
+#libsh_env_post_load() { export LIBSH_PATH="HOME/dev/my-modules:LIBSH_PATH"; }
 #libsh_env_post_unload() { ...; }   # post unload hook - clean up custom env
-libsh-env init                      # load current LibSH mode
+if [[ -r "$HOME/.local/bin/libsh-env" ]]; then
+. "$HOME/.local/bin/libsh-env"   # load LibSH environment manager
+libsh-env init                   # load current LibSH mode
 fi
 
 # Open a fresh, completely clean shell with no preloaded LibSH (without altering saved state)
 alias cleanshell='exec env -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY LIBSH_MODE=none bash'
 ```
 
-Sourcing `bin/libsh-env` defines the `libsh-env` shell function in the
+(When sourced, `bin/libsh-env` defines the `libsh-env` shell function in the
 current shell environment and registers interactive tab-completion for
-`libsh-env`.
+`libsh-env`.)
 
 2. **Tab Inheritance (`Ctrl+Shift+T`):**
 `libsh-env` exports `LIBSH_MODE` into the active shell's environment. When you

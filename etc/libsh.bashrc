@@ -1,11 +1,37 @@
-# DO NOT EDIT - changes to this file will be overwritten on upgrade.
-# In your .bashrc, either source this file, or copy the lines below, to auto-load LibSH.
+# SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
+# SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
+# shellcheck shell=bash
 
-# Bootstrap LibSH
-if [[ -r "$HOME/.local/bin/libsh-env" ]]; then
+# DO NOT EDIT - changes to this file will be overwritten on upgrade.
+
+# In your .bashrc, source this file or copy the lines below to load LibSH in
+# new shells; use `libsh-env` to unload and load LibSH from your current shell
+# and all new shells, and to switch between LibSH installs and/or LibSH
+# checkouts.
+#
+# To customize LIBSH_PATH, define `libsh_env_post_load` in your .bashrc before
+# sourcing this file (or in a copied snippet before calling `libsh-env init`):
+#
+#   libsh_env_post_load() { export LIBSH_PATH="$HOME/dev/my-modules:$LIBSH_PATH"; }
+
+_libsh_etc_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+_libsh_env_bin=""
+if [[ -r "$_libsh_etc_dir/../bin/libsh-env" ]]; then
+	# Raw repo checkout or /opt/libsh layout (<root>/etc/libsh.bashrc -> <root>/bin/libsh-env)
+	_libsh_env_bin="$_libsh_etc_dir/../bin/libsh-env"
+elif [[ "$_libsh_etc_dir" == */share/libsh/etc && -r "${_libsh_etc_dir%/share/libsh/etc}/bin/libsh-env" ]]; then
+	# FHS prefix install (<prefix>/share/libsh/etc/libsh.bashrc -> <prefix>/bin/libsh-env)
+	_libsh_env_bin="${_libsh_etc_dir%/share/libsh/etc}/bin/libsh-env"
+elif command -v libsh-env >/dev/null 2>&1; then
+	_libsh_env_bin="$(command -v libsh-env)"
+fi
+unset _libsh_etc_dir
+
+if [[ -n "$_libsh_env_bin" ]]; then
 	# shellcheck source=/dev/null
-	. "$HOME/.local/bin/libsh-env"      # load LibSH environment manager
+	. "$_libsh_env_bin"                 # load LibSH environment manager
 	#libsh_env_post_load() { ...; }     # post load hook - customize LIBSH_PATH, custom env
 	#libsh_env_post_unload() { ...; }   # post unload hook - clean up custom env
 	libsh-env init                      # load current LibSH mode
 fi
+unset _libsh_env_bin

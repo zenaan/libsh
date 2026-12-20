@@ -408,5 +408,83 @@ else
 	esac
 fi
 
+# ---------------------------------------------------------------------------
+# 15. `etc/libsh.bashrc` self-discovery across raw repo, FHS prefix, and PATH
+# ---------------------------------------------------------------------------
+LIBSH_BASHRC="$REPO_ROOT/etc/libsh.bashrc"
+
+run_bashrc_subshell() {
+	local home_dir="$1"
+	local cwd_dir="$2"
+	local bashrc_file="$3"
+	local extra_path="${4:-}"
+
+	{
+		cat <<-'PRELUDE'
+		set -euo pipefail
+		unset CDPATH
+		cd "$WORK_DIR" >/dev/null
+		PRELUDE
+		cat
+	} | env -i \
+		HOME="$home_dir" \
+		PATH="${extra_path:+$extra_path:}/usr/local/bin:/usr/bin:/bin" \
+		BASHRC_FILE="$bashrc_file" \
+		WORK_DIR="$cwd_dir" \
+		bash --noprofile --norc -s
+}
+
+# 15a. Raw repo / tarball layout (<root>/etc/libsh.bashrc -> <root>/bin/libsh-env)
+RAW_HOME="$TMP_SANDBOX/raw-home"
+mkdir -p "$RAW_HOME/.local/share"
+ln -s "$LOCAL_TREE" "$RAW_HOME/.local/share/libsh"
+
+RAW_REPO="$TMP_SANDBOX/raw-repo"
+make_mock_libsh "$RAW_REPO" "9.9.6-raw"
+mkdir -p "$RAW_REPO/bin" "$RAW_REPO/etc" "$RAW_REPO/sub"
+cp "$LIBSH_ENV_SCRIPT" "$RAW_REPO/bin/libsh-env"
+cp "$LIBSH_BASHRC" "$RAW_REPO/etc/libsh.bashrc"
+
+out="$(run_bashrc_subshell "$RAW_HOME" "$RAW_REPO/sub" "$RAW_REPO/etc/libsh.bashrc" <<'EOF'
+	libsh_env_post_load() { export LIBSH_PATH="/raw-hook:$LIBSH_PATH"; }
+	# shellcheck source=/dev/null
+	. "$BASHRC_FILE"
+	printf "%s|%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}" "${LIBSH_PATH:-}"
+EOF
+)"
+assert_eq "$out" "auto|$LOCAL_TREE|/raw-hook:$LOCAL_TREE/lib" \
+	"etc/libsh.bashrc resolves sibling ../bin/libsh-env in raw repo layout and runs hook"
+
+# 15b. FHS prefix install (<prefix>/share/libsh/etc/libsh.bashrc -> <prefix>/bin/libsh-env, not in PATH)
+FHS_HOME="$TMP_SANDBOX/fhs-home"
+FHS_PREFIX="$FHS_HOME/.local"
+make_mock_libsh "$FHS_PREFIX/share/libsh" "9.9.7-fhs"
+mkdir -p "$FHS_PREFIX/bin" "$FHS_PREFIX/share/libsh/etc"
+cp "$LIBSH_ENV_SCRIPT" "$FHS_PREFIX/bin/libsh-env"
+cp "$LIBSH_BASHRC" "$FHS_PREFIX/share/libsh/etc/libsh.bashrc"
+
+out="$(run_bashrc_subshell "$FHS_HOME" "$FHS_HOME" "$FHS_PREFIX/share/libsh/etc/libsh.bashrc" <<'EOF'
+	# shellcheck source=/dev/null
+	. "$BASHRC_FILE"
+	printf "%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}"
+EOF
+)"
+assert_eq "$out" "auto|$FHS_PREFIX/share/libsh" \
+	"etc/libsh.bashrc resolves <prefix>/bin/libsh-env in FHS layout without PATH"
+
+# 15c. Standalone etc/libsh.bashrc fallback via `command -v libsh-env`
+STANDALONE_ETC="$TMP_SANDBOX/standalone-etc"
+mkdir -p "$STANDALONE_ETC"
+cp "$LIBSH_BASHRC" "$STANDALONE_ETC/libsh.bashrc"
+
+out="$(run_bashrc_subshell "$FHS_HOME" "$FHS_HOME" "$STANDALONE_ETC/libsh.bashrc" "$FHS_PREFIX/bin" <<'EOF'
+	# shellcheck source=/dev/null
+	. "$BASHRC_FILE"
+	printf "%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}"
+EOF
+)"
+assert_eq "$out" "auto|$FHS_PREFIX/share/libsh" \
+	"etc/libsh.bashrc falls back to command -v libsh-env when copied standalone"
+
 printf 'Summary: %d passed, %d failed\n\n' "$PASS_COUNT" "$FAIL_COUNT"
 (( FAIL_COUNT == 0 ))

@@ -3,73 +3,115 @@
 # shellcheck shell=bash
 
 
-# A. Bootstrap LibSH - single-liner for a LibSH git repo at `~/libsh`.
+# A. To customize LIBSH_PATH, define the post-load hook function in ~/.bashrc before
+#    sourcing `{libsh_dir}/etc/libsh.bashrc` (or before calling `libsh-env init`):
 #
-#. ~/libsh/etc/libsh.bashrc
+#    libsh_env_post_load() { export LIBSH_PATH="$HOME/dev/my-modules:$LIBSH_PATH"; }
 
 
-# B. Bootstrap LibSH - standard "safe" single-line version for local LibSH install.
+# Examples - pick one below (`libsh-env` is not useful for scripts.)
+
+
+# B. For shells or ~/.bashrc - one-liner bootstrap (auto-locates paired `bin/libsh-env`):
 #
-#[[ -r "$HOME/.local/share/libsh/etc/libsh.bashrc" ]] && { . "$HOME/.local/share/libsh/etc/libsh.bashrc"; }
-
-
-# C. Bootstrap LibSH - single-liner for a LibSH git repo/unzip at `/opt/libsh`.
+#    source ~/dev/libsh/etc/libsh.bashrc                  # git repo at ~/dev/libsh
+#    source ~/.local/share/libsh/etc/libsh.bashrc         # installed to ~/.local
+#    source /opt/libsh/etc/libsh.bashrc                   # repo/unzip at /opt/libsh
+#    source /usr/share/libsh/etc/libsh.bashrc             # system install
 #
-#. /opt/libsh/etc/libsh.bashrc
-
-
-# D. Bootstrap LibSH - completely clean shell when mode is `none`.
+#    Or load `libsh-env` directly in an interactive shell or custom ~/.bashrc block:
 #
-# When active mode (from $LIBSH_MODE or saved XDG state) is `none`, the shell
-# starts 100% pure with zero `libsh-env` function or completions loaded.
+#    source ~/dev/libsh/bin/libsh-env && libsh-env init   # git repo at ~/dev/libsh
+#    source ~/.local/bin/libsh-env && libsh-env init      # installed to ~/.local
+#    source /opt/libsh/bin/libsh-env && libsh-env init    # repo/unzip at /opt/libsh
+#    source /usr/bin/libsh-env && libsh-env init          # system install
+
+
+# C. For scripts, source libsh - load without `libsh-env`:
 #
-# (If you want `libsh-env` available inside a `none` shell so you can later
-# run `libsh-env load dev`, use Option E below, or A, B or C above instead.)
+#    source ~/dev/libsh/libsh.bash                        # git repo at ~/dev/libsh
+#    source ~/.local/share/libsh/libsh.bash               # installed to ~/.local
+#    source "$HOME/.local/share/libsh/libsh.bash"         # installed to ~/.local
+#    source /opt/libsh/libsh.bash                         # repo/unzip at `/opt/libsh`.
+#    source /usr/share/libsh/libsh.bash                   # system install
+
+
+# D. For scripts distributed publicly and for root/udev scripts, use the standard
+#    fallback chain:
 #
-#_libsh_saved_mode=""
-#[[ -r "${XDG_STATE_HOME:-$HOME/.local/state}/libsh/mode" ]] && \
-#	IFS= read -r _libsh_saved_mode < "${XDG_STATE_HOME:-$HOME/.local/state}/libsh/mode"
-#if [[ "${LIBSH_MODE:-${_libsh_saved_mode:-auto}}" != "none" && -r "$HOME/.local/bin/libsh-env" ]]; then
-#	. "$HOME/.local/bin/libsh-env"      # load LibSH environment manager
-#	#libsh_env_post_load() { ...; }     # post load hook - customize LIBSH_PATH, custom env
-#	#libsh_env_post_unload() { ...; }   # post unload hook - clean up custom env
-#	libsh-env init                      # load current LibSH mode
-#fi
-#unset _libsh_saved_mode
+#    # Standard fallback chain for distributed apps and root/udev scripts
+#    # shellcheck source=/dev/null
+#    . "${LIBSH_HOME:-${XDG_DATA_HOME:-${HOME:+$HOME/.local/share}}/libsh}/libsh.bash" 2>/dev/null \
+#      || . "/usr/local/share/libsh/libsh.bash" 2>/dev/null \
+#      || . "/opt/libsh/libsh.bash" 2>/dev/null \
+#      || . "/usr/share/libsh/libsh.bash" \
+#      || exit 1
 
 
-# E. Bootstrap LibSH - always keep shell function `libsh-env load` available,
-# even when LIBSH_MODE=none
+# E. Advanced .bashrc LibSH usage example: load LibSH but after `libsh-env` sets mode to
+#    none then new shells (including new terminal tabs) have a completely clean shell.
 #
-# (For a completely clean shell without even `libsh-env` shell function and its
-# completions, see Option D above instead.)
+#    In this example, when in a shell and you set the LibSH mode to `none` with
+#    `libsh-env none`, new shells start 100% pure with neither the `libsh-env` function
+#    nor its completions loaded.
 #
-# shellcheck source=/dev/null
-if [[ -r "$HOME/.local/bin/libsh-env" ]]; then
-	. "$HOME/.local/bin/libsh-env"   # load LibSH environment manager
+#    If you later want `libsh` or `libsh-env` inside a `none` shell, you must source
+#    either `libsh.bash` or `bin/libsh-env` correspondingly.
+#
+#    _libsh_saved_mode=""
+#    [[ -r "${XDG_STATE_HOME:-$HOME/.local/state}/libsh/mode" ]] && \
+#    	IFS= read -r _libsh_saved_mode < "${XDG_STATE_HOME:-$HOME/.local/state}/libsh/mode"
+#    if [[ "${LIBSH_MODE:-${_libsh_saved_mode:-auto}}" != "none" && -r "$HOME/.local/bin/libsh-env" ]]; then
+#    	. "$HOME/.local/bin/libsh-env"      # load LibSH environment manager
+#    	#libsh_env_post_load() { ...; }     # post load hook - customize LIBSH_PATH, custom env
+#    	#libsh_env_post_unload() { ...; }   # post unload hook - clean up custom env
+#    	libsh-env init                      # load current LibSH mode
+#    fi
+#    unset _libsh_saved_mode
 
-	# Optional: customize LIBSH_PATH (or load site modules) after every `libsh-env load`.
-	# Only runs when LibSH loads successfully (skipped for `none`).
-	# Arguments: $1 = effective LIBSH_MODE, $2 = LIBSH_HOME
-	# libsh_env_post_load() {
-	# 	case "$1" in
-	# 		dev)
-	# 			export LIBSH_PATH="$HOME/dev/my/my-bash-libs:$LIBSH_PATH"
-	# 			;;
-	# 		local|opt|usr)
-	# 			export LIBSH_PATH="$LIBSH_PATH:$HOME/.local/share/my-bash-libs"
-	# 			;;
-	# 	esac
-	# }
 
-	# Optional: clean up custom state when LibSH is unloaded or before switching.
-	# Arguments: $1 = previous LIBSH_MODE
-	# libsh_env_post_unload() {
-	# 	unset MY_CUSTOM_LIB_VAR
-	# }
-
-	libsh-env init   # load current LibSH mode
-fi
-
-# Open a fresh, completely clean shell with no preloaded LibSH (without altering saved state)
-alias cleanshell='exec env -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY LIBSH_MODE=none bash'
+# F. Advanced/expanded example of `{libsh_dir}/etc/libsh.bashrc`:
+#
+#    _libsh_etc_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+#    _libsh_env_bin=""
+#    if [[ -r "$_libsh_etc_dir/../bin/libsh-env" ]]; then
+#    	_libsh_env_bin="$_libsh_etc_dir/../bin/libsh-env"
+#    elif [[ "$_libsh_etc_dir" == */share/libsh/etc && -r "${_libsh_etc_dir%/share/libsh/etc}/bin/libsh-env" ]]; then
+#    	_libsh_env_bin="${_libsh_etc_dir%/share/libsh/etc}/bin/libsh-env"
+#    elif command -v libsh-env >/dev/null 2>&1; then
+#    	_libsh_env_bin="$(command -v libsh-env)"
+#    fi
+#    unset _libsh_etc_dir
+#
+#    if [[ -n "$_libsh_env_bin" ]]; then
+#    	# shellcheck source=/dev/null
+#    	. "$_libsh_env_bin"   # load LibSH environment manager
+#
+#    	# Optional: customize LIBSH_PATH (or load site modules) after every `libsh-env load`.
+#    	# Only runs when LibSH loads successfully (skipped for `none`).
+#    	# Arguments: $1 = effective LIBSH_MODE, $2 = LIBSH_HOME
+#    	# libsh_env_post_load() {
+#    	# 	case "$1" in
+#    	# 		dev)
+#    	# 			export LIBSH_PATH="$HOME/dev/my/my-bash-libs:$LIBSH_PATH"
+#    	# 			export MY_CUSTOM_LIB_VAR="something useful"
+#    	# 			;;
+#    	# 		local|opt|usr)
+#    	# 			export LIBSH_PATH="$LIBSH_PATH:$HOME/.local/share/my-bash-libs"
+#    	# 			export MY_CUSTOM_LIB_VAR="something important"
+#    	# 			;;
+#    	# 	esac
+#    	# }
+#
+#    	# Optional: clean up custom state when LibSH is unloaded or before switching.
+#    	# Arguments: $1 = previous LIBSH_MODE
+#    	# libsh_env_post_unload() {
+#    	# 	unset MY_CUSTOM_LIB_VAR
+#    	# }
+#
+#    	libsh-env init   # load current LibSH mode
+#    fi
+#    unset _libsh_env_bin
+#
+#    # Open a fresh, completely clean shell with no preloaded LibSH (without altering saved state)
+#    alias cleanshell='exec env -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY LIBSH_MODE=none bash'

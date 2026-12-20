@@ -6,37 +6,43 @@
 # @brief LibSH environment manager for users and developers.
 # @description
 #   Manages loading, switching, inspecting, and unloading LibSH across interactive
-#   shells and new terminal tabs (`Ctrl+Shift+T`) without editing `~/.bashrc`.
+#   shells and new terminal tabs (`Ctrl+Shift+T`) without editing `~/.bashrc` each
+#   time you change the LibSH mode.
 #
 #   Supports automatic Git-checkout detection (`auto`/`dev`), standard installation
 #   prefixes (`local`, `opt`, `usr`), directory-aware mode detection (`dir`/`.`),
-#   custom paths, dirty-shell tracking (`LIBSH_DIRTY`), in-place self-upgrading
-#   (of `libsh-env()`) when switching to a newer LibSH tree, and safe subprocess
-#   inspection via `libsh-env env`.
+#   custom paths (`../my/libsh`), dirty-shell tracking (`LIBSH_DIRTY`), in-place
+#   self-upgrading (of `libsh-env()`) when switching to a newer LibSH tree, and safe
+#   subprocess inspection via `libsh-env env`.
 #
 #   ## Operation
 #
 #   1. **Shell Integration (`~/.bashrc`):**
-#      To enable LibSH environment management, add one of the 2 snippets from
-#      `~/.local/share/libsh/etc/libsh.bashrc` (or `etc/libsh.bashrc` in the repo)
-#      to your `~/.bashrc` e.g:
+#      To enable LibSH environment management, in `~/.bashrc` source `etc/libsh.bashrc`
+#      from your install prefix or repo checkout (it automatically locates its paired
+#      `bin/libsh-env`):
 #
 #      ```bash
-#      # Bootstrap LibSH
+#      . ~/.local/share/libsh/etc/libsh.bashrc   # Installed to ~/.local, just load it thanks
+#      . ~/dev/libsh/etc/libsh.bashrc            # Repo at ~/dev/libsh, just load it thanks
+#      ```
+#
+#      ```bash
+#      # Alternatively, customize ~/.bashrc pre-loading of LibSH in your shells:
+#      #libsh_env_post_load() { export LIBSH_PATH="HOME/dev/my-modules:LIBSH_PATH"; }
+#      #libsh_env_post_unload() { ...; }   # post unload hook - clean up custom env
 #      if [[ -r "$HOME/.local/bin/libsh-env" ]]; then
-#      	. "$HOME/.local/bin/libsh-env"     # load LibSH environment manager
-#      	#libsh_env_post_load() { ...; }     # post load hook - customize LIBSH_PATH, custom env
-#      	#libsh_env_post_unload() { ...; }   # post unload hook - clean up custom env
-#      	libsh-env init                      # load current LibSH mode
+#      	. "$HOME/.local/bin/libsh-env"   # load LibSH environment manager
+#      	libsh-env init                   # load current LibSH mode
 #      fi
 #
 #      # Open a fresh, completely clean shell with no preloaded LibSH (without altering saved state)
 #      alias cleanshell='exec env -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY LIBSH_MODE=none bash'
 #      ```
 #
-#      Sourcing `bin/libsh-env` defines the `libsh-env` shell function in the
+#      (When sourced, `bin/libsh-env` defines the `libsh-env` shell function in the
 #      current shell environment and registers interactive tab-completion for
-#      `libsh-env`.
+#      `libsh-env`.)
 #
 #   2. **Tab Inheritance (`Ctrl+Shift+T`):**
 #      `libsh-env` exports `LIBSH_MODE` into the active shell's environment. When you
@@ -90,24 +96,25 @@ _libsh_env_usage() {
 libsh-env - LibSH environment manager for users and developers
 
 Usage:
-  libsh-env [load] [-q|--quiet] [auto|dev|local|opt|usr|dir|.|<dir>]   Load or switch LibSH (default mode: auto)
+  libsh-env [load] [-q|--quiet] [auto|dev|local|opt|usr|dir|.|<dir>]   Load/switch LibSH (default mode: auto)
 
-  libsh-env init            Restore saved mode (or auto) quietly
-  libsh-env unload | none   Unload LibSH from current shell (WARN: LIBSH_DIRTY=1)
-  libsh-env status          Show human-readable mode, paths, and dirty state
-  libsh-env env             Print LIBSH_* environment variables (works un-sourced)
-  libsh-env version         Show libsh-env version
-  libsh-env help            Show this help
+  libsh-env init      Restore saved mode (or auto) quietly
+  libsh-env unload    Unload LibSH, exports LIBSH_MODE=none LIBSH_DIRTY=1
+  libsh-env status    Show human-readable mode, paths, and dirty state
+  libsh-env env       Print LIBSH_* environment variables (works un-sourced)
+  libsh-env version   Show libsh-env version
+  libsh-env help      Show this help
 
-Modes:
-  auto   Load from current Git repo if inside LibSH, else local -> opt -> usr (default)
-  dev    Load from current Git repo root (via git rev-parse --show-toplevel)
-  local  Load from ~/.local/share/libsh
-  opt    Load from /opt/libsh
-  usr    Load from /usr/local/share/libsh or /usr/share/libsh
-  dir|.  Walk up from PWD to find LibSH; sets matching standard mode or LIBSH_MODE=dir
-  <dir>  Load from custom directory (canonicalized to an absolute path)
-  none   Clean shell with no LibSH loaded (persists to new terminal tabs)
+Modes: (mode is persisted so new shells and terminal tabs start with the chosen mode)
+  auto     Load LibSH from current Git repo if inside one, else local -> opt -> usr; (`load` default)
+  dev      Load LibSH from current Git repo (via git rev-parse --show-toplevel)
+  local    Load LibSH from ~/.local/share/libsh (default `libsh install` target)
+  opt      Load LibSH from /opt/libsh
+  usr      Load LibSH from /usr/local/share/libsh or /usr/share/libsh
+  dir|.    Walk up from PWD to find LibSH; sets matching standard mode or LIBSH_MODE=dir
+  <dir/>   Load from custom directory (canonicalized to an absolute path)
+
+  none|clean|unload   Unload LibSH, exports LIBSH_MODE=none LIBSH_DIRTY=1
 EOF
 }
 
@@ -137,19 +144,19 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
 			cat >&2 <<'EOF'
 WARNING: 'libsh-env' was executed as a subprocess, so it cannot modify your shell.
 
-To enable LibSH environment management, add the snippet from
-  ~/.local/share/libsh/etc/libsh.bashrc  (or etc/libsh.bashrc in the repo)
-to your ~/.bashrc:
+To enable LibSH environment management, add one of these to ~/.bashrc:
+  . ~/.local/share/libsh/etc/libsh.bashrc   # Installed to ~/.local, just load it thanks
+  . ~/dev/libsh/etc/libsh.bashrc            # Repo at ~/dev/libsh, just load it thanks
 
-  # Bootstrap LibSH
+  # Alternatively, customize ~/.bashrc pre-loading of LibSH in your shells:
+  #libsh_env_post_load() { export LIBSH_PATH="$HOME/dev/my-modules:$LIBSH_PATH"; }
+  #libsh_env_post_unload() { ...; }         # post unload hook - clean up custom env
   if [[ -r "$HOME/.local/bin/libsh-env" ]]; then
   	. "$HOME/.local/bin/libsh-env"      # load LibSH environment manager
-  	#libsh_env_post_load() { ...; }     # post load hook - customize LIBSH_PATH, custom env
-  	#libsh_env_post_unload() { ...; }   # post unload hook - clean up custom env
   	libsh-env init                      # load current LibSH mode
   fi
 
-  # Open a fresh, completely clean shell with no preloaded LibSH (without altering saved state)
+  # Open a fresh, completely clean shell with no preloaded LibSH, without altering saved mode
   alias cleanshell='exec env -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY LIBSH_MODE=none bash'
 
 Then manage your environment anytime (inherited by <Ctrl+Shift+T> tabs) using the
@@ -161,7 +168,9 @@ Then manage your environment anytime (inherited by <Ctrl+Shift+T> tabs) using th
   libsh-env unload              # Unload LibSH (sets LIBSH_MODE=none for new tabs)
   libsh-env status              # Inspect active mode, paths, and LIBSH_DIRTY
 
-Switching and unloading libsh environment exports LIBSH_DIRTY=1
+Switching and unloading libsh environment exports LIBSH_DIRTY=1, LIBSH_MODE=none.  Since
+exported env vars to new shells is unpredictable, LibSH persists the chosen mode via the
+filesystem at ${XDG_STATE_HOME:-$HOME/.local/state}/libsh/mode
 
 EOF
 			_libsh_env_usage
@@ -229,7 +238,7 @@ _libsh_env_unload() {
 
 	if (( was_loaded )); then
 		export LIBSH_DIRTY=1
-		printf 'WARN:  libsh-env: LibSH unloaded, but declarations from previously loaded libraries will not be cleared (LIBSH_DIRTY=1).\n' >&2
+		printf 'WARN:  libsh-env: LibSH unloaded, but declarations from previously loaded libraries will not be cleared, LIBSH_DIRTY=1 is exported.\n' >&2
 		printf '       Open a new terminal tab (Ctrl+Shift+T) if you need a guaranteed clean environment.\n' >&2
 		# Run post unload hook function if defined (if LibSH was previously loaded)
 		if declare -F libsh_env_post_unload >/dev/null; then
