@@ -115,20 +115,20 @@ inspection via `libsh-env env`.
 ## Operation
 
 1. **Shell Integration (`~/.bashrc`):**
-To enable LibSH environment management, add the snippet from
+To enable LibSH environment management, add one of the 2 snippets from
 `~/.local/share/libsh/etc/libsh.bashrc` (or `etc/libsh.bashrc` in the repo)
-to your `~/.bashrc`:
+to your `~/.bashrc` e.g:
 
 ```bash
 # Bootstrap LibSH
 if [[ -r "\$HOME/.local/bin/libsh-env" ]]; then
-. "\$HOME/.local/bin/libsh-env"         # load LibSH environment manager
-#libsh_env_post_load() { ...; }         # post load hook - customize LIBSH_PATH, custom env
-#libsh_env_post_unload() { ...; }       # post unload hook - clean up custom env
-libsh-env load "\${LIBSH_MODE:-auto}"   # load current LibSH mode
+. "\$HOME/.local/bin/libsh-env"     # load LibSH environment manager
+#libsh_env_post_load() { ...; }     # post load hook - customize LIBSH_PATH, custom env
+#libsh_env_post_unload() { ...; }   # post unload hook - clean up custom env
+libsh-env init                      # load current LibSH mode
 fi
 
-# Open a fresh, completely clean shell with no preloaded LibSH
+# Open a fresh, completely clean shell with no preloaded LibSH (without altering saved state)
 alias cleanshell='exec env -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY LIBSH_MODE=none bash'
 ```
 
@@ -192,10 +192,10 @@ Interactive LibSH environment loader, switcher, and inspector.
 #### Example
 
 ```bash
-libsh-env load auto
+libsh-env load
+libsh-env load --quiet auto
 libsh-env load dev
 libsh-env load dir
-libsh-env load .
 libsh-env load ~/test/libsh-scratch
 libsh-env unload
 libsh-env status
@@ -205,7 +205,8 @@ libsh-env env
 #### Arguments
 
 * **$1** (string): Subcommand: `load`, `unload` (`none`), `status`, `env`, `version`, or `help`.
-* **$2** (string): Optional mode for `load`: `auto`, `dev`, `local`, `opt`, `usr`, `dir`, `.`, or `<dir>`.
+* **$2** (string): Optional `-q` | `--quiet` flag (for `load`), or mode: `auto`, `dev`, `local`, `opt`, `usr`, `dir` (`.`), or `<dir>`.
+* **$3** (string): Optional mode when `$2` is `-q` | `--quiet`.
 
 #### Exit codes
 

@@ -17,20 +17,20 @@
 #   ## Operation
 #
 #   1. **Shell Integration (`~/.bashrc`):**
-#      To enable LibSH environment management, add the snippet from
+#      To enable LibSH environment management, add one of the 2 snippets from
 #      `~/.local/share/libsh/etc/libsh.bashrc` (or `etc/libsh.bashrc` in the repo)
-#      to your `~/.bashrc`:
+#      to your `~/.bashrc` e.g:
 #
 #      ```bash
 #      # Bootstrap LibSH
 #      if [[ -r "\$HOME/.local/bin/libsh-env" ]]; then
-#      	. "\$HOME/.local/bin/libsh-env"         # load LibSH environment manager
-#      	#libsh_env_post_load() { ...; }         # post load hook - customize LIBSH_PATH, custom env
-#      	#libsh_env_post_unload() { ...; }       # post unload hook - clean up custom env
-#      	libsh-env load "\${LIBSH_MODE:-auto}"   # load current LibSH mode
+#      	. "\$HOME/.local/bin/libsh-env"     # load LibSH environment manager
+#      	#libsh_env_post_load() { ...; }     # post load hook - customize LIBSH_PATH, custom env
+#      	#libsh_env_post_unload() { ...; }   # post unload hook - clean up custom env
+#      	libsh-env init                      # load current LibSH mode
 #      fi
 #
-#      # Open a fresh, completely clean shell with no preloaded LibSH
+#      # Open a fresh, completely clean shell with no preloaded LibSH (without altering saved state)
 #      alias cleanshell='exec env -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY LIBSH_MODE=none bash'
 #      ```
 #
@@ -83,14 +83,14 @@
 #        `unload` and before switching modes, whenever an active LibSH session
 #        was previously loaded.
 
-LIBSH_ENV_VERSION="0.1.0"
+LIBSH_ENV_VERSION="0.3.0"
 
 _libsh_env_usage() {
 	cat >&2 <<'EOF'
 libsh-env - LibSH environment manager for users and developers
 
 Usage:
-  libsh-env load [auto|dev|local|opt|usr|dir|.|<dir>]   Load or switch LibSH (default: auto)
+  libsh-env load [-q|--quiet] [auto|dev|local|opt|usr|dir|.|<dir>]   Load or switch LibSH (default: auto)
 
   libsh-env unload | none   Unload LibSH from current shell (WARN: LIBSH_DIRTY=1)
   libsh-env status          Show human-readable mode, paths, and dirty state
@@ -142,14 +142,14 @@ To enable LibSH environment management, add the snippet from
 to your ~/.bashrc:
 
   # Bootstrap LibSH
-  if [[ -r "\$HOME/.local/bin/libsh-env" ]]; then
-  	. "\$HOME/.local/bin/libsh-env"         # load LibSH environment manager
-  	#libsh_env_post_load() { ...; }         # post load hook - customize LIBSH_PATH, custom env
-  	#libsh_env_post_unload() { ...; }       # post unload hook - clean up custom env
-  	libsh-env load "\${LIBSH_MODE:-auto}"   # load current LibSH mode
+  if [[ -r "$HOME/.local/bin/libsh-env" ]]; then
+  	. "$HOME/.local/bin/libsh-env"      # load LibSH environment manager
+  	#libsh_env_post_load() { ...; }     # post load hook - customize LIBSH_PATH, custom env
+  	#libsh_env_post_unload() { ...; }   # post unload hook - clean up custom env
+  	libsh-env init                      # load current LibSH mode
   fi
 
-  # Open a fresh, completely clean shell with no preloaded LibSH
+  # Open a fresh, completely clean shell with no preloaded LibSH (without altering saved state)
   alias cleanshell='exec env -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY LIBSH_MODE=none bash'
 
 Then manage your environment anytime (inherited by <Ctrl+Shift+T> tabs) using the
@@ -169,6 +169,39 @@ EOF
 			;;
 	esac
 fi
+
+# Return path to persistent XDG state file for LIBSH_MODE
+_libsh_env_state_file() {
+	printf '%s/libsh/mode\n' "${XDG_STATE_HOME:-$HOME/.local/state}"
+}
+
+# Persist active LIBSH_MODE to XDG state file
+_libsh_env_save_mode() {
+	local mode="$1"
+	local state_file="" state_dir=""
+	state_file="$(_libsh_env_state_file)"
+	state_dir="${state_file%/*}"
+	mkdir -p "$state_dir" 2>/dev/null || return 0
+	printf '%s\n' "$mode" > "$state_file" 2>/dev/null || true
+}
+
+# Resolve effective startup mode: inherited LIBSH_MODE env > XDG state file > "auto"
+_libsh_env_default_mode() {
+	if [[ -n "${LIBSH_MODE:-}" ]]; then
+		printf '%s\n' "$LIBSH_MODE"
+		return 0
+	fi
+	local state_file="" saved=""
+	state_file="$(_libsh_env_state_file)"
+	if [[ -r "$state_file" ]]; then
+		IFS= read -r saved < "$state_file" || true
+		if [[ -n "$saved" ]]; then
+			printf '%s\n' "$saved"
+			return 0
+		fi
+	fi
+	printf 'auto\n'
+}
 
 # Unload active LibSH core state and completions from the current shell.
 # Sets LIBSH_DIRTY=1 if LibSH (or any user modules) was previously loaded.
@@ -207,13 +240,15 @@ _libsh_env_unload() {
 
 # Canonicalize a directory path (resolving symlinks)
 _libsh_env_canon() {
-	(cd -- "$1" 2>/dev/null && pwd -P)
+	local target="$1"
+	[[ "$target" == -* ]] && target="./$target"
+	(unset CDPATH; builtin cd -P "$target" >/dev/null 2>&1 && printf '%s\n' "$PWD")
 }
 
 # Walk up from $1 (default: $PWD) looking for a valid LibSH root (libsh.bash + lib/)
 _libsh_env_walk_up() {
-	local dir=""
-	dir="$(_libsh_env_canon "${1:-$PWD}")" || return 1
+	local dir="${1:-$PWD}"
+	dir="$(_libsh_env_canon "$dir")" || return 1
 
 	while [[ -n "$dir" ]]; do
 		if [[ -r "$dir/libsh.bash" && -d "$dir/lib" ]]; then
@@ -313,19 +348,32 @@ _libsh_env_ver_gt() {
 
 # Load or switch LibSH environment for a given mode
 _libsh_env_load() {
+	local quiet=0
+	while (( $# > 0 )); do
+		case "$1" in
+			-q|--quiet) quiet=1; shift ;;
+			--)         shift; break ;;
+			*)          break ;;
+		esac
+	done
+
 	local mode="${1:-auto}"
 	[[ "$mode" == "." ]] && mode="dir"
 
 	if [[ "$mode" == "none" ]]; then
 		_libsh_env_unload
 		export LIBSH_MODE="none"
+		_libsh_env_save_mode "$LIBSH_MODE"
 		return 0
 	fi
+
+	(( quiet )) || printf 'INFO:  libsh-env: attempting to load mode "%s"\n' "$mode" >&2
 
 	local target_dir=""
 	if ! target_dir="$(_libsh_env_resolve_dir "$mode")"; then
 		if [[ "$mode" == "auto" ]]; then
 			export LIBSH_MODE="auto"
+			_libsh_env_save_mode "$LIBSH_MODE"
 			return 0
 		fi
 		printf 'FATAL: libsh-env: cannot locate libsh.bash for mode "%s"\n' "$mode" >&2
@@ -339,8 +387,11 @@ _libsh_env_load() {
 		effective_mode="$target_dir"
 	fi
 
-	# Self-upgrade check if target ships a newer bin/libsh-env (guarded against loops)
+	# Self-upgrade check if target ships a newer bin/libsh-env (repo/custom or prefix install)
 	local candidate_env="$target_dir/bin/libsh-env"
+	if [[ ! -r "$candidate_env" && "$target_dir" == */share/libsh ]]; then
+		candidate_env="${target_dir%/share/libsh}/bin/libsh-env"
+	fi
 	if [[ -z "${_LIBSH_ENV_RELOADING:-}" && -r "$candidate_env" ]]; then
 		local cand_ver=""
 		cand_ver="$(sed -n 's/^LIBSH_ENV_VERSION="\([^"]*\)"/\1/p' "$candidate_env" | head -n1)"
@@ -351,13 +402,18 @@ _libsh_env_load() {
 			# shellcheck source=/dev/null
 			. "$candidate_env"
 			unset _LIBSH_ENV_RELOADING
-			_libsh_env_load "$mode"
+			if (( quiet )); then
+				_libsh_env_load --quiet "$mode"
+			else
+				_libsh_env_load "$mode"
+			fi
 			return $?
 		fi
 	fi
 
 	_libsh_env_unload
 	export LIBSH_MODE="$effective_mode"
+	_libsh_env_save_mode "$LIBSH_MODE"
 	# shellcheck source=/dev/null
 	. "$target_dir/libsh.bash"
 
@@ -370,17 +426,18 @@ _libsh_env_load() {
 # @description Interactive LibSH environment loader, switcher, and inspector.
 #
 # @example
-#   libsh-env load auto
+#   libsh-env load
+#   libsh-env load --quiet auto
 #   libsh-env load dev
 #   libsh-env load dir
-#   libsh-env load .
 #   libsh-env load ~/test/libsh-scratch
 #   libsh-env unload
 #   libsh-env status
 #   libsh-env env
 #
 # @arg $1 string Subcommand: `load`, `unload` (`none`), `status`, `env`, `version`, or `help`.
-# @arg $2 string Optional mode for `load`: `auto`, `dev`, `local`, `opt`, `usr`, `dir`, `.`, or `<dir>`.
+# @arg $2 string Optional `-q` | `--quiet` flag (for `load`), or mode: `auto`, `dev`, `local`, `opt`, `usr`, `dir` (`.`), or `<dir>`.
+# @arg $3 string Optional mode when `$2` is `-q` | `--quiet`.
 #
 # @stdout Formatted status output for `status`, variable list for `env`, or version for `version`.
 # @stderr Warnings when hot-swapping/unloading (`LIBSH_DIRTY=1`) or missing target paths.
@@ -392,15 +449,25 @@ libsh-env() {
 	shift || true
 
 	case "$cmd" in
+		init)
+			local init_mode=""
+			init_mode="$(_libsh_env_default_mode)"
+			if [[ "$init_mode" != "none" ]]; then
+				_libsh_env_load --quiet "$init_mode"
+			else
+				export LIBSH_MODE="none"
+			fi
+			;;
 		unload|none|clean)
 			_libsh_env_unload
 			export LIBSH_MODE="none"
+			_libsh_env_save_mode "$LIBSH_MODE"
 			;;
 		load)
-			_libsh_env_load "${1:-auto}"
+			_libsh_env_load "$@"
 			;;
 		status)
-			printf 'LIBSH_MODE:    %s\n' "${LIBSH_MODE:-<unset>}"
+			printf 'LIBSH_MODE:    %s\n' "${LIBSH_MODE:-<unset> (saved: $(_libsh_env_default_mode))}"
 			printf 'LIBSH_VERSION: %s\n' "${LIBSH_VERSION:-<not loaded>}"
 			printf 'LIBSH_HOME:    %s\n' "${LIBSH_HOME:-<not loaded>}"
 			printf 'LIBSH_PATH:    %s\n' "${LIBSH_PATH:-<not loaded>}"
@@ -432,10 +499,15 @@ __libsh_env_complete() {
 		return 0
 	fi
 
-	if [[ "${COMP_WORDS[1]}" == "load" && $cword -eq 2 ]]; then
-		mapfile -t COMPREPLY < <(compgen -W "auto dev local opt usr dir . none" -- "$cur")
-		compopt -o dirnames 2>/dev/null || true
-		return 0
+	if [[ "${COMP_WORDS[1]}" == "load" ]]; then
+		local prev="${COMP_WORDS[cword - 1]}"
+		if [[ $cword -eq 2 || ( $cword -eq 3 && ( "$prev" == "-q" || "$prev" == "--quiet" ) ) ]]; then
+			local opts="auto dev local opt usr dir . none"
+			[[ $cword -eq 2 ]] && opts="-q --quiet $opts"
+			mapfile -t COMPREPLY < <(compgen -W "$opts" -- "$cur")
+			compopt -o dirnames 2>/dev/null || true
+			return 0
+		fi
 	fi
 }
 

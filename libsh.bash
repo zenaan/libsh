@@ -46,7 +46,8 @@ _libsh_resolve_path() {
 
 	# Canonicalise intermediate directory symlinks and relative segments (.. / .)
 	if [[ "$dir" != /* || "$dir" == *..* || "$dir" == *./* || -L "$dir" ]]; then
-		dir="$(cd -P -- "$dir" 2>/dev/null && printf '%s' "$PWD")" || return 1
+        [[ "$dir" == -* ]] && dir="./$dir"
+		dir="$(unset CDPATH; cd -P "$dir" 2>/dev/null && printf '%s' "$PWD")" || return 1
 	fi
 
 	_libsh_resolve_path_out="${dir}/${base}"
@@ -502,7 +503,8 @@ _libsh_find_module_dir() {
 		[[ -z "$search_dir" ]] && continue
 		candidate="${search_dir%/}/${req}"
 		if [[ -d "$candidate" ]]; then
-			_libsh_find_module_dir_out="$(cd -P -- "$candidate" 2>/dev/null && printf '%s' "$PWD")" || return 1
+            [[ "$candidate" == -* ]] && candidate="./$candidate"
+			_libsh_find_module_dir_out="$(unset CDPATH; cd -P "$candidate" 2>/dev/null && printf '%s' "$PWD")" || return 1
 			return 0
 		fi
 	done

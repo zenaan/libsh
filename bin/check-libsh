@@ -248,7 +248,7 @@ check_reuse() {
 
 		msg_info "Checking SPDX license headers on" "${#staged_files[@]} staged file(s)..."
 		local reuse_out=""
-		if reuse_out="$(cd -- "$root_dir" && reuse lint-file "${staged_files[@]}" 2>&1)"; then
+		if reuse_out="$(unset CDPATH; cd "$root_dir" && reuse lint-file "${staged_files[@]}" 2>&1)"; then
 			msg_info "REUSE check passed" "(staged files compliant)"
 		else
 			printf '%s\n' "$reuse_out" >&2
@@ -257,11 +257,48 @@ check_reuse() {
 	else
 		msg_info "Checking SPDX license headers" "(reuse lint)..."
 		local reuse_out=""
-		if reuse_out="$(cd -- "$root_dir" && reuse lint 2>&1)"; then
+		if reuse_out="$(cd "$root_dir" && reuse lint 2>&1)"; then
 			msg_info "REUSE check passed" "(all files compliant)"
 		else
 			printf '%s\n' "$reuse_out" >&2
 			msg_fatal "REUSE compliance check failed" "add SPDX headers above"
+		fi
+	fi
+}
+
+check_libsh_env_version() {
+	local root_dir="${1:-$LIBSH_HOME}"
+
+	git -C "$LIBSH_HOME" rev-parse --verify HEAD >/dev/null 2>&1 || return 0
+	[[ -r "$root_dir/bin/libsh-env" ]] || return 0
+
+	local base_ref="HEAD"
+	if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+		if [[ -n "${GITHUB_BASE_REF:-}" ]] && git -C "$LIBSH_HOME" rev-parse --verify "origin/${GITHUB_BASE_REF}" >/dev/null 2>&1; then
+			base_ref="$(git -C "$LIBSH_HOME" merge-base "origin/${GITHUB_BASE_REF}" HEAD 2>/dev/null || printf 'HEAD~1')"
+		elif git -C "$LIBSH_HOME" rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+			base_ref="HEAD~1"
+		fi
+	fi
+
+	local base_env=""
+	base_env="$(git -C "$LIBSH_HOME" show "${base_ref}:bin/libsh-env" 2>/dev/null)" || return 0
+
+	# Skip if bin/libsh-env has no diff against the baseline revision
+	if cmp -s <(printf '%s\n' "$base_env") "$root_dir/bin/libsh-env"; then
+		return 0
+	fi
+
+	local base_ver="" cur_ver="" ver_line=""
+	base_ver="$(printf '%s\n' "$base_env" | sed -n 's/^LIBSH_ENV_VERSION="\([^"]*\)"/\1/p' | head -n1)"
+	cur_ver="$(sed -n 's/^LIBSH_ENV_VERSION="\([^"]*\)"/\1/p' "$root_dir/bin/libsh-env" | head -n1)"
+	ver_line="$(sed -n '/^LIBSH_ENV_VERSION="/{=;q}' "$root_dir/bin/libsh-env")"
+
+	if [[ -n "$base_ver" && "$base_ver" == "$cur_ver" ]]; then
+		msg_warn "bin/libsh-env modified without bumping LIBSH_ENV_VERSION" "(still $cur_ver; in-place self-upgrade will not trigger)"
+		if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+			printf '::warning file=bin/libsh-env%s::bin/libsh-env was modified without bumping LIBSH_ENV_VERSION (still %s)\n' \
+				"${ver_line:+,line=$ver_line}" "$cur_ver"
 		fi
 	fi
 }
@@ -377,8 +414,9 @@ main() {
 			# 1. run tests
 			run_tests "$check_root"
 
-			# 2. check docs
+			# 2. check docs & version bumps
 			check_docs "$strict" "$check_root"
+			check_libsh_env_version "$check_root"
 
 			# 3. run shellcheck
 			if (( ! staged || ${#targets[@]} > 0 )); then

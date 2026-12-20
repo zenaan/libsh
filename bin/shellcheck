@@ -254,7 +254,8 @@ if (( ! quiet_info && ! has_stdin )); then
 		"$lib_count" "$LIBSH_PATH" "$SHADOW_DIR" >&2
 fi
 
-cd "$SHADOW_DIR"
+unset CDPATH
+cd "$SHADOW_DIR" >/dev/null
 rel_mapped=()
 for m in "${mapped_targets[@]}"; do
 	if [[ "$m" == "$SHADOW_DIR/"* ]]; then

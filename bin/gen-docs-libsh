@@ -102,7 +102,8 @@ render_lib_reference() {
 	local src_root="$1"
 	spdx_header
 	(
-		cd -- "$src_root"
+		unset CDPATH
+		cd "$src_root" >/dev/null
 		run_shdoc libsh.bash
 		local file="" doc=""
 		while IFS= read -r -d '' file; do
@@ -118,7 +119,8 @@ render_cli_reference() {
 	local src_root="$1"
 	spdx_header
 	(
-		cd -- "$src_root"
+		unset CDPATH
+		cd "$src_root" >/dev/null
 		local first=1 app="" doc=""
 		while IFS= read -r -d '' app; do
 			doc="$(run_shdoc "$app")"

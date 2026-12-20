@@ -8,7 +8,7 @@ set -euo pipefail
 _SELF="${BASH_SOURCE[0]}"
 [[ -L "$_SELF" ]] && _SELF="$(readlink -f -- "$_SELF")"
 [[ "$_SELF" != */* ]] && _SELF="./$_SELF"
-PROJECT_ROOT="$(cd -P -- "${_SELF%/*}/.." && printf '%s' "$PWD")"
+PROJECT_ROOT="$(cd -P "${_SELF%/*}/.." && printf '%s' "$PWD")"
 
 PASS_COUNT=0
 FAIL_COUNT=0
