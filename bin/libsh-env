@@ -562,7 +562,7 @@ __libsh_env_complete() {
 	local prev="${COMP_WORDS[cword - 1]}"
 	if [[ "$first" == "load" ]]; then
 		if [[ $cword -eq 2 || ( $cword -eq 3 && ( "$prev" == "-q" || "$prev" == "--quiet" ) ) ]]; then
-			local opts="auto dev local opt usr dir . none"
+			local opts="auto dev local opt usr dir . none help"
 			[[ $cword -eq 2 ]] && opts="-q --quiet $opts"
 			mapfile -t COMPREPLY < <(compgen -W "$opts" -- "$cur")
 			compopt -o dirnames 2>/dev/null || true
@@ -570,14 +570,14 @@ __libsh_env_complete() {
 		fi
 	elif [[ "$first" == "init" ]]; then
 		if [[ $cword -eq 2 || ( $cword -eq 3 && ( "$prev" == "-q" || "$prev" == "--quiet" ) ) ]]; then
-			local opts="auto dev local opt usr dir . none"
+			local opts="auto dev local opt usr dir . none help"
 			[[ $cword -eq 2 ]] && opts="-q --quiet $opts"
 			mapfile -t COMPREPLY < <(compgen -W "$opts" -- "$cur")
 			compopt -o dirnames 2>/dev/null || true
 			return 0
 		fi
 	elif [[ ( "$first" == "-q" || "$first" == "--quiet" ) && $cword -eq 2 ]]; then
-		mapfile -t COMPREPLY < <(compgen -W "auto dev local opt usr dir . none" -- "$cur")
+		mapfile -t COMPREPLY < <(compgen -W "auto dev local opt usr dir . none help" -- "$cur")
 		compopt -o dirnames 2>/dev/null || true
 		return 0
 	fi
