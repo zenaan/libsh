@@ -89,7 +89,7 @@ through a persistent worker without per-event process forks.
 
 ---
 
-# lib/audio/ctrl/faderport.bash
+# lib/audio/ctrl/faderport_v1.bash
 
 Multi-instance PreSonus FaderPort Classic V1 hardware driver.
 
@@ -101,6 +101,180 @@ MIDI streams into normalized semantic control events (`fader`, `fader_touch`,
 `pan_encoder`, `btn_*`) and renders LED / 10-bit motorized fader feedback.
 
 Contains zero host (Carla/PipeWire) coupling and zero state persistence policy.
+
+## Index
+
+* [fob_on_ctrl_event](#fob_on_ctrl_event)
+* [ctrl_fp_bind_port](#ctrl_fp_bind_port)
+* [ctrl_fp_keepalive_usb_out](#ctrl_fp_keepalive_usb_out)
+* [ctrl_fp_init](#ctrl_fp_init)
+* [ctrl_fp_reset](#ctrl_fp_reset)
+* [ctrl_fp_set_led_note](#ctrl_fp_set_led_note)
+* [ctrl_fp_norm_to_fader_hex](#ctrl_fp_norm_to_fader_hex)
+* [ctrl_fp_feedback](#ctrl_fp_feedback)
+* [ctrl_fp_parse](#ctrl_fp_parse)
+
+### fob_on_ctrl_event
+
+Default normalized control event callback (overridden by the upper-layer daemon router).
+
+#### Arguments
+
+* **$1** (string): Surface instance ID (e.g. `fp1`).
+* **$2** (string): Semantic control ID (`fader`, `fader_touch`, `pan_encoder`, `btn_*`).
+* **$3** (string): Event mode (`abs`, `rel`, `gate`, `btn`).
+* **$4** (int): Normalized value (`0..1000000` for `abs`, `-1|1` for `rel`, `0|1` for `gate`/`btn`).
+
+#### Exit codes
+
+* **0**: Always succeeds.
+
+### ctrl_fp_bind_port
+
+Register and bind an ALSA MIDI port name or client:port address to a surface instance ID.
+
+#### Example
+
+```bash
+ctrl_fp_bind_port "fp1" "FaderPort"
+```
+
+#### Arguments
+
+* **$1** (string): Surface instance ID (e.g. `fp1`).
+* **$2** (string): ALSA sequencer port name or address.
+
+#### Exit codes
+
+* **0**: Always succeeds.
+
+### ctrl_fp_keepalive_usb_out
+
+Keep PipeWire's USB-MIDI OUT stream awake for `<dev_id>` by linking `Midi Through Port-0` to its playback port.
+
+#### Arguments
+
+* **$1** (string): Surface instance ID (e.g. `fp1`).
+
+#### Exit codes
+
+* **0**: Always succeeds.
+
+### ctrl_fp_init
+
+Wake up the FaderPort Classic V1 Native Mode ADC (`91 00 64` + SysEx handshake) and clear all 24 LEDs.
+
+#### Example
+
+```bash
+ctrl_fp_init "fp1"
+```
+
+#### Arguments
+
+* **$1** (string): Surface instance ID (e.g. `fp1`).
+
+#### Exit codes
+
+* **0**: Native Mode initialized and LED cache cleared.
+* **1**: Unbound instance ID or MIDI send failure.
+
+#### Output on stderr
+
+* Error diagnostic if the bound ALSA port cannot be reached.
+
+### ctrl_fp_reset
+
+Reset ephemeral hardware latches (`_fp_touched`, `_fp_msb`, `_fp_hui_warned`) on USB disconnect.
+
+#### Arguments
+
+* **$1** (string): Surface instance ID (e.g. `fp1`).
+
+#### Exit codes
+
+* **0**: Always succeeds.
+
+### ctrl_fp_set_led_note
+
+Set a raw FaderPort note LED (`0..23`) with per-bank bit-order reversal and duplicate-write suppression.
+
+#### Arguments
+
+* **$1** (string): Surface instance ID (e.g. `fp1`).
+* **$2** (int): Raw note number (`0..23`).
+* **$3** (int): LED state (`1` = on, `0` = off; defaults to `0`).
+
+#### Exit codes
+
+* **0**: Always succeeds.
+
+#### Output on stderr
+
+* Warning if MIDI write fails.
+
+### ctrl_fp_norm_to_fader_hex
+
+Convert a normalized `[0..1000000]` micro-unit value into FaderPort 10-bit motor fader MIDI hex bytes (`B0 00 <msb> B0 20 <lsb>`).
+
+#### Example
+
+```bash
+ctrl_fp_norm_to_fader_hex hex_bytes 500000
+```
+
+#### Arguments
+
+* **$1** (string): Name of the caller variable (`local -n`) to populate with MIDI hex bytes.
+* **$2** (int): Normalized value in `[0..1000000]` (clamped if out of range).
+
+#### Exit codes
+
+* **0**: Always succeeds.
+
+### ctrl_fp_feedback
+
+Render upper-layer state feedback onto `<dev_id>` (moves motor fader when untouched, or toggles button LEDs).
+
+#### Example
+
+```bash
+ctrl_fp_feedback "fp1" "fader" 750000
+ctrl_fp_feedback "fp1" "btn_mute" 1
+```
+
+#### Arguments
+
+* **$1** (string): Surface instance ID (e.g. `fp1`).
+* **$2** (string): Semantic control ID (`fader` or `btn_*`).
+* **$3** (int): Normalized value (`0..1000000` for `fader`; `>0` = on, `0` = off for buttons).
+
+#### Exit codes
+
+* **0**: Always succeeds.
+
+### ctrl_fp_parse
+
+Parse one raw `aseqdump` MIDI line for `<dev_id>` and dispatch normalized events to `fob_on_ctrl_event`.
+
+#### Example
+
+```bash
+ctrl_fp_parse "fp1" "$aseqdump_line"
+```
+
+#### Arguments
+
+* **$1** (string): Surface instance ID (e.g. `fp1`).
+* **$2** (string): Raw line read from `aseqdump`.
+
+#### Exit codes
+
+* **0**: Always succeeds.
+
+#### Output on stderr
+
+* Warning if the unit is in HUI boot mode or emits an unmapped note.
 
 ---
 
@@ -114,6 +288,132 @@ Provides note/control lookup tables (`ctrl_notes`, `ctrl_note_toggles`), 10-bit
 motor fader byte conversion (`_ctrl_vol_to_hex`), cached LED updates (`set_led`),
 Native Mode initialization (`ctrl_init`), full 5-parameter state synchronization
 (`ctrl_init_states`), and PipeWire USB-MIDI OUT keepalive (`_ctrl_keepalive_usb_out`).
+
+---
+
+# lib/audio/pw.bash
+
+Zero-subshell PipeWire & WirePlumber node, port, and metadata helpers.
+
+## Overview
+
+Queries and links PipeWire audio/MIDI nodes and ports via `pw-cli`, `pw-link`,
+`pw-metadata`, and `wpctl` using pure-Bash stream parsing without `grep`/`awk`/`sed` forks.
+
+## Index
+
+* [get_hardware_sink_id](#get_hardware_sink_id)
+* [carla_check_port](#carla_check_port)
+* [get_carla_sink_id](#get_carla_sink_id)
+* [pw_link_nodes](#pw_link_nodes)
+* [set_default_sink_by_id](#set_default_sink_by_id)
+* [set_default_sink_by_node_name](#set_default_sink_by_node_name)
+* [pw_nodes_linked](#pw_nodes_linked)
+* [pw_get_default_sink](#pw_get_default_sink)
+
+### get_hardware_sink_id
+
+Resolve the PipeWire node ID of the first hardware `Audio/Sink` matching an optional filter.
+
+#### Arguments
+
+* **$1** (string): Name of the caller variable (`local -n`) to populate with the sink node ID.
+* **$2** (string): Optional substring filter matched against `pw-cli ls Node` properties.
+
+#### Exit codes
+
+* **0**: Matching hardware sink found.
+* **1**: No matching hardware sink found.
+
+### carla_check_port
+
+Check whether `Carla:events-in` is active and ensure `Midi-Bridge:Midi Through Port-0 (capture)` is linked.
+
+#### Exit codes
+
+* **0**: Carla MIDI input port is active.
+* **1**: Carla MIDI input port not found (`_CARLA_SINK_ID` cleared).
+
+### get_carla_sink_id
+
+Resolve the PipeWire node ID of Carla's virtual `Audio/Sink` (`$CARLA_SINK`, default `carla-virtual-sink`).
+
+#### Arguments
+
+* **$1** (string): Name of the caller variable (`local -n`) to populate with the sink node ID.
+
+#### Exit codes
+
+* **0**: Carla virtual sink found.
+* **1**: Carla virtual sink not found.
+
+### pw_link_nodes
+
+Connect (or disconnect with `-d`) all matching channel/port pairs between two PipeWire nodes.
+
+#### Arguments
+
+* **$1** (string): Optional `-d` flag to disconnect ports instead of linking, or `<out_node_id>`.
+* **$2** (string): Output node ID (when `-d` is passed) or input node ID.
+* **$3** (string): Input node ID (when `-d` is passed).
+
+#### Exit codes
+
+* **0**: At least one port pair was linked or unlinked.
+* **1**: Missing arguments or no matching ports linked.
+
+### set_default_sink_by_id
+
+Set the default WirePlumber audio sink by numeric node ID.
+
+#### Arguments
+
+* **$1** (string): PipeWire/WirePlumber numeric sink ID.
+
+#### Exit codes
+
+* **0**: Default sink updated.
+* **1**: Missing sink ID or `wpctl` failure.
+
+### set_default_sink_by_node_name
+
+Set `default.configured.audio.sink` in PipeWire metadata by node name.
+
+#### Arguments
+
+* **$1** (string): PipeWire `node.name` string.
+
+#### Exit codes
+
+* **0**: Metadata updated.
+* **1**: Missing node name or `pw-metadata` failure.
+
+### pw_nodes_linked
+
+Check whether at least `<min_links>` (default `1`) active links exist from `<out_node_id>` to `<in_node_id>`.
+
+#### Arguments
+
+* **$1** (string): Optional `-c <min_links>` minimum link count flag, or `<out_node_id>`.
+* **$2** (string): Minimum link count, or `<in_node_id>`.
+
+#### Exit codes
+
+* **0**: Required number of links exist.
+* **1**: Fewer links than required or invalid arguments.
+
+### pw_get_default_sink
+
+Retrieve the currently active `default.audio.sink` node name from PipeWire metadata.
+
+#### Arguments
+
+* **$1** (string): Name of the caller variable (`local -n`) to populate with the sink node name.
+
+#### Exit codes
+
+* **0**: Default sink name retrieved.
+* **1**: `default.audio.sink` entry not found in `pw-metadata 0`.
 
 ---
 
@@ -487,6 +787,44 @@ shm_state_set "/dev/shm/zudio.vol" "0.42"
 #### Output on stderr
 
 * Error diagnostic on invalid arguments, or fatal message if the write fails.
+
+---
+
+# lib/text/format.bash
+
+Human-readable byte and text formatting helpers.
+
+## Overview
+
+Provides lightweight pure-Bash formatting utilities (such as `format_bytes`)
+with zero external forks.
+
+## Index
+
+* [format_bytes](#format_bytes)
+
+### format_bytes
+
+Format a byte count into a human-readable binary unit string (`B`, `K`, `M`, `G`, `T`, `P`).
+
+#### Example
+
+```bash
+format_bytes 1536        # -> 1K
+format_bytes 1073741824  # -> 1G
+```
+
+#### Arguments
+
+* **$1** (int): Non-negative integer size in bytes.
+
+#### Exit codes
+
+* **0**: Always succeeds.
+
+#### Output on stdout
+
+* Formatted size string (integer value with unit suffix).
 
 ---
 

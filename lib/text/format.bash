@@ -1,8 +1,25 @@
 # SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
+# @file lib/text/format.bash
+# @brief Human-readable byte and text formatting helpers.
+# @description
+#   Provides lightweight pure-Bash formatting utilities (such as `format_bytes`)
+#   with zero external forks.
+
 libsh guard && return 0
 
+
+# @description Format a byte count into a human-readable binary unit string (`B`, `K`, `M`, `G`, `T`, `P`).
+#
+# @example
+#   format_bytes 1536        # -> 1K
+#   format_bytes 1073741824  # -> 1G
+#
+# @arg $1 int Non-negative integer size in bytes.
+#
+# @stdout Formatted size string (integer value with unit suffix).
+# @exitcode 0 Always succeeds.
 format_bytes() {
     local bytes=$1
     local suffixes=('B' 'K' 'M' 'G' 'T' 'P')

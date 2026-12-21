@@ -1,15 +1,15 @@
 # SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
-# @file lib/audio/ctrl/faderport.bash
+# @file lib/audio/ctrl/faderport_v1.bash
 # @brief Multi-instance PreSonus FaderPort Classic V1 hardware driver.
 # @description
-# Pure hardware abstraction layer for one or more PreSonus FaderPort Classic V1
-# control surfaces (`dev_id` = `fp1`, `fp2`, ...). Translates raw `aseqdump`
-# MIDI streams into normalized semantic control events (`fader`, `fader_touch`,
-# `pan_encoder`, `btn_*`) and renders LED / 10-bit motorized fader feedback.
+#   Pure hardware abstraction layer for one or more PreSonus FaderPort Classic V1
+#   control surfaces (`dev_id` = `fp1`, `fp2`, ...). Translates raw `aseqdump`
+#   MIDI streams into normalized semantic control events (`fader`, `fader_touch`,
+#   `pan_encoder`, `btn_*`) and renders LED / 10-bit motorized fader feedback.
 #
-# Contains zero host (Carla/PipeWire) coupling and zero state persistence policy.
+#   Contains zero host (Carla/PipeWire) coupling and zero state persistence policy.
 
 libsh guard && return 0
 
@@ -83,13 +83,26 @@ _fp_midi_send() {
 	aseqsend -p "$port" "$hex" 2>/dev/null
 }
 
-# Default callback overridden by bin/fob router
+# @description Default normalized control event callback (overridden by the upper-layer daemon router).
+#
+# @arg $1 string Surface instance ID (e.g. `fp1`).
+# @arg $2 string Semantic control ID (`fader`, `fader_touch`, `pan_encoder`, `btn_*`).
+# @arg $3 string Event mode (`abs`, `rel`, `gate`, `btn`).
+# @arg $4 int Normalized value (`0..1000000` for `abs`, `-1|1` for `rel`, `0|1` for `gate`/`btn`).
+# @exitcode 0 Always succeeds.
 fob_on_ctrl_event() {
 	(( ${DEBUG:-0} > 0 )) && msg_debug "[CTRL EVENT]" "$*"
 	return 0
 }
 
-# Register/bind an ALSA port string to a surface instance alias
+# @description Register and bind an ALSA MIDI port name or client:port address to a surface instance ID.
+#
+# @example
+#   ctrl_fp_bind_port "fp1" "FaderPort"
+#
+# @arg $1 string Surface instance ID (e.g. `fp1`).
+# @arg $2 string ALSA sequencer port name or address.
+# @exitcode 0 Always succeeds.
 ctrl_fp_bind_port() {
 	local dev_id="$1" port="$2"
 	_fp_port["$dev_id"]="$port"
@@ -119,6 +132,11 @@ ctrl_fp_bind_port() {
 #      open continuously with zero leaked Carla CCs and zero kernel modprobe
 #      tweaks. (Note: holding `Stop` ~2s -> `Output` enters Ableton LIVE/MCU
 #      mode, which uses different note numbers; `Stop` ~2s -> `Undo` exits it.)
+
+# @description Keep PipeWire's USB-MIDI OUT stream awake for `<dev_id>` by linking `Midi Through Port-0` to its playback port.
+#
+# @arg $1 string Surface instance ID (e.g. `fp1`).
+# @exitcode 0 Always succeeds.
 ctrl_fp_keepalive_usb_out() {
 	local dev_id="$1"
 	local port="${_fp_port[$dev_id]:-}"
@@ -138,7 +156,15 @@ ctrl_fp_keepalive_usb_out() {
 	return 0
 }
 
-# Wake up FaderPort Classic Native Mode ADC and clear all 24 LEDs
+# @description Wake up the FaderPort Classic V1 Native Mode ADC (`91 00 64` + SysEx handshake) and clear all 24 LEDs.
+#
+# @example
+#   ctrl_fp_init "fp1"
+#
+# @arg $1 string Surface instance ID (e.g. `fp1`).
+# @stderr Error diagnostic if the bound ALSA port cannot be reached.
+# @exitcode 0 Native Mode initialized and LED cache cleared.
+# @exitcode 1 Unbound instance ID or MIDI send failure.
 ctrl_fp_init() {
 	local dev_id="$1"
 	local port="${_fp_port[$dev_id]:-}"
@@ -165,7 +191,10 @@ ctrl_fp_init() {
 	return 0
 }
 
-# Reset ephemeral hardware latches on USB disconnect
+# @description Reset ephemeral hardware latches (`_fp_touched`, `_fp_msb`, `_fp_hui_warned`) on USB disconnect.
+#
+# @arg $1 string Surface instance ID (e.g. `fp1`).
+# @exitcode 0 Always succeeds.
 ctrl_fp_reset() {
 	local dev_id="$1"
 	_fp_touched["$dev_id"]=0
@@ -176,7 +205,13 @@ ctrl_fp_reset() {
 	fi
 }
 
-# Set raw note LED (0..23) on <dev_id> with duplicate-write suppression
+# @description Set a raw FaderPort note LED (`0..23`) with per-bank bit-order reversal and duplicate-write suppression.
+#
+# @arg $1 string Surface instance ID (e.g. `fp1`).
+# @arg $2 int Raw note number (`0..23`).
+# @arg $3 int LED state (`1` = on, `0` = off; defaults to `0`).
+# @stderr Warning if MIDI write fails.
+# @exitcode 0 Always succeeds.
 ctrl_fp_set_led_note() {
 	local dev_id="$1" note="$2" on="${3:-0}"
 	local port="${_fp_port[$dev_id]:-}"
@@ -200,7 +235,14 @@ ctrl_fp_set_led_note() {
 	fi
 }
 
-# Convert normalized [0..1000000] micro-units to FaderPort 10-bit motor fader MIDI bytes
+# @description Convert a normalized `[0..1000000]` micro-unit value into FaderPort 10-bit motor fader MIDI hex bytes (`B0 00 <msb> B0 20 <lsb>`).
+#
+# @example
+#   ctrl_fp_norm_to_fader_hex hex_bytes 500000
+#
+# @arg $1 string Name of the caller variable (`local -n`) to populate with MIDI hex bytes.
+# @arg $2 int Normalized value in `[0..1000000]` (clamped if out of range).
+# @exitcode 0 Always succeeds.
 ctrl_fp_norm_to_fader_hex() {
 	local -n _ctrl_fp_out_hex="$1"
 	local norm="$2"
@@ -215,7 +257,16 @@ ctrl_fp_norm_to_fader_hex() {
 	printf -v _ctrl_fp_out_hex "B0 00 %02X B0 20 %02X" "$msb" "$lsb"
 }
 
-# Render feedback from upper layer onto <dev_id> (motor fader or button LED)
+# @description Render upper-layer state feedback onto `<dev_id>` (moves motor fader when untouched, or toggles button LEDs).
+#
+# @example
+#   ctrl_fp_feedback "fp1" "fader" 750000
+#   ctrl_fp_feedback "fp1" "btn_mute" 1
+#
+# @arg $1 string Surface instance ID (e.g. `fp1`).
+# @arg $2 string Semantic control ID (`fader` or `btn_*`).
+# @arg $3 int Normalized value (`0..1000000` for `fader`; `>0` = on, `0` = off for buttons).
+# @exitcode 0 Always succeeds.
 ctrl_fp_feedback() {
 	local dev_id="$1" ctrl_id="$2" norm_val="$3"
 	local port="${_fp_port[$dev_id]:-}"
@@ -236,7 +287,15 @@ ctrl_fp_feedback() {
 	fi
 }
 
-# Parse one raw `aseqdump` MIDI line for <dev_id> into semantic `fob_on_ctrl_event` calls
+# @description Parse one raw `aseqdump` MIDI line for `<dev_id>` and dispatch normalized events to `fob_on_ctrl_event`.
+#
+# @example
+#   ctrl_fp_parse "fp1" "$aseqdump_line"
+#
+# @arg $1 string Surface instance ID (e.g. `fp1`).
+# @arg $2 string Raw line read from `aseqdump`.
+# @stderr Warning if the unit is in HUI boot mode or emits an unmapped note.
+# @exitcode 0 Always succeeds.
 ctrl_fp_parse() {
 	local dev_id="$1" payload="$2"
 	local _src="" ev="" sub="" _ch="" _k1="" arg1="" _k2="" arg2=""

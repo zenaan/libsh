@@ -1,8 +1,12 @@
 # SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
-# LibSH audio/pw - zero-subshell PipeWire & WirePlumber node, port, and metadata helpers
-#
+# @file lib/audio/pw.bash
+# @brief Zero-subshell PipeWire & WirePlumber node, port, and metadata helpers.
+# @description
+#   Queries and links PipeWire audio/MIDI nodes and ports via `pw-cli`, `pw-link`,
+#   `pw-metadata`, and `wpctl` using pure-Bash stream parsing without `grep`/`awk`/`sed` forks.
+
 # Functions:
 #  - get_hardware_sink_id <out_var> [filter]
 #  - get_carla_sink_id <out_var>
@@ -16,6 +20,11 @@ libsh guard && return 0
 
 libsh source core/msg
 
+# @description Resolve the PipeWire node ID of the first hardware `Audio/Sink` matching an optional filter.
+# @arg $1 string Name of the caller variable (`local -n`) to populate with the sink node ID.
+# @arg $2 string Optional substring filter matched against `pw-cli ls Node` properties.
+# @exitcode 0 Matching hardware sink found.
+# @exitcode 1 No matching hardware sink found.
 get_hardware_sink_id() {
 	local -n _get_hardware_sink_id_out="$1"
 	local filter="${2:-}"
@@ -84,8 +93,9 @@ get_hardware_sink_id() {
 #	return 1
 #}
 
-# new version 3.
-# Check if Carla's PipeWire MIDI input port is active and ensure Midi Through is linked
+# @description Check whether `Carla:events-in` is active and ensure `Midi-Bridge:Midi Through Port-0 (capture)` is linked.
+# @exitcode 0 Carla MIDI input port is active.
+# @exitcode 1 Carla MIDI input port not found (`_CARLA_SINK_ID` cleared).
 carla_check_port() {
 	local line=""
 	while IFS= read -r line; do
@@ -99,6 +109,10 @@ carla_check_port() {
 	return 1
 }
 
+# @description Resolve the PipeWire node ID of Carla's virtual `Audio/Sink` (`$CARLA_SINK`, default `carla-virtual-sink`).
+# @arg $1 string Name of the caller variable (`local -n`) to populate with the sink node ID.
+# @exitcode 0 Carla virtual sink found.
+# @exitcode 1 Carla virtual sink not found.
 get_carla_sink_id() {
 	local -n _get_carla_sink_id_out="$1"
 	local line="" current_id="" has_name=0 is_sink=0
@@ -126,6 +140,12 @@ get_carla_sink_id() {
 	return 1
 }
 
+# @description Connect (or disconnect with `-d`) all matching channel/port pairs between two PipeWire nodes.
+# @arg $1 string Optional `-d` flag to disconnect ports instead of linking, or `<out_node_id>`.
+# @arg $2 string Output node ID (when `-d` is passed) or input node ID.
+# @arg $3 string Input node ID (when `-d` is passed).
+# @exitcode 0 At least one port pair was linked or unlinked.
+# @exitcode 1 Missing arguments or no matching ports linked.
 pw_link_nodes() {
 	local disconnect=0
 	if [[ "${1:-}" == "-d" ]]; then
@@ -192,6 +212,10 @@ pw_link_nodes() {
 	(( count > 0 ))
 }
 
+# @description Set the default WirePlumber audio sink by numeric node ID.
+# @arg $1 string PipeWire/WirePlumber numeric sink ID.
+# @exitcode 0 Default sink updated.
+# @exitcode 1 Missing sink ID or `wpctl` failure.
 set_default_sink_by_id() {
 	local sink_id="${1:-}"
 	if [[ -z "$sink_id" ]]; then
@@ -202,6 +226,10 @@ set_default_sink_by_id() {
 	wpctl set-default "$sink_id"
 }
 
+# @description Set `default.configured.audio.sink` in PipeWire metadata by node name.
+# @arg $1 string PipeWire `node.name` string.
+# @exitcode 0 Metadata updated.
+# @exitcode 1 Missing node name or `pw-metadata` failure.
 set_default_sink_by_node_name() {
 	local node_name="${1:-}"
 	if [[ -z "$node_name" ]]; then
@@ -212,6 +240,11 @@ set_default_sink_by_node_name() {
 	pw-metadata 0 default.configured.audio.sink "{\"name\":\"$node_name\"}" Spa:String:JSON >/dev/null
 }
 
+# @description Check whether at least `<min_links>` (default `1`) active links exist from `<out_node_id>` to `<in_node_id>`.
+# @arg $1 string Optional `-c <min_links>` minimum link count flag, or `<out_node_id>`.
+# @arg $2 string Minimum link count, or `<in_node_id>`.
+# @exitcode 0 Required number of links exist.
+# @exitcode 1 Fewer links than required or invalid arguments.
 pw_nodes_linked() {
 	local min_links=1
 	if [[ "${1:-}" == "-c" ]]; then
@@ -253,6 +286,10 @@ pw_nodes_linked() {
 	return 1
 }
 
+# @description Retrieve the currently active `default.audio.sink` node name from PipeWire metadata.
+# @arg $1 string Name of the caller variable (`local -n`) to populate with the sink node name.
+# @exitcode 0 Default sink name retrieved.
+# @exitcode 1 `default.audio.sink` entry not found in `pw-metadata 0`.
 pw_get_default_sink() {
 	local -n _pw_get_default_sink_out="$1"
 	local line=""
