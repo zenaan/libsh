@@ -22,7 +22,7 @@ Source `~/.local/share/libsh/etc/libsh.bashrc` (or `~/dev/libsh/etc/libsh.bashrc
 ```bash
 # Edit library path in the post-load hook function:
 # libsh_env_post_load() { export LIBSH_PATH="$HOME/dev/my-modules:$LIBSH_PATH"; }
-# ... then bootstrap LibSH (loads bin/libsh-env; runs libsh-env init "$@"; optional default mode: $1)
+# ... then bootstrap LibSH (loads bin/libsh-env; runs libsh-env init -q "$@"; optional default mode: $1)
 . ~/.local/share/libsh/etc/libsh.bashrc
 ```
 
@@ -34,20 +34,20 @@ Or create an inline bootstrap block in `~/.bashrc`:
 #libsh_env_post_unload() { ...; }   # post unload hook
 if [[ -r "$HOME/.local/bin/libsh-env" ]]; then
 	. "$HOME/.local/bin/libsh-env"      # load LibSH environment manager
-	libsh-env init                      # restore saved mode (or default/auto) quietly
+	libsh-env init -q "$@"              # restore saved mode (or default/auto) quietly
 fi
 
 # Open a fresh, completely clean shell with no preloaded LibSH (without altering saved state)
 alias cleanshell='exec env -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY LIBSH_MODE=none bash'
 ```
 
-#### `libsh-env init [default_mode]` vs. `libsh-env load <mode>`
+#### `libsh-env init [-q|--quiet] [default_mode]` vs. `libsh-env load <mode>`
 
-| Aspect | `libsh-env load <mode>` | `libsh-env init [default_mode]` |
+| Aspect | `libsh-env load <mode>` | `libsh-env init [-q\|--quiet] [default_mode]` |
 | :--- | :--- | :--- |
 | **Primary intent** | Interactive user command to actively switch modes now. | `.bashrc` startup command to restore the session's active/saved mode. |
 | **Mode precedence** | Always uses `<mode>` (ignores `LIBSH_MODE` and XDG state). | `LIBSH_MODE` env → XDG state file → `[default_mode]` → `auto`. |
-| **Console output** | Prints `INFO: libsh-env: loaded mode ...` (unless `-q`). | Always quiet (`--quiet` implied). |
+| **Console output** | Prints `INFO: libsh-env: loaded mode ...` (unless `-q`). | Always quiet when loading; prints an `INFO:` hint when mode is `none` unless `-q` is passed. |
 | **State persistence** | Persists the resolved mode to XDG state. | Persists the resolved mode to XDG state (consistent with `load`). |
 
 * **`init` means "resume if known, otherwise initialize with `[default_mode]`":** Opening a new terminal tab (`<Ctrl+Shift+T>`) or subshell restores whatever mode you already chose (`LIBSH_MODE` or saved XDG state), and only falls back to `[default_mode]` (default: `auto`) on a brand-new setup where no state exists yet.

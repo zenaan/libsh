@@ -66,27 +66,41 @@ libsh install all
 
 ## Shell Setup (`~/.bashrc` / `~/.profile`)
 
-Add the following to your `~/.bashrc` (or copy `~/.local/share/libsh/etc/libsh.bashrc`) so interactive shells load LibSH automatically (ensure `~/.local/bin` is on your `PATH`):
+One-liners to load LibSH in `.bashrc`:
 
 ```bash
-[[ -r "$HOME/.local/share/libsh/etc/libsh.bashrc" ]] && { . "$HOME/.local/share/libsh/etc/libsh.bashrc"; }   # Load LibSH, now!
+# Optionally customize LIBSH_PATH (add before loading LibSH!):
+#libsh_env_post_load() { export LIBSH_PATH="$HOME/dev/my-modules:$LIBSH_PATH"; }
+
+# Choose 1:
+[[ -r "$HOME/.local/share/libsh/etc/libsh.bashrc" ]] && { . "$HOME/.local/share/libsh/etc/libsh.bashrc"; }
+. ~/.local/share/libsh/etc/libsh.bashrc   # Installed to ~/.local, just load it thanks
+. ~/dev/libsh/etc/libsh.bashrc            # Repo at ~/dev/libsh, just load it thanks
 ```
 
+Longer alternative if you prefer managing `LIBSH_NO_AUTO` directly:
+
 ```bash
-# Load LibSH, simple version:
-if [[ -r "$HOME/.local/bin/libsh-env" ]]; then
-	. "$HOME/.local/bin/libsh-env"      # load LibSH environment manager
-	#libsh_env_post_load() { ...; }     # post load hook - customize LIBSH_PATH, custom env
-	#libsh_env_post_unload() { ...; }   # post unload hook - clean up custom env
-	libsh-env init                      # load current LibSH mode
+# post load hook - customize LIBSH_PATH, and add custom env:
+#libsh_env_post_load() { export LIBSH_PATH="$HOME/dev/my-modules:$LIBSH_PATH"; }
+# post unload hook - clean up custom env:
+#libsh_env_post_unload() { ...; }
+
+# Load installed LibSH in normal interactive shells (unless LIBSH_NO_AUTO=1)
+LIBSH_INSTALL="$HOME/.local/share/libsh/libsh.bash"
+if [[ -z "${LIBSH_NO_AUTO:-}" && -r "$LIBSH_INSTALL" ]]; then
+	. "$LIBSH_INSTALL"
 fi
+
+# Replace current shell with a clean shell with no preloaded LibSH
+alias cleanshell='exec env -u LIBSH_HOME -u LIBSH_PATH LIBSH_NO_AUTO=1 bash'
 ```
 
-See `~/.local/share/libsh/etc/libsh.bashrc-verbose` for alternative versions with some explanations.
+See `{libsh_dir}/etc/libsh.bashrc-verbose` for alternative versions with some explanations.
 
 ### How `LIBSH_HOME` and `LIBSH_PATH` Work
-* **Automatic detection & export:** Loading `libsh.bash` (usually via `bin/libsh-env` bootstrap) automatically resolves `LIBSH_HOME` to the physical directory containing `libsh.bash`, initializes `LIBSH_PATH="$LIBSH_HOME/lib"`, and **exports both** into your environment.
-* **Extend `LIBSH_PATH` to add your external libraries:** Extend your LibSH library with local modules by prepending or appending to `LIBSH_PATH` in `~/.bashrc` after loading LibSH. If using `libsh-env` then do this in the post load hook by declaring a shell function `libsh_env_post_load() { ...; }` in your `.bashrc`:
+* **Automatic detection & export:** Loading `libsh.bash` (e.g via `libsh-env` bootstrap) automatically resolves `LIBSH_HOME` to the physical directory containing `libsh.bash`, initializes `LIBSH_PATH="$LIBSH_HOME/lib"`, and **exports both** into your environment.
+* **Extend `LIBSH_PATH` to add your external libraries:** Extend your LibSH library with local modules by prepending or appending to `LIBSH_PATH` in `~/.bashrc` after loading LibSH. If using `libsh-env` (e.g by sourcing `etc/libsh.bash`) then customize `LIBSH_PATH` in the post load hook shell function `libsh_env_post_load() { ...; }` in your `.bashrc`:
 
 ```bash
 # Optional: customize LIBSH_PATH with local/external libs:
@@ -102,9 +116,20 @@ libsh_env_post_load() {
 ## Instant Gratification: Interactive & Script Usage
 
 ### 1. Tempting Interactive Term Inspection
-Once `libsh.bash` is sourced in your shell, `,` is ready at your fingertips with full tab-completion (`<Tab>`):
+LibSH is ready at your fingertips with full tab-completion (`<Tab>`):
 
 ```bash
+# If not yet in your .bashrc, grab it:
+. ~/dev/libsh/bin/libsh-env
+
+# Where we at?
+libsh-env
+libsh-env init
+libsh-env
+libsh-env auto
+libsh-env status
+, status
+
 # Import structured messages and inspect what's loaded
 , . core/msg
 , ls .

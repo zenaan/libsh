@@ -280,7 +280,7 @@ out="$(run_env_subshell "$FAKE_HOME" "$CUSTOM_TREE/sub" <<'EOF'
 	printf "%s|%s|%s" "$status_ver" "${exported_ver:-none}" "$env_lines"
 EOF
 )"
-assert_eq "$out" "0.5.0|none|4" \
+assert_eq "$out" "0.5.1|none|4" \
 	"status reports libsh-env version unexported and env outputs 4 separate lines"
 
 # ---------------------------------------------------------------------------
@@ -338,14 +338,14 @@ assert_eq "$out" "dir|$CUSTOM_TREE|0" "fresh tab with unset LIBSH_MODE restores 
 # 13c. `cleanshell`-style LIBSH_MODE=none env override does not clobber saved state
 out="$(LIBSH_MODE=none run_env_subshell "$STATE_HOME" "$CUSTOM_TREE/sub" <<'EOF'
 	export LIBSH_MODE="none"
-	libsh-env init
+	libsh-env init -q
 	printf "%s|%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-<unset>}" "${LIBSH_DIRTY:-0}"
 EOF
 )"
 assert_eq "$out" "none|<unset>|0" "LIBSH_MODE=none env override skips loading LibSH"
 assert_eq "$(cat "$STATE_FILE")" "dir" "LIBSH_MODE=none env override preserves saved XDG state"
 
-# 13d. `libsh-env none` persists `none` so subsequent D-Bus tabs start clean with no warnings
+# 13d. `libsh-env none` persists `none` so subsequent D-Bus tabs start clean with no warnings via `init -q`
 err_none="$(run_env_subshell "$STATE_HOME" "$CUSTOM_TREE/sub" 2>&1 >/dev/null <<'EOF'
 	libsh-env none
 EOF
@@ -353,12 +353,12 @@ EOF
 assert_eq "$err_none" "" "libsh-env none in clean shell emits no warning"
 assert_eq "$(cat "$STATE_FILE")" "none" "libsh-env none writes none to XDG state file"
 
-out="$(run_env_subshell "$STATE_HOME" "$CUSTOM_TREE/sub" <<'EOF'
-	libsh-env init
+out="$(run_env_subshell "$STATE_HOME" "$CUSTOM_TREE/sub" 2>&1 <<'EOF'
+	libsh-env init -q
 	printf "%s|%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-<unset>}" "${LIBSH_DIRTY:-0}"
 EOF
 )"
-assert_eq "$out" "none|<unset>|0" "fresh tab after libsh-env none starts clean via init"
+assert_eq "$out" "none|<unset>|0" "fresh tab after libsh-env none starts clean and silent via init -q"
 
 # 13e. `libsh-env init <default_mode>` uses preferred default when no env or state file exists
 FRESH_INIT_HOME="$TMP_SANDBOX/fresh-init-home"
@@ -388,12 +388,21 @@ assert_eq "$out" "dev|$GIT_TREE" \
 NONE_INIT_HOME="$TMP_SANDBOX/none-init-home"
 mkdir -p "$NONE_INIT_HOME"
 out="$(run_env_subshell "$NONE_INIT_HOME" "$CUSTOM_TREE" <<'EOF'
-	libsh-env init none
+	libsh-env init -q none
 	printf "%s|%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-<unset>}" "$([[ -e "$HOME/.local/state/libsh/mode" ]] && echo exists || echo missing)"
 EOF
 )"
 assert_eq "$out" "none|<unset>|missing" \
 	"libsh-env init none starts clean without persisting state"
+
+# 13h. Interactive `libsh-env init` (without -q) prints INFO hint when mode is `none`
+err_init_none="$(run_env_subshell "$STATE_HOME" "$CUSTOM_TREE/sub" 2>&1 >/dev/null <<'EOF'
+	libsh-env init
+EOF
+)"
+assert_eq "$err_init_none" \
+	"INFO:  libsh-env: mode is \"none\" (run 'libsh-env [load] <mode>' to load LibSH)" \
+	"interactive libsh-env init without -q prints INFO hint when mode is none"
 
 # ---------------------------------------------------------------------------
 # 14. Top-level shorthand `libsh-env <mode|.|dir>` (without explicit `load`)
@@ -442,6 +451,22 @@ else
 			;;
 	esac
 fi
+
+# 14e. `libsh-env load help` prints usage and exits 0
+err_load_help="$(run_env_subshell "$FAKE_HOME" "$FAKE_HOME" 2>&1 >/dev/null <<'EOF'
+	libsh-env load help
+EOF
+)"
+case "$err_load_help" in
+	*"Usage:"*"libsh-env [load]"*)
+		printf '  [PASS]: libsh-env load help prints usage and exits 0\n'
+		((PASS_COUNT += 1))
+		;;
+	*)
+		printf '  [FAIL]: libsh-env load help did not print expected usage: %s\n' "$err_load_help" >&2
+		((FAIL_COUNT += 1))
+		;;
+esac
 
 # ---------------------------------------------------------------------------
 # 15. `etc/libsh.bashrc` self-discovery across raw repo, FHS prefix, and PATH

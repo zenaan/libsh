@@ -33,7 +33,7 @@
 #      #libsh_env_post_unload() { ...; }   # post unload hook - clean up custom env
 #      if [[ -r "$HOME/.local/bin/libsh-env" ]]; then
 #      	. "$HOME/.local/bin/libsh-env"   # load LibSH environment manager
-#      	libsh-env init                   # load current LibSH mode
+#      	libsh-env init -q "$@"           # load current LibSH mode
 #      fi
 #
 #      # Open a fresh, completely clean shell with no preloaded LibSH (without altering saved state)
@@ -89,7 +89,7 @@
 #        `unload` and before switching modes, whenever an active LibSH session
 #        was previously loaded.
 
-LIBSH_ENV_VERSION="0.5.0"
+LIBSH_ENV_VERSION="0.5.1"
 
 _libsh_env_usage() {
 	cat >&2 <<'EOF'
@@ -98,12 +98,13 @@ libsh-env - LibSH environment manager for users and developers
 Usage:
   libsh-env [load] [-q|--quiet] [auto|dev|local|opt|usr|dir|.|<dir>]   Load/switch LibSH (default mode: auto)
 
-  libsh-env init [mode]   Restore saved mode (or default [mode]/auto) quietly
-  libsh-env unload        Unload LibSH, exports LIBSH_MODE=none LIBSH_DIRTY=1
-  libsh-env status        Show human-readable mode, paths, and dirty state
-  libsh-env env           Print LIBSH_* environment variables (works un-sourced)
-  libsh-env version       Show libsh-env version
-  libsh-env help          Show this help
+  libsh-env init [-q|--quiet] [mode]   Restore saved mode (or default [mode]/auto)
+
+  libsh-env unload    Unload LibSH, exports LIBSH_MODE=none LIBSH_DIRTY=1
+  libsh-env status    Show human-readable mode, paths, and dirty state
+  libsh-env env       Print LIBSH_* environment variables (works un-sourced)
+  libsh-env version   Show libsh-env version
+  libsh-env help      Show this help
 
 Modes: (mode is persisted so new shells and terminal tabs start with the chosen mode)
   auto     Load LibSH from current Git repo if inside one, else local -> opt -> usr; (`load` default)
@@ -153,7 +154,7 @@ To enable LibSH environment management, add one of these to ~/.bashrc:
   #libsh_env_post_unload() { ...; }         # post unload hook - clean up custom env
   if [[ -r "$HOME/.local/bin/libsh-env" ]]; then
   	. "$HOME/.local/bin/libsh-env"      # load LibSH environment manager
-  	libsh-env init                      # load current LibSH mode
+  	libsh-env init -q "$@"              # load current LibSH mode
   fi
 
   # Open a fresh, completely clean shell with no preloaded LibSH, without altering saved mode
@@ -367,6 +368,13 @@ _libsh_env_load() {
 		esac
 	done
 
+	case "${1:-}" in
+		help|--help|-h)
+			_libsh_env_usage
+			return 0
+			;;
+	esac
+
 	local mode="${1:-auto}"
 	[[ "$mode" == "." ]] && mode="dir"
 
@@ -437,10 +445,11 @@ _libsh_env_load() {
 
 # Handle `libsh-env init [-q|--quiet] [default_mode]`
 _libsh_env_init() {
-	local init_fallback="auto" init_mode=""
+	local quiet=0 init_fallback="auto" init_mode=""
 	while (( $# > 0 )); do
 		case "$1" in
-			-q|--quiet) shift ;;
+			help|--help|-h) _libsh_env_usage; return 0 ;;
+			-q|--quiet) quiet=1; shift ;;
 			--)         shift; break ;;
 			-*)
 				printf 'FATAL: libsh-env init: unknown option "%s"\n' "$1" >&2
@@ -450,6 +459,13 @@ _libsh_env_init() {
 			*)          break ;;
 		esac
 	done
+
+	case "${1:-}" in
+		help|--help|-h)
+			_libsh_env_usage
+			return 0
+			;;
+	esac
 
 	if (( $# > 1 )); then
 		printf 'FATAL: libsh-env init: expected at most one default mode, got %d\n' "$#" >&2
@@ -463,6 +479,7 @@ _libsh_env_init() {
 		_libsh_env_load --quiet "$init_mode"
 	else
 		export LIBSH_MODE="none"
+		(( quiet )) || printf 'INFO:  libsh-env: mode is "none" (run '\''libsh-env [load] <mode>'\'' to load LibSH)\n' >&2
 	fi
 }
 

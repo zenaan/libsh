@@ -6,7 +6,8 @@
 # A. To customize LIBSH_PATH, define the post-load hook function in ~/.bashrc before
 #    sourcing `{libsh_dir}/etc/libsh.bashrc` (or before calling `libsh-env init`):
 #
-#    libsh_env_post_load() { export LIBSH_PATH="$HOME/dev/my-modules:$LIBSH_PATH"; }
+#    libsh_env_post_load() { export LIBSH_PATH="$HOME/dev/my-modules:$LIBSH_PATH"; MYVAR=1; }
+#    libsh_env_post_unload() { unset MYVAR; }
 
 
 # Examples - pick one below (`libsh-env` is not useful for scripts.)
@@ -65,7 +66,7 @@
 #    	. "$HOME/.local/bin/libsh-env"      # load LibSH environment manager
 #    	#libsh_env_post_load() { ...; }     # post load hook - customize LIBSH_PATH, custom env
 #    	#libsh_env_post_unload() { ...; }   # post unload hook - clean up custom env
-#    	libsh-env init "$@"                 # load current persisted LibSH mode or `auto` (optional default: $1)
+#    	libsh-env init -q "$@"              # load current persisted LibSH mode or `auto` (optional default: $1)
 #    fi
 #    unset _libsh_saved_mode
 
@@ -113,7 +114,7 @@
 #    	# 	unset MY_CUSTOM_LIB_VAR
 #    	# }
 #
-#    	libsh-env init "$@"   # load current persisted LibSH mode or `auto` (optional default: $1)
+#    	libsh-env init -q "$@"   # load current persisted LibSH mode or `auto` (optional default: $1)
 #    fi
 #    unset _libsh_env_bin
 #

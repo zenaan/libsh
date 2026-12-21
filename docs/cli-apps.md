@@ -131,7 +131,7 @@ from your install prefix or repo checkout (it automatically locates its paired
 #libsh_env_post_unload() { ...; }   # post unload hook - clean up custom env
 if [[ -r "$HOME/.local/bin/libsh-env" ]]; then
 . "$HOME/.local/bin/libsh-env"   # load LibSH environment manager
-libsh-env init                   # load current LibSH mode
+libsh-env init -q "$@"           # load current LibSH mode
 fi
 
 # Open a fresh, completely clean shell with no preloaded LibSH (without altering saved state)
