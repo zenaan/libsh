@@ -88,3 +88,30 @@ LibSH maintains **two independent annotated tag streams** so the core loader and
    git tag -a libsh-env-vX.Y.Z -m "libsh-env X.Y.Z"
    git push origin main --follow-tags
    ```
+
+## 5. Commit Message Convention (Conventional Commits)
+
+LibSH follows the [Conventional Commits](https://conventionalcommits.org) specification:
+
+```text
+<type>(<optional scope[,scope...]>)[!]: <short imperative summary>
+```
+
+### Standard Types (`<type>`)
+
+| Type | Description | Examples in LibSH |
+| :--- | :--- | :--- |
+| **`feat`** | New feature or user-facing capability | New subcommand, CLI option, library helper |
+| **`fix`** | Bug fix | Path resolution edge case, ShellCheck warning fix |
+| **`docs`** | Documentation-only changes | `README.md`, `docs/*.md`, inline `shdoc` blocks |
+| **`refactor`** | Code restructuring without behavior change | Splitting drivers, internal helper cleanup |
+| **`test`** | Adding or updating tests | `tests/test_libsh.bash`, `tests/test_libsh-env.bash` |
+| **`chore`** | Maintenance, tooling, or release bumps | `chore(release): bump LibSH version to vX.Y.Z`, hooks |
+| **`ci`** | CI/CD workflow or verification runner changes | `.github/workflows/ci.yml`, `bin/check-libsh` |
+| **`perf`** | Performance improvements | Eliminating subshell forks or hot-loop overhead |
+| **`style`** | Formatting or whitespace-only changes | Indentation, quote normalization |
+| **`build`** | Packaging, installation, or dependency changes | Prefix layout, install/uninstall mechanics |
+| **`revert`** | Reverting a previous commit | Rolling back an earlier commit |
+
+* **Common Scopes:** `core`, `env`, `audio`, `fob`, `zudio`, `completions`, `lint`, `check`, `docs`, `tests`, `release` (comma-separated when spanning multiple areas, e.g., `feat(core,completions,tests,docs): ...`).
+* **Breaking Changes:** Append `!` before the colon (e.g., `feat(core)!: ...`) and explain migration steps in the commit body.
