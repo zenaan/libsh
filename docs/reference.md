@@ -3,11 +3,36 @@ SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
 SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 -->
 
-# libsh.bash
+# LibSH API Reference
+
+## Contents
+
+* [libsh.bash](#libshbash)
+* **lib/**
+  * **lib/audio/**
+    * [lib/audio/audio.bash](#libaudioaudiobash)
+    * **lib/audio/ctrl/**
+      * [lib/audio/ctrl/faderport_v1.bash](#libaudioctrlfaderport-v1bash)
+    * [lib/audio/faderport.bash](#libaudiofaderportbash)
+    * [lib/audio/pw.bash](#libaudiopwbash)
+  * **lib/core/**
+    * [lib/core/msg.bash](#libcoremsgbash)
+    * [lib/core/trap.bash](#libcoretrapbash)
+    * [lib/core/yaml.bash](#libcoreyamlbash)
+  * **lib/shm/**
+    * [lib/shm/state.bash](#libshmstatebash)
+  * **lib/text/**
+    * [lib/text/format.bash](#libtextformatbash)
+  * **lib/vcs/**
+    * [lib/vcs/ignore.bash](#libvcsignorebash)
+
+---
+
+## libsh.bash
 
 Fast zero-fork GNU Bash 4.3+ module/dependency loader, tracker, and installer.
 
-## Overview
+### Overview
 
 Core LibSH module loader, dependency manager, and prefix installer.
 Provides hierarchical library and module-directory importing (`libsh source`,
@@ -19,11 +44,11 @@ installation (`libsh install`, `libsh uninstall`).
 Also exposed via the zero-friction `,` alias for `libsh` and `.` alias for
 `source` (e.g., `, . core/msg` is identical to `libsh source core/msg`).
 
-## Index
+### Index
 
 * [libsh](#libsh)
 
-### libsh
+#### libsh
 
 Core LibSH module loader, dependency manager, and installer dispatcher.
 Also exposed via the zero-friction `,` alias for `libsh` and `.` alias for
@@ -41,7 +66,7 @@ under `--prefix` (default `~/.local`) and `--destdir`, tracking `# version:` and
 `# components:` in `.libsh-manifest` and requiring `-f|--force` on downgrades.
 - `env` / `status`: Print `LIBSH_*` environment variables or runtime summary.
 
-#### Example
+##### Example
 
 ```bash
 . /path/to/libsh.bash
@@ -57,27 +82,26 @@ worker_py="$(libsh locate audio/fob-out.py)"
 , install -f --prefix ~/.local all
 ```
 
-#### Arguments
+##### Arguments
 
 * **$1** (string): Subcommand: `source` (`.`), `locate`, `guard`, `reload`, `list` (`ls`), `install`, `uninstall`, `env`, `status`, `help`, or `version` (`--version`, `-V`).
 * **...** (any): Subcommand flags (`-r|--recurse`, `--rel`, `--all`, `--prefix`, `--destdir`, `-f|--force`, `-n|--dry-run`, `-q|--quiet`, `--help`, `--version`) and target arguments.
 
-#### Output on stdout
+##### Output on stdout
 
 * Canonical file path for `locate`, version string for `version`, dependency output for `list`, runtime summary for `status`, `KEY=VALUE` pairs for `env`, or install/uninstall summary.
 
-#### Output on stderr
+##### Output on stderr
 
 * Usage hints, missing-module diagnostics, downgrade refusal errors, `libsh-env` redirect warnings, or circular dependency chains on error.
 
-
 ---
 
-# lib/audio/audio.bash
+## lib/audio/audio.bash
 
 Carla MIDI control, PipeWire sink routing, and shared tmpfs audio state.
 
-## Overview
+### Overview
 
 Provides zero-subshell hardware device lookup (`dev2idx`), PipeWire/qpwgraph
 sink routing (`select_hw_sink`), and atomic tmpfs-backed state getters/setters
@@ -89,11 +113,11 @@ through a persistent worker without per-event process forks.
 
 ---
 
-# lib/audio/ctrl/faderport_v1.bash
+## lib/audio/ctrl/faderport_v1.bash
 
 Multi-instance PreSonus FaderPort Classic V1 hardware driver.
 
-## Overview
+### Overview
 
 Pure hardware abstraction layer for one or more PreSonus FaderPort Classic V1
 control surfaces (`dev_id` = `fp1`, `fp2`, ...). Translates raw `aseqdump`
@@ -102,187 +126,187 @@ MIDI streams into normalized semantic control events (`fader`, `fader_touch`,
 
 Contains zero host (Carla/PipeWire) coupling and zero state persistence policy.
 
-## Index
+### Index
 
-* [fob_on_ctrl_event](#fob_on_ctrl_event)
-* [ctrl_fp_bind_port](#ctrl_fp_bind_port)
-* [ctrl_fp_keepalive_usb_out](#ctrl_fp_keepalive_usb_out)
-* [ctrl_fp_init](#ctrl_fp_init)
-* [ctrl_fp_reset](#ctrl_fp_reset)
-* [ctrl_fp_set_led_note](#ctrl_fp_set_led_note)
-* [ctrl_fp_norm_to_fader_hex](#ctrl_fp_norm_to_fader_hex)
-* [ctrl_fp_feedback](#ctrl_fp_feedback)
-* [ctrl_fp_parse](#ctrl_fp_parse)
+* [fob_on_ctrl_event](#fob-on-ctrl-event)
+* [ctrl_fp_bind_port](#ctrl-fp-bind-port)
+* [ctrl_fp_keepalive_usb_out](#ctrl-fp-keepalive-usb-out)
+* [ctrl_fp_init](#ctrl-fp-init)
+* [ctrl_fp_reset](#ctrl-fp-reset)
+* [ctrl_fp_set_led_note](#ctrl-fp-set-led-note)
+* [ctrl_fp_norm_to_fader_hex](#ctrl-fp-norm-to-fader-hex)
+* [ctrl_fp_feedback](#ctrl-fp-feedback)
+* [ctrl_fp_parse](#ctrl-fp-parse)
 
-### fob_on_ctrl_event
+#### fob_on_ctrl_event
 
 Default normalized control event callback (overridden by the upper-layer daemon router).
 
-#### Arguments
+##### Arguments
 
 * **$1** (string): Surface instance ID (e.g. `fp1`).
 * **$2** (string): Semantic control ID (`fader`, `fader_touch`, `pan_encoder`, `btn_*`).
 * **$3** (string): Event mode (`abs`, `rel`, `gate`, `btn`).
 * **$4** (int): Normalized value (`0..1000000` for `abs`, `-1|1` for `rel`, `0|1` for `gate`/`btn`).
 
-#### Exit codes
+##### Exit codes
 
 * **0**: Always succeeds.
 
-### ctrl_fp_bind_port
+#### ctrl_fp_bind_port
 
 Register and bind an ALSA MIDI port name or client:port address to a surface instance ID.
 
-#### Example
+##### Example
 
 ```bash
 ctrl_fp_bind_port "fp1" "FaderPort"
 ```
 
-#### Arguments
+##### Arguments
 
 * **$1** (string): Surface instance ID (e.g. `fp1`).
 * **$2** (string): ALSA sequencer port name or address.
 
-#### Exit codes
+##### Exit codes
 
 * **0**: Always succeeds.
 
-### ctrl_fp_keepalive_usb_out
+#### ctrl_fp_keepalive_usb_out
 
 Keep PipeWire's USB-MIDI OUT stream awake for `<dev_id>` by linking `Midi Through Port-0` to its playback port.
 
-#### Arguments
+##### Arguments
 
 * **$1** (string): Surface instance ID (e.g. `fp1`).
 
-#### Exit codes
+##### Exit codes
 
 * **0**: Always succeeds.
 
-### ctrl_fp_init
+#### ctrl_fp_init
 
 Wake up the FaderPort Classic V1 Native Mode ADC (`91 00 64` + SysEx handshake) and clear all 24 LEDs.
 
-#### Example
+##### Example
 
 ```bash
 ctrl_fp_init "fp1"
 ```
 
-#### Arguments
+##### Arguments
 
 * **$1** (string): Surface instance ID (e.g. `fp1`).
 
-#### Exit codes
+##### Exit codes
 
 * **0**: Native Mode initialized and LED cache cleared.
 * **1**: Unbound instance ID or MIDI send failure.
 
-#### Output on stderr
+##### Output on stderr
 
 * Error diagnostic if the bound ALSA port cannot be reached.
 
-### ctrl_fp_reset
+#### ctrl_fp_reset
 
 Reset ephemeral hardware latches (`_fp_touched`, `_fp_msb`, `_fp_hui_warned`) on USB disconnect.
 
-#### Arguments
+##### Arguments
 
 * **$1** (string): Surface instance ID (e.g. `fp1`).
 
-#### Exit codes
+##### Exit codes
 
 * **0**: Always succeeds.
 
-### ctrl_fp_set_led_note
+#### ctrl_fp_set_led_note
 
 Set a raw FaderPort note LED (`0..23`) with per-bank bit-order reversal and duplicate-write suppression.
 
-#### Arguments
+##### Arguments
 
 * **$1** (string): Surface instance ID (e.g. `fp1`).
 * **$2** (int): Raw note number (`0..23`).
 * **$3** (int): LED state (`1` = on, `0` = off; defaults to `0`).
 
-#### Exit codes
+##### Exit codes
 
 * **0**: Always succeeds.
 
-#### Output on stderr
+##### Output on stderr
 
 * Warning if MIDI write fails.
 
-### ctrl_fp_norm_to_fader_hex
+#### ctrl_fp_norm_to_fader_hex
 
 Convert a normalized `[0..1000000]` micro-unit value into FaderPort 10-bit motor fader MIDI hex bytes (`B0 00 <msb> B0 20 <lsb>`).
 
-#### Example
+##### Example
 
 ```bash
 ctrl_fp_norm_to_fader_hex hex_bytes 500000
 ```
 
-#### Arguments
+##### Arguments
 
 * **$1** (string): Name of the caller variable (`local -n`) to populate with MIDI hex bytes.
 * **$2** (int): Normalized value in `[0..1000000]` (clamped if out of range).
 
-#### Exit codes
+##### Exit codes
 
 * **0**: Always succeeds.
 
-### ctrl_fp_feedback
+#### ctrl_fp_feedback
 
 Render upper-layer state feedback onto `<dev_id>` (moves motor fader when untouched, or toggles button LEDs).
 
-#### Example
+##### Example
 
 ```bash
 ctrl_fp_feedback "fp1" "fader" 750000
 ctrl_fp_feedback "fp1" "btn_mute" 1
 ```
 
-#### Arguments
+##### Arguments
 
 * **$1** (string): Surface instance ID (e.g. `fp1`).
 * **$2** (string): Semantic control ID (`fader` or `btn_*`).
 * **$3** (int): Normalized value (`0..1000000` for `fader`; `>0` = on, `0` = off for buttons).
 
-#### Exit codes
+##### Exit codes
 
 * **0**: Always succeeds.
 
-### ctrl_fp_parse
+#### ctrl_fp_parse
 
 Parse one raw `aseqdump` MIDI line for `<dev_id>` and dispatch normalized events to `fob_on_ctrl_event`.
 
-#### Example
+##### Example
 
 ```bash
 ctrl_fp_parse "fp1" "$aseqdump_line"
 ```
 
-#### Arguments
+##### Arguments
 
 * **$1** (string): Surface instance ID (e.g. `fp1`).
 * **$2** (string): Raw line read from `aseqdump`.
 
-#### Exit codes
+##### Exit codes
 
 * **0**: Always succeeds.
 
-#### Output on stderr
+##### Output on stderr
 
 * Warning if the unit is in HUI boot mode or emits an unmapped note.
 
 ---
 
-# lib/audio/faderport.bash
+## lib/audio/faderport.bash
 
 PreSonus FaderPort Classic V1 hardware control, LEDs, motor fader, and PipeWire USB-MIDI keepalive.
 
-## Overview
+### Overview
 
 Provides note/control lookup tables (`ctrl_notes`, `ctrl_note_toggles`), 10-bit
 motor fader byte conversion (`_ctrl_vol_to_hex`), cached LED updates (`set_led`),
@@ -291,548 +315,548 @@ Native Mode initialization (`ctrl_init`), full 5-parameter state synchronization
 
 ---
 
-# lib/audio/pw.bash
+## lib/audio/pw.bash
 
 Zero-subshell PipeWire & WirePlumber node, port, and metadata helpers.
 
-## Overview
+### Overview
 
 Queries and links PipeWire audio/MIDI nodes and ports via `pw-cli`, `pw-link`,
 `pw-metadata`, and `wpctl` using pure-Bash stream parsing without `grep`/`awk`/`sed` forks.
 
-## Index
+### Index
 
-* [get_hardware_sink_id](#get_hardware_sink_id)
-* [carla_check_port](#carla_check_port)
-* [get_carla_sink_id](#get_carla_sink_id)
-* [pw_link_nodes](#pw_link_nodes)
-* [set_default_sink_by_id](#set_default_sink_by_id)
-* [set_default_sink_by_node_name](#set_default_sink_by_node_name)
-* [pw_nodes_linked](#pw_nodes_linked)
-* [pw_get_default_sink](#pw_get_default_sink)
+* [get_hardware_sink_id](#get-hardware-sink-id)
+* [carla_check_port](#carla-check-port)
+* [get_carla_sink_id](#get-carla-sink-id)
+* [pw_link_nodes](#pw-link-nodes)
+* [set_default_sink_by_id](#set-default-sink-by-id)
+* [set_default_sink_by_node_name](#set-default-sink-by-node-name)
+* [pw_nodes_linked](#pw-nodes-linked)
+* [pw_get_default_sink](#pw-get-default-sink)
 
-### get_hardware_sink_id
+#### get_hardware_sink_id
 
 Resolve the PipeWire node ID of the first hardware `Audio/Sink` matching an optional filter.
 
-#### Arguments
+##### Arguments
 
 * **$1** (string): Name of the caller variable (`local -n`) to populate with the sink node ID.
 * **$2** (string): Optional substring filter matched against `pw-cli ls Node` properties.
 
-#### Exit codes
+##### Exit codes
 
 * **0**: Matching hardware sink found.
 * **1**: No matching hardware sink found.
 
-### carla_check_port
+#### carla_check_port
 
 Check whether `Carla:events-in` is active and ensure `Midi-Bridge:Midi Through Port-0 (capture)` is linked.
 
-#### Exit codes
+##### Exit codes
 
 * **0**: Carla MIDI input port is active.
 * **1**: Carla MIDI input port not found (`_CARLA_SINK_ID` cleared).
 
-### get_carla_sink_id
+#### get_carla_sink_id
 
 Resolve the PipeWire node ID of Carla's virtual `Audio/Sink` (`$CARLA_SINK`, default `carla-virtual-sink`).
 
-#### Arguments
+##### Arguments
 
 * **$1** (string): Name of the caller variable (`local -n`) to populate with the sink node ID.
 
-#### Exit codes
+##### Exit codes
 
 * **0**: Carla virtual sink found.
 * **1**: Carla virtual sink not found.
 
-### pw_link_nodes
+#### pw_link_nodes
 
 Connect (or disconnect with `-d`) all matching channel/port pairs between two PipeWire nodes.
 
-#### Arguments
+##### Arguments
 
 * **$1** (string): Optional `-d` flag to disconnect ports instead of linking, or `<out_node_id>`.
 * **$2** (string): Output node ID (when `-d` is passed) or input node ID.
 * **$3** (string): Input node ID (when `-d` is passed).
 
-#### Exit codes
+##### Exit codes
 
 * **0**: At least one port pair was linked or unlinked.
 * **1**: Missing arguments or no matching ports linked.
 
-### set_default_sink_by_id
+#### set_default_sink_by_id
 
 Set the default WirePlumber audio sink by numeric node ID.
 
-#### Arguments
+##### Arguments
 
 * **$1** (string): PipeWire/WirePlumber numeric sink ID.
 
-#### Exit codes
+##### Exit codes
 
 * **0**: Default sink updated.
 * **1**: Missing sink ID or `wpctl` failure.
 
-### set_default_sink_by_node_name
+#### set_default_sink_by_node_name
 
 Set `default.configured.audio.sink` in PipeWire metadata by node name.
 
-#### Arguments
+##### Arguments
 
 * **$1** (string): PipeWire `node.name` string.
 
-#### Exit codes
+##### Exit codes
 
 * **0**: Metadata updated.
 * **1**: Missing node name or `pw-metadata` failure.
 
-### pw_nodes_linked
+#### pw_nodes_linked
 
 Check whether at least `<min_links>` (default `1`) active links exist from `<out_node_id>` to `<in_node_id>`.
 
-#### Arguments
+##### Arguments
 
 * **$1** (string): Optional `-c <min_links>` minimum link count flag, or `<out_node_id>`.
 * **$2** (string): Minimum link count, or `<in_node_id>`.
 
-#### Exit codes
+##### Exit codes
 
 * **0**: Required number of links exist.
 * **1**: Fewer links than required or invalid arguments.
 
-### pw_get_default_sink
+#### pw_get_default_sink
 
 Retrieve the currently active `default.audio.sink` node name from PipeWire metadata.
 
-#### Arguments
+##### Arguments
 
 * **$1** (string): Name of the caller variable (`local -n`) to populate with the sink node name.
 
-#### Exit codes
+##### Exit codes
 
 * **0**: Default sink name retrieved.
 * **1**: `default.audio.sink` entry not found in `pw-metadata 0`.
 
 ---
 
-# lib/core/msg.bash
+## lib/core/msg.bash
 
 Stream-aware, theme-adaptive structured diagnostic logging for LibSH.
 
-## Overview
+### Overview
 
 Provides zero-subshell diagnostic logging (`msg_info`, `msg_warn`, `msg_error`,
 `msg_debug`, `msg_cmd`), usage formatting (`msg_usage`), plain output (`msg_text`),
 and clean fatal termination (`msg_fatal`). Automatically resolves dark/light
 ANSI themes via `MSG_THEME` or `COLORFGBG` and respects `NO_COLOR` and `FORCE_COLOR`.
 
-## Index
+### Index
 
-* [msg_fatal](#msg_fatal)
-* [msg_error](#msg_error)
-* [msg_warn](#msg_warn)
-* [msg_info](#msg_info)
-* [msg_debug](#msg_debug)
-* [msg_cmd](#msg_cmd)
-* [msg_usage](#msg_usage)
-* [msg_text](#msg_text)
+* [msg_fatal](#msg-fatal)
+* [msg_error](#msg-error)
+* [msg_warn](#msg-warn)
+* [msg_info](#msg-info)
+* [msg_debug](#msg-debug)
+* [msg_cmd](#msg-cmd)
+* [msg_usage](#msg-usage)
+* [msg_text](#msg-text)
 
-### msg_fatal
+#### msg_fatal
 
 Print a fatal error message to stderr and terminate the process.
 
-#### Example
+##### Example
 
 ```bash
 msg_fatal "Config file missing:" "/etc/app.conf"
 msg_fatal -e 91 "Write failed:" "$target_file"
 ```
 
-#### Arguments
+##### Arguments
 
 * **$1** (string): Optional `-e <0-255>` exit code flag, or the primary message prefix.
 * **$2** (string): Highlighted message token (or exit code if `$1` is `-e`).
 * **...** (string): Additional trailing message tokens.
 
-#### Exit codes
+##### Exit codes
 
 * **1**: Default exit status when `-e` is omitted or invalid.
 * 0-**255**: Custom exit status when specified via `-e <code>`.
 
-#### Output on stderr
+##### Output on stderr
 
 * Formatted `FATAL:` diagnostic line.
 
-### msg_error
+#### msg_error
 
 Print a recoverable error message to stderr without exiting.
 
-#### Example
+##### Example
 
 ```bash
 msg_error "Invalid port:" "$port"
 ```
 
-#### Arguments
+##### Arguments
 
 * **$1** (string): Primary message prefix.
 * **$2** (string): Optional highlighted message token.
 * **...** (string): Additional trailing message tokens.
 
-#### Exit codes
+##### Exit codes
 
 * **0**: Always succeeds.
 
-#### Output on stderr
+##### Output on stderr
 
 * Formatted `ERROR:` diagnostic line.
 
-### msg_warn
+#### msg_warn
 
 Print a warning message to stderr.
 
-#### Example
+##### Example
 
 ```bash
 msg_warn "Using fallback directory:" "/tmp"
 ```
 
-#### Arguments
+##### Arguments
 
 * **$1** (string): Primary message prefix.
 * **$2** (string): Optional highlighted message token.
 * **...** (string): Additional trailing message tokens.
 
-#### Exit codes
+##### Exit codes
 
 * **0**: Always succeeds.
 
-#### Output on stderr
+##### Output on stderr
 
 * Formatted `WARN:` diagnostic line.
 
-### msg_info
+#### msg_info
 
 Print an informational message to stderr.
 
-#### Example
+##### Example
 
 ```bash
 msg_info "Starting service" "v1.0"
 ```
 
-#### Arguments
+##### Arguments
 
 * **$1** (string): Primary message prefix.
 * **$2** (string): Optional highlighted message token.
 * **...** (string): Additional trailing message tokens.
 
-#### Exit codes
+##### Exit codes
 
 * **0**: Always succeeds.
 
-#### Output on stderr
+##### Output on stderr
 
 * Formatted `INFO:` diagnostic line.
 
-### msg_debug
+#### msg_debug
 
 Print a debug message to stderr when `DEBUG=1` is set.
 
-#### Example
+##### Example
 
 ```bash
 DEBUG=1 msg_debug "Resolved path:" "$target"
 ```
 
-#### Arguments
+##### Arguments
 
 * **$1** (string): Primary message prefix.
 * **$2** (string): Optional highlighted message token.
 * **...** (string): Additional trailing message tokens.
 
-#### Exit codes
+##### Exit codes
 
 * **0**: Always succeeds.
 
-#### Output on stderr
+##### Output on stderr
 
 * Formatted `DEBUG:` diagnostic line when `DEBUG=1`.
 
-### msg_cmd
+#### msg_cmd
 
 Print a command execution trace line to stderr.
 
-#### Example
+##### Example
 
 ```bash
 msg_cmd "ffmpeg" -i input.wav output.flac
 ```
 
-#### Arguments
+##### Arguments
 
 * **$1** (string): Command or binary name (highlighted).
 * **...** (string): Command arguments.
 
-#### Exit codes
+##### Exit codes
 
 * **0**: Always succeeds.
 
-#### Output on stderr
+##### Output on stderr
 
 * Formatted `CMD:` trace line.
 
-### msg_usage
+#### msg_usage
 
 Print a formatted command usage line to stdout.
 
-#### Example
+##### Example
 
 ```bash
 msg_usage "Usage:" "$APP_NAME" "{start|stop}"
 ```
 
-#### Arguments
+##### Arguments
 
 * **$1** (string): Leading label (e.g., `Usage:`).
 * **$2** (string): Highlighted program or command name.
 * **...** (string): Syntax specification tokens.
 
-#### Exit codes
+##### Exit codes
 
 * **0**: Always succeeds.
 
-#### Output on stdout
+##### Output on stdout
 
 * Formatted usage string (colored when stdout is a TTY).
 
-### msg_text
+#### msg_text
 
 Print plain text to stdout without ANSI prefixes.
 
-#### Example
+##### Example
 
 ```bash
 msg_text "Operation completed."
 ```
 
-#### Arguments
+##### Arguments
 
 * **...** (string): Text tokens joined by spaces (or one line per argument if using `"$@"`).
 
-#### Exit codes
+##### Exit codes
 
 * **0**: Always succeeds.
 
-#### Output on stdout
+##### Output on stdout
 
 * Plain text line.
 
 ---
 
-# lib/core/trap.bash
+## lib/core/trap.bash
 
 Composable LIFO EXIT cleanup stack with INT/TERM signal forwarding.
 
-## Overview
+### Overview
 
 Allows multiple modules and scripts to register teardown functions safely
 without overwriting earlier `trap ... EXIT` handlers. Executes callbacks
 in reverse registration (LIFO) order, preserves the script's original exit
 code, and forwards `INT` (130) and `TERM` (143) signals through the stack.
 
-## Index
+### Index
 
-* [trap_on_exit](#trap_on_exit)
+* [trap_on_exit](#trap-on-exit)
 
-### trap_on_exit
+#### trap_on_exit
 
 Register a cleanup function to execute on script exit in LIFO order.
 
-#### Example
+##### Example
 
 ```bash
 cleanup_tmp() { rm -rf -- "$TMP_DIR"; }
 trap_on_exit cleanup_tmp
 ```
 
-#### Arguments
+##### Arguments
 
 * **$1** (string): Name of an existing shell function to invoke during teardown.
 
-#### Exit codes
+##### Exit codes
 
 * **0**: Callback registered successfully.
 * **1**: Missing or empty function name argument.
 
-#### Output on stderr
+##### Output on stderr
 
 * Error diagnostic if `$1` is empty or invalid.
 
 ---
 
-# lib/core/yaml.bash
+## lib/core/yaml.bash
 
 Layered YAML-to-Bash compiler and mtime-cached config loader.
 
-## Overview
+### Overview
 
 Compiles one or more YAML files (merged left-to-right; later definitions
 override earlier ones) via `lib/core/yaml-compile.py` into sourceable GNU
 Bash associative arrays (`CFG_FLAT`, `CFG_SETTINGS`, etc.).
 
-## Index
+### Index
 
-* [yaml_lint](#yaml_lint)
-* [yaml_compile](#yaml_compile)
-* [yaml_load](#yaml_load)
+* [yaml_lint](#yaml-lint)
+* [yaml_compile](#yaml-compile)
+* [yaml_load](#yaml-load)
 
-### yaml_lint
+#### yaml_lint
 
 Validate syntax and schema rules across one or more layered YAML files.
 
-#### Arguments
+##### Arguments
 
 * **...** (string): One or more YAML file paths (merged left-to-right).
 
-#### Exit codes
+##### Exit codes
 
 * **0**: Valid YAML and schema.
 * **1**: Parse or schema validation error.
 
-### yaml_compile
+#### yaml_compile
 
 Compile layered YAML files into an atomic sourceable Bash file.
 
-#### Arguments
+##### Arguments
 
 * **$1** (string): Destination `.bash` file path.
 * **...** (string): One or more YAML file paths (merged left-to-right).
 
-### yaml_load
+#### yaml_load
 
 Load layered YAML configs via an mtime-cached compiled Bash file.
 Recompiles only when any source YAML or the compiler script is newer than `$cache_file`.
 
-#### Arguments
+##### Arguments
 
 * **$1** (string): Cache `.bash` path (e.g., `$STATE_DIR/config.compiled.bash`).
 * **...** (string): One or more YAML file paths (merged left-to-right).
 
 ---
 
-# lib/shm/state.bash
+## lib/shm/state.bash
 
 Atomic file-backed state persistence (designed for `/dev/shm` or tmpfs).
 
-## Overview
+### Overview
 
 Provides lightweight key-free state file helpers (`shm_state_get` and `shm_state_set`)
 using temporary file creation and atomic rename so concurrent readers never
 observe half-written state files.
 
-## Index
+### Index
 
-* [shm_state_get](#shm_state_get)
-* [shm_state_set](#shm_state_set)
+* [shm_state_get](#shm-state-get)
+* [shm_state_set](#shm-state-set)
 
-### shm_state_get
+#### shm_state_get
 
 Read a state file into a caller nameref variable, initializing with a default if missing or empty.
 
-#### Example
+##### Example
 
 ```bash
 shm_state_get current_vol "/dev/shm/zudio.vol" "0.75"
 ```
 
-#### Arguments
+##### Arguments
 
 * **$1** (string): Name of the caller variable to populate
 * **$2** (string): Path to the state file.
 * **$3** (string): Default value written and returned if the file does not exist or is empty.
 
-#### Exit codes
+##### Exit codes
 
 * **0**: State value retrieved or initialized successfully.
 * **1**: Invalid arguments or nameref collision.
 
-#### Output on stderr
+##### Output on stderr
 
 * Error diagnostic on invalid argument count or colliding nameref name.
 
-### shm_state_set
+#### shm_state_set
 
 Atomically write a value to a state file via temp-file rename.
 
-#### Example
+##### Example
 
 ```bash
 shm_state_set "/dev/shm/zudio.vol" "0.42"
 ```
 
-#### Arguments
+##### Arguments
 
 * **$1** (string): Destination path of the state file.
 * **$2** (string): Value to write (may be an empty string).
 
-#### Exit codes
+##### Exit codes
 
 * **0**: State written atomically.
 * **1**: Missing arguments.
 * **91**: Fatal write or rename failure (triggers `msg_fatal -e 91`).
 
-#### Output on stderr
+##### Output on stderr
 
 * Error diagnostic on invalid arguments, or fatal message if the write fails.
 
 ---
 
-# lib/text/format.bash
+## lib/text/format.bash
 
 Human-readable byte and text formatting helpers.
 
-## Overview
+### Overview
 
 Provides lightweight pure-Bash formatting utilities (such as `format_bytes`)
 with zero external forks.
 
-## Index
+### Index
 
-* [format_bytes](#format_bytes)
+* [format_bytes](#format-bytes)
 
-### format_bytes
+#### format_bytes
 
 Format a byte count into a human-readable binary unit string (`B`, `K`, `M`, `G`, `T`, `P`).
 
-#### Example
+##### Example
 
 ```bash
 format_bytes 1536        # -> 1K
 format_bytes 1073741824  # -> 1G
 ```
 
-#### Arguments
+##### Arguments
 
 * **$1** (int): Non-negative integer size in bytes.
 
-#### Exit codes
+##### Exit codes
 
 * **0**: Always succeeds.
 
-#### Output on stdout
+##### Output on stdout
 
 * Formatted size string (integer value with unit suffix).
 
 ---
 
-# lib/vcs/ignore.bash
+## lib/vcs/ignore.bash
 
 Filter file path streams using active Version Control System ignore rules.
 
-## Overview
+### Overview
 
 Filters NUL-delimited file paths on standard input against the ignore rules
 (such as `.gitignore`) of a target VCS repository root, passing through
@@ -840,36 +864,36 @@ all paths unchanged when no supported VCS repository is detected.
 
 Currently supports Git repositories (falling back to pass-through outside Git).
 
-## Index
+### Index
 
-* [vcs_filter_ignored](#vcs_filter_ignored)
+* [vcs_filter_ignored](#vcs-filter-ignored)
 
-### vcs_filter_ignored
+#### vcs_filter_ignored
 
 Filter NUL-delimited paths on stdin, omitting paths ignored by the VCS at `<repo_dir>`.
 Accepts absolute paths under `[base_dir]` or repository-relative paths (e.g. `lib/foo.bash`
 or `./lib/foo.bash`) and preserves the original input path format on stdout.
 
-#### Example
+##### Example
 
 ```bash
 find "$root_dir" -type f -print0 | sort -z | vcs_filter_ignored "$REPO_ROOT" "$root_dir"
 find lib -type f -print0 | sort -z | vcs_filter_ignored "$REPO_ROOT"
 ```
 
-#### Arguments
+##### Arguments
 
 * **$1** (string): Path to the VCS repository root (e.g. `$LIBSH_HOME`).
 * **$2** (string): Optional path prefix to strip before querying VCS ignore rules (defaults to `$1`).
 
-#### Exit codes
+##### Exit codes
 
 * **0**: Filtering completed successfully.
 
-#### Input on stdin
+##### Input on stdin
 
 * NUL-delimited list of file paths.
 
-#### Output on stdout
+##### Output on stdout
 
 * NUL-delimited list of non-ignored file paths (preserving original formatting).

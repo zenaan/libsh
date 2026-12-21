@@ -6,7 +6,8 @@
 # @brief Generates SPDX-licensed Markdown API and CLI reference docs using `shdoc`.
 # @description
 #   Scans `libsh.bash`, all `.bash`/`.sh` modules under `lib/`, and executable scripts
-#   in `bin/` to build `docs/reference.md` and `docs/cli-apps.md`.
+#   in `bin/` to build `docs/reference.md` and `docs/cli-apps.md` with a top-level
+#   title and hierarchical Table of Contents.
 #
 #   When `--staged` is passed, exports the Git index to an ephemeral directory via
 #   `git checkout-index -a` so generated docs reflect only staged changes, ignoring
@@ -74,17 +75,36 @@ if ! command -v shdoc >/dev/null 2>&1; then
 	msg_fatal "shdoc is not installed or not in PATH" ""
 fi
 
+# Convert a heading string (e.g. "lib/audio/ctrl/faderport_v1.bash") into a Goldmark/go-grip anchor
+_md_anchor() {
+	local s="${1,,}"
+	s="${s//[_ ]/-}"
+	s="${s//[^a-z0-9-]/}"
+	printf '%s' "$s"
+}
+
+# Run shdoc on a source file, demote headings by one level (# -> ##),
+# and replace underscores with hyphens in internal `#...` links for Goldmark / go-grip.
 run_shdoc() {
 	local src_file="$1"
-	local err_file="" rc=0
+	local err_file="" rc=0 out=""
 	err_file="$(mktemp "${TMPDIR:-/tmp}/libsh-shdoc-err.XXXXXX")"
 
-	shdoc < "$src_file" 2>"$err_file" || rc=$?
+	out="$(shdoc < "$src_file" 2>"$err_file")" || rc=$?
 
 	if [[ -s "$err_file" ]]; then
 		sed "s|^|${src_file}: |" "$err_file" >&2
 	fi
 	rm -f -- "$err_file"
+
+	if [[ -n "$out" ]]; then
+		printf '%s\n' "$out" | sed -E '
+			s/^(#{1,5}) /#\1 /
+			:loop
+			s/(\]\(#[a-z0-9-]+)_([a-z0-9_-]*\))/\1-\2/g
+			t loop
+		'
+	fi
 	return "$rc"
 }
 
@@ -104,14 +124,56 @@ render_lib_reference() {
 	(
 		unset CDPATH
 		cd "$src_root" >/dev/null
-		run_shdoc libsh.bash
+
+		local -a files=("libsh.bash")
+		local -a docs=()
 		local file="" doc=""
+
+		doc="$(run_shdoc libsh.bash)"
+		docs+=("$doc")
+
 		while IFS= read -r -d '' file; do
 			doc="$(run_shdoc "$file")"
 			if [[ -n "$doc" ]]; then
-				printf '\n---\n\n%s\n' "$doc"
+				files+=("$file")
+				docs+=("$doc")
 			fi
 		done < <(find lib -type f \( -name '*.bash' -o -name '*.sh' \) -print0 | sort -z | vcs_filter_ignored "$REPO_ROOT" ".")
+
+		printf '# LibSH API Reference\n\n'
+		printf '## Contents\n\n'
+
+		local -A seen_dirs=()
+		local dir="" prefix="" part="" indent="" anchor="" i=0
+		local -a parts=()
+
+		for file in "${files[@]}"; do
+			if [[ "$file" != */* ]]; then
+				anchor="$(_md_anchor "$file")"
+				printf '* [%s](#%s)\n' "$file" "$anchor"
+				continue
+			fi
+
+			dir="${file%/*}"
+			IFS='/' read -ra parts <<< "$dir"
+			prefix=""
+			indent=""
+			for part in "${parts[@]}"; do
+				prefix="${prefix:+${prefix}/}${part}"
+				if [[ -z "${seen_dirs[$prefix]:-}" ]]; then
+					seen_dirs["$prefix"]=1
+					printf '%s* **%s/**\n' "$indent" "$prefix"
+				fi
+				indent+="  "
+			done
+
+			anchor="$(_md_anchor "$file")"
+			printf '%s* [%s](#%s)\n' "$indent" "$file" "$anchor"
+		done
+
+		for (( i = 0; i < ${#files[@]}; i++ )); do
+			printf '\n---\n\n%s\n' "${docs[$i]}"
+		done
 	)
 }
 
@@ -121,18 +183,31 @@ render_cli_reference() {
 	(
 		unset CDPATH
 		cd "$src_root" >/dev/null
-		local first=1 app="" doc=""
+
+		local -a apps=()
+		local -a docs=()
+		local app="" doc=""
+
 		while IFS= read -r -d '' app; do
 			doc="$(run_shdoc "$app")"
 			if [[ -n "$doc" ]]; then
-				if (( first )); then
-					first=0
-				else
-					printf '\n---\n\n'
-				fi
-				printf '%s\n' "$doc"
+				apps+=("$app")
+				docs+=("$doc")
 			fi
 		done < <(find bin -maxdepth 1 -type f -perm /111 -print0 | sort -z | vcs_filter_ignored "$REPO_ROOT" ".")
+
+		printf '# LibSH CLI Applications Reference\n\n'
+		printf '## Contents\n\n'
+
+		local anchor="" i=0
+		for app in "${apps[@]}"; do
+			anchor="$(_md_anchor "$app")"
+			printf '* [%s](#%s)\n' "$app" "$anchor"
+		done
+
+		for (( i = 0; i < ${#apps[@]}; i++ )); do
+			printf '\n---\n\n%s\n' "${docs[$i]}"
+		done
 	)
 }
 

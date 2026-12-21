@@ -3,11 +3,24 @@ SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
 SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 -->
 
-# bin/check-libsh
+# LibSH CLI Applications Reference
+
+## Contents
+
+* [bin/check-libsh](#bincheck-libsh)
+* [bin/fob](#binfob)
+* [bin/gen-docs-libsh](#bingen-docs-libsh)
+* [bin/libsh-env](#binlibsh-env)
+* [bin/shellcheck](#binshellcheck)
+* [bin/zudio](#binzudio)
+
+---
+
+## bin/check-libsh
 
 Unified test, documentation, ShellCheck, and SPDX REUSE compliance runner for LibSH.
 
-## Overview
+### Overview
 
 Runs the LibSH verification pipeline across four stages:
 1. **Unit & Integration Tests (`test`):** Executes `tests/test_*.bash` suites.
@@ -17,7 +30,7 @@ Runs the LibSH verification pipeline across four stages:
 
 > **Note:** Fails fast if LIBSH_DIRTY=1 (set by `libsh-env <unload|none>`).
 
-### Staged Index Mode (`--staged`)
+#### Staged Index Mode (`--staged`)
 
 Designed for Git `pre-commit` hooks (`bin/check-libsh --staged --strict`), `--staged`
 exports the exact Git staging index into an ephemeral directory via `git checkout-index -a`
@@ -28,11 +41,11 @@ exports the exact Git staging index into an ephemeral directory via `git checkou
 
 ---
 
-# bin/fob
+## bin/fob
 
 Unified PreSonus FaderPort Classic V1 (ctrl/CTRL/from_ctrl) to Carla Audio Plugin Host (host/HOST/from_host) bidirectional event based bridge daemon `bin/fob`, and see also the bonus Zudio Commander (cmd/CMD/from_cmd/) CLI command script `bin/zudio`.
 
-## Overview
+### Overview
 
 Connects a PreSonus FaderPort Classic V1 MIDI controller surface to a Linux
 Carla audio effects host (plugin 'rack'), bridging hardware fader, rotary knob
@@ -41,7 +54,7 @@ and buttons with Carla host OSC callbacks and plugin parameters.
 Depends on **LibSH** along with external CLI utilities: `aseqdump`, `oscdump`,
 `pw-link`, `python3` (`libasound.so.2`), and `stdbuf`.
 
-### Usage
+#### Usage
 
 ```text
 fob [ help | version ]
@@ -51,7 +64,7 @@ fob [ help | version ]
 
 > **Hardware Note (FaderPort Classic V1):** On cold USB power-up, the unit boots in HUI mode (`Write` LED lit). `fob` automatically links PipeWire's `Midi-Bridge` keepalive port and sends the Native Mode SysEx handshake (`91 00 64` + `F0 00 01 06 02 01 01 F7`) on connect—no manual button presses are needed. *(If the unit was manually switched into Ableton LIVE/MCU mode via `Stop` + `Output`, hold **Stop (`[]`)** for ~2 seconds and press **Undo** to return to default mode so `fob` can re-initialize Native Mode.)*
 
-### Audio Event Handling Matrix
+#### Audio Event Handling Matrix
 
 | Link | Direction | Transport | Health / Reconnect Rule |
 | :--- | :--- | :--- | :--- |
@@ -61,7 +74,7 @@ fob [ help | version ]
 | `fob < ctrl` | Inbound | `aseqdump -p "$CTRL_PORT"` -> CTRL stream | Self-healing subshell emits `CTRL CONNECTED` / `DISCONNECTED`. |
 | `zudio > fob` | Inbound | Named FIFO (`$FOB_CMD_FIFO`) -> `CMD` stream | Non-blocking command queue for zero-latency CLI control. |
 
-### Event Producers & Outbound Worker (Zero-Polling Multiplexed Stream)
+#### Event Producers & Outbound Worker (Zero-Polling Multiplexed Stream)
 
 Instead of polling file descriptors with `read -t`, four blocking kernel-scheduled
 background producers write tagged lines (`CTRL ...`, `HOST ...`, `CMD ...`, `TICK ...`)
@@ -74,7 +87,7 @@ outbound worker handles all ALSA MIDI and OSC socket writes with zero `fork()` o
 * **Producer 4 (`_start_cmd_feeder`):** Event-driven local cli/command event stream listener on `$FOB_CMD_FIFO` (`zudio` -> `fob`), blocking in the kernel until a command arrives and emitting `CMD <line>`.
 * **Outbound Worker (`_start_out_worker`):** Persistent outbound events process (`python3` `ctypes` `libasound.so.2`) for ALSA sequencer MIDI events output and native sockets for Carla host OSC `/register` & `/unregister` events output, eliminating per-event process-spawn jitter (~2–15 ms -> ~0.15 ms).
 
-### Architecture & Power Efficiency Notes
+#### Architecture & Power Efficiency Notes
 
 * **Zero Polling & Ultra-Low CPU Usage:** The main loop executes `read -r tag payload <&"$mux_fd"`, sleeping inside the Linux kernel until a producer flushes a line. Because there is no busy-wait or `read -t` polling loop, `fob` consumes near-zero idle CPU and allows the CPU to enter deep power-saving C-states while delivering instant fader response.
 * **Single-Process State Consistency:** All state variables (`fader_touched`, `_CACHED_VOL`, `ctrl_connected`, `carla_connected`, `_LED_STATE`) live inside the main shell process, eliminating cross-process race conditions while syncing atomic tmpfs state files via LibSH.
@@ -82,14 +95,15 @@ outbound worker handles all ALSA MIDI and OSC socket writes with zero `fork()` o
 
 ---
 
-# bin/gen-docs-libsh
+## bin/gen-docs-libsh
 
 Generates SPDX-licensed Markdown API and CLI reference docs using `shdoc`.
 
-## Overview
+### Overview
 
 Scans `libsh.bash`, all `.bash`/`.sh` modules under `lib/`, and executable scripts
-in `bin/` to build `docs/reference.md` and `docs/cli-apps.md`.
+in `bin/` to build `docs/reference.md` and `docs/cli-apps.md` with a top-level
+title and hierarchical Table of Contents.
 
 When `--staged` is passed, exports the Git index to an ephemeral directory via
 `git checkout-index -a` so generated docs reflect only staged changes, ignoring
@@ -97,11 +111,11 @@ unstaged working-tree edits and untracked files.
 
 ---
 
-# bin/libsh-env
+## bin/libsh-env
 
 LibSH environment manager for users and developers.
 
-## Overview
+### Overview
 
 Manages loading, switching, inspecting, and unloading LibSH across interactive
 shells and new terminal tabs (`Ctrl+Shift+T`) without editing `~/.bashrc` each
@@ -113,7 +127,7 @@ custom paths (`../my/libsh`), dirty-shell tracking (`LIBSH_DIRTY`), in-place
 self-upgrading (of `libsh-env()`) when switching to a newer LibSH tree, and safe
 subprocess inspection via `libsh-env env`.
 
-## Operation
+### Operation
 
 1. **Shell Integration (`~/.bashrc`):**
 To enable LibSH environment management, in `~/.bashrc` source `etc/libsh.bashrc`
@@ -126,7 +140,7 @@ from your install prefix or repo checkout (it automatically locates its paired
 ```
 
 ```bash
-# Alternatively, customize ~/.bashrc pre-loading of LibSH in your shells:
+## Alternatively, customize ~/.bashrc pre-loading of LibSH in your shells:
 #libsh_env_post_load() { export LIBSH_PATH="HOME/dev/my-modules:LIBSH_PATH"; }
 #libsh_env_post_unload() { ...; }   # post unload hook - clean up custom env
 if [[ -r "$HOME/.local/bin/libsh-env" ]]; then
@@ -134,7 +148,7 @@ if [[ -r "$HOME/.local/bin/libsh-env" ]]; then
 libsh-env init -q "$@"           # load current LibSH mode
 fi
 
-# Open a fresh, completely clean shell with no preloaded LibSH (without altering saved state)
+## Open a fresh, completely clean shell with no preloaded LibSH (without altering saved state)
 alias cleanshell='exec env -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY LIBSH_MODE=none bash'
 ```
 
@@ -187,15 +201,15 @@ loads successfully (skipped for `none`). Ideal for mode-conditional
 `unload` and before switching modes, whenever an active LibSH session
 was previously loaded.
 
-## Index
+### Index
 
 * [libsh-env](#libsh-env)
 
-### libsh-env
+#### libsh-env
 
 Interactive LibSH environment loader, switcher, and inspector.
 
-#### Example
+##### Example
 
 ```bash
 libsh-env load
@@ -211,32 +225,32 @@ libsh-env status
 libsh-env env
 ```
 
-#### Arguments
+##### Arguments
 
 * **$1** (string): Subcommand: `init`, `load`, `unload` (`none`), `status`, `env`, `version`, or `help`.
 * **$2** (string): Optional `-q` | `--quiet` flag (for `load`), or mode (for `load`, or default for `init`): `auto`, `dev`, `local`, `opt`, `usr`, `dir` (`.`), or `<dir>`. Note: `load` may be omitted.
 * **$3** (string): Optional mode when `$2` is `-q` | `--quiet`.
 
-#### Exit codes
+##### Exit codes
 
 * **0**: Subcommand succeeded.
 * **1**: Unknown subcommand or requested `libsh.bash` target could not be found.
 
-#### Output on stdout
+##### Output on stdout
 
 * Formatted status output for `status`, variable list for `env`, or version for `version`.
 
-#### Output on stderr
+##### Output on stderr
 
 * Warnings when hot-swapping/unloading (`LIBSH_DIRTY=1`) or missing target paths.
 
 ---
 
-# bin/shellcheck
+## bin/shellcheck
 
 LibSH-aware ShellCheck wrapper with zero-boilerplate transitive import resolution.
 
-## Overview
+### Overview
 
 Wraps the system `shellcheck` binary so developers, editors (VS Code, Neovim,
 Emacs, JetBrains), and CI runners can lint LibSH scripts without sprinkling
@@ -249,11 +263,11 @@ native `. "..."` statements on the exact same line number.
 
 ---
 
-# bin/zudio
+## bin/zudio
 
 Zudio Commander - simple command-line audio switcher (mute, channel, device, pan, etc).
 
-## Overview
+### Overview
 
 A lightweight CLI audio switcher designed for quick terminal control or custom
 GNOME menu shortcuts. Depends on **LibSH**.
@@ -265,13 +279,13 @@ and `audio/faderport` library calls directly.
 
 See `_zudio_usage()` in `bin/zudio` (or run `zudio --help`) for full usage details.
 
-### Usage
+#### Usage
 
 ```text
 zudio {target} {command}
 ```
 
-### Targets & Commands
+#### Targets & Commands
 
 * `sink { USB_DAC | DELL_Speakerphone | Built-in_audio | NuraPhones }` — Switch active hardware audio sink.
 * `pan { 0..127 | hard-right | hard-left | center | right | left }` — Set stereo pan position.
