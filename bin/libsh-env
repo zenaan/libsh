@@ -89,7 +89,7 @@
 #        `unload` and before switching modes, whenever an active LibSH session
 #        was previously loaded.
 
-LIBSH_ENV_VERSION="0.5.1"
+LIBSH_ENV_VERSION="0.5.2"
 
 _libsh_env_usage() {
 	cat >&2 <<'EOF'
@@ -368,13 +368,6 @@ _libsh_env_load() {
 		esac
 	done
 
-	case "${1:-}" in
-		help|--help|-h)
-			_libsh_env_usage
-			return 0
-			;;
-	esac
-
 	local mode="${1:-auto}"
 	[[ "$mode" == "." ]] && mode="dir"
 
@@ -448,7 +441,6 @@ _libsh_env_init() {
 	local quiet=0 init_fallback="auto" init_mode=""
 	while (( $# > 0 )); do
 		case "$1" in
-			help|--help|-h) _libsh_env_usage; return 0 ;;
 			-q|--quiet) quiet=1; shift ;;
 			--)         shift; break ;;
 			-*)
@@ -459,13 +451,6 @@ _libsh_env_init() {
 			*)          break ;;
 		esac
 	done
-
-	case "${1:-}" in
-		help|--help|-h)
-			_libsh_env_usage
-			return 0
-			;;
-	esac
 
 	if (( $# > 1 )); then
 		printf 'FATAL: libsh-env init: expected at most one default mode, got %d\n' "$#" >&2
@@ -508,6 +493,20 @@ _libsh_env_init() {
 # @exitcode 0 Subcommand succeeded.
 # @exitcode 1 Unknown subcommand or requested `libsh.bash` target could not be found.
 libsh-env() {
+	local arg=""
+	for arg in "$@"; do
+		[[ "$arg" == "--" ]] && break
+		case "$arg" in
+			help|--help|-h)
+				_libsh_env_usage
+				return 0
+				;;
+			version|--version|-V)
+				printf '%s\n' "$LIBSH_ENV_VERSION"
+				;;
+		esac
+	done
+
 	local cmd="${1:-status}"
 	shift || true
 
@@ -536,12 +535,6 @@ libsh-env() {
 			;;
 		env)
 			_libsh_env_print_env
-			;;
-		version|--version|-V)
-			printf '%s\n' "$LIBSH_ENV_VERSION"
-			;;
-		help|--help|-h)
-			_libsh_env_usage
 			;;
 		*)
 			if [[ -d "$cmd" ]]; then

@@ -280,7 +280,7 @@ out="$(run_env_subshell "$FAKE_HOME" "$CUSTOM_TREE/sub" <<'EOF'
 	printf "%s|%s|%s" "$status_ver" "${exported_ver:-none}" "$env_lines"
 EOF
 )"
-assert_eq "$out" "0.5.1|none|4" \
+assert_eq "$out" "0.5.2|none|4" \
 	"status reports libsh-env version unexported and env outputs 4 separate lines"
 
 # ---------------------------------------------------------------------------
@@ -464,6 +464,24 @@ case "$err_load_help" in
 		;;
 	*)
 		printf '  [FAIL]: libsh-env load help did not print expected usage: %s\n' "$err_load_help" >&2
+		((FAIL_COUNT += 1))
+		;;
+esac
+
+# 14f. `help` after a mode (`libsh-env load dev help` and `libsh-env dev help`) prints usage without loading
+out="$(run_env_subshell "$FAKE_HOME" "$GIT_TREE" 2>&1 <<'EOF'
+	libsh-env load dev help
+	libsh-env dev help
+	printf "HOME=%s" "${LIBSH_HOME:-<unset>}"
+EOF
+)"
+case "$out" in
+	*"Usage:"*"Usage:"*"HOME=<unset>"*)
+		printf '  [PASS]: help after mode prints usage without loading LibSH\n'
+		((PASS_COUNT += 1))
+		;;
+	*)
+		printf '  [FAIL]: help after mode behaved unexpectedly: %s\n' "$out" >&2
 		((FAIL_COUNT += 1))
 		;;
 esac
