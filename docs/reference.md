@@ -48,6 +48,8 @@ Also exposed via the zero-friction `,` alias for `libsh` and `.` alias for
 
 * [libsh](#libsh)
 
+<a id="libsh"></a>
+
 #### libsh
 
 Core LibSH module loader, dependency manager, and installer dispatcher.
@@ -138,6 +140,8 @@ Contains zero host (Carla/PipeWire) coupling and zero state persistence policy.
 * [ctrl_fp_feedback](#ctrl-fp-feedback)
 * [ctrl_fp_parse](#ctrl-fp-parse)
 
+<a id="fob-on-ctrl-event"></a>
+
 #### fob_on_ctrl_event
 
 Default normalized control event callback (overridden by the upper-layer daemon router).
@@ -152,6 +156,8 @@ Default normalized control event callback (overridden by the upper-layer daemon 
 ##### Exit codes
 
 * **0**: Always succeeds.
+
+<a id="ctrl-fp-bind-port"></a>
 
 #### ctrl_fp_bind_port
 
@@ -172,6 +178,8 @@ ctrl_fp_bind_port "fp1" "FaderPort"
 
 * **0**: Always succeeds.
 
+<a id="ctrl-fp-keepalive-usb-out"></a>
+
 #### ctrl_fp_keepalive_usb_out
 
 Keep PipeWire's USB-MIDI OUT stream awake for `<dev_id>` by linking `Midi Through Port-0` to its playback port.
@@ -183,6 +191,8 @@ Keep PipeWire's USB-MIDI OUT stream awake for `<dev_id>` by linking `Midi Throug
 ##### Exit codes
 
 * **0**: Always succeeds.
+
+<a id="ctrl-fp-init"></a>
 
 #### ctrl_fp_init
 
@@ -207,6 +217,8 @@ ctrl_fp_init "fp1"
 
 * Error diagnostic if the bound ALSA port cannot be reached.
 
+<a id="ctrl-fp-reset"></a>
+
 #### ctrl_fp_reset
 
 Reset ephemeral hardware latches (`_fp_touched`, `_fp_msb`, `_fp_hui_warned`) on USB disconnect.
@@ -218,6 +230,8 @@ Reset ephemeral hardware latches (`_fp_touched`, `_fp_msb`, `_fp_hui_warned`) on
 ##### Exit codes
 
 * **0**: Always succeeds.
+
+<a id="ctrl-fp-set-led-note"></a>
 
 #### ctrl_fp_set_led_note
 
@@ -237,6 +251,8 @@ Set a raw FaderPort note LED (`0..23`) with per-bank bit-order reversal and dupl
 
 * Warning if MIDI write fails.
 
+<a id="ctrl-fp-norm-to-fader-hex"></a>
+
 #### ctrl_fp_norm_to_fader_hex
 
 Convert a normalized `[0..1000000]` micro-unit value into FaderPort 10-bit motor fader MIDI hex bytes (`B0 00 <msb> B0 20 <lsb>`).
@@ -255,6 +271,8 @@ ctrl_fp_norm_to_fader_hex hex_bytes 500000
 ##### Exit codes
 
 * **0**: Always succeeds.
+
+<a id="ctrl-fp-feedback"></a>
 
 #### ctrl_fp_feedback
 
@@ -276,6 +294,8 @@ ctrl_fp_feedback "fp1" "btn_mute" 1
 ##### Exit codes
 
 * **0**: Always succeeds.
+
+<a id="ctrl-fp-parse"></a>
 
 #### ctrl_fp_parse
 
@@ -335,6 +355,8 @@ Queries and links PipeWire audio/MIDI nodes and ports via `pw-cli`, `pw-link`,
 * [pw_nodes_linked](#pw-nodes-linked)
 * [pw_get_default_sink](#pw-get-default-sink)
 
+<a id="get-hardware-sink-id"></a>
+
 #### get_hardware_sink_id
 
 Resolve the PipeWire node ID of the first hardware `Audio/Sink` matching an optional filter.
@@ -349,6 +371,8 @@ Resolve the PipeWire node ID of the first hardware `Audio/Sink` matching an opti
 * **0**: Matching hardware sink found.
 * **1**: No matching hardware sink found.
 
+<a id="carla-check-port"></a>
+
 #### carla_check_port
 
 Check whether `Carla:events-in` is active and ensure `Midi-Bridge:Midi Through Port-0 (capture)` is linked.
@@ -357,6 +381,8 @@ Check whether `Carla:events-in` is active and ensure `Midi-Bridge:Midi Through P
 
 * **0**: Carla MIDI input port is active.
 * **1**: Carla MIDI input port not found (`_CARLA_SINK_ID` cleared).
+
+<a id="get-carla-sink-id"></a>
 
 #### get_carla_sink_id
 
@@ -370,6 +396,8 @@ Resolve the PipeWire node ID of Carla's virtual `Audio/Sink` (`$CARLA_SINK`, def
 
 * **0**: Carla virtual sink found.
 * **1**: Carla virtual sink not found.
+
+<a id="pw-link-nodes"></a>
 
 #### pw_link_nodes
 
@@ -386,6 +414,8 @@ Connect (or disconnect with `-d`) all matching channel/port pairs between two Pi
 * **0**: At least one port pair was linked or unlinked.
 * **1**: Missing arguments or no matching ports linked.
 
+<a id="set-default-sink-by-id"></a>
+
 #### set_default_sink_by_id
 
 Set the default WirePlumber audio sink by numeric node ID.
@@ -398,6 +428,8 @@ Set the default WirePlumber audio sink by numeric node ID.
 
 * **0**: Default sink updated.
 * **1**: Missing sink ID or `wpctl` failure.
+
+<a id="set-default-sink-by-node-name"></a>
 
 #### set_default_sink_by_node_name
 
@@ -412,6 +444,8 @@ Set `default.configured.audio.sink` in PipeWire metadata by node name.
 * **0**: Metadata updated.
 * **1**: Missing node name or `pw-metadata` failure.
 
+<a id="pw-nodes-linked"></a>
+
 #### pw_nodes_linked
 
 Check whether at least `<min_links>` (default `1`) active links exist from `<out_node_id>` to `<in_node_id>`.
@@ -425,6 +459,8 @@ Check whether at least `<min_links>` (default `1`) active links exist from `<out
 
 * **0**: Required number of links exist.
 * **1**: Fewer links than required or invalid arguments.
+
+<a id="pw-get-default-sink"></a>
 
 #### pw_get_default_sink
 
@@ -463,6 +499,8 @@ ANSI themes via `MSG_THEME` or `COLORFGBG` and respects `NO_COLOR` and `FORCE_CO
 * [msg_usage](#msg-usage)
 * [msg_text](#msg-text)
 
+<a id="msg-fatal"></a>
+
 #### msg_fatal
 
 Print a fatal error message to stderr and terminate the process.
@@ -489,6 +527,8 @@ msg_fatal -e 91 "Write failed:" "$target_file"
 
 * Formatted `FATAL:` diagnostic line.
 
+<a id="msg-error"></a>
+
 #### msg_error
 
 Print a recoverable error message to stderr without exiting.
@@ -512,6 +552,8 @@ msg_error "Invalid port:" "$port"
 ##### Output on stderr
 
 * Formatted `ERROR:` diagnostic line.
+
+<a id="msg-warn"></a>
 
 #### msg_warn
 
@@ -537,6 +579,8 @@ msg_warn "Using fallback directory:" "/tmp"
 
 * Formatted `WARN:` diagnostic line.
 
+<a id="msg-info"></a>
+
 #### msg_info
 
 Print an informational message to stderr.
@@ -560,6 +604,8 @@ msg_info "Starting service" "v1.0"
 ##### Output on stderr
 
 * Formatted `INFO:` diagnostic line.
+
+<a id="msg-debug"></a>
 
 #### msg_debug
 
@@ -585,6 +631,8 @@ DEBUG=1 msg_debug "Resolved path:" "$target"
 
 * Formatted `DEBUG:` diagnostic line when `DEBUG=1`.
 
+<a id="msg-cmd"></a>
+
 #### msg_cmd
 
 Print a command execution trace line to stderr.
@@ -607,6 +655,8 @@ msg_cmd "ffmpeg" -i input.wav output.flac
 ##### Output on stderr
 
 * Formatted `CMD:` trace line.
+
+<a id="msg-usage"></a>
 
 #### msg_usage
 
@@ -631,6 +681,8 @@ msg_usage "Usage:" "$APP_NAME" "{start|stop}"
 ##### Output on stdout
 
 * Formatted usage string (colored when stdout is a TTY).
+
+<a id="msg-text"></a>
 
 #### msg_text
 
@@ -670,6 +722,8 @@ code, and forwards `INT` (130) and `TERM` (143) signals through the stack.
 ### Index
 
 * [trap_on_exit](#trap-on-exit)
+
+<a id="trap-on-exit"></a>
 
 #### trap_on_exit
 
@@ -713,6 +767,8 @@ Bash associative arrays (`CFG_FLAT`, `CFG_SETTINGS`, etc.).
 * [yaml_compile](#yaml-compile)
 * [yaml_load](#yaml-load)
 
+<a id="yaml-lint"></a>
+
 #### yaml_lint
 
 Validate syntax and schema rules across one or more layered YAML files.
@@ -726,6 +782,8 @@ Validate syntax and schema rules across one or more layered YAML files.
 * **0**: Valid YAML and schema.
 * **1**: Parse or schema validation error.
 
+<a id="yaml-compile"></a>
+
 #### yaml_compile
 
 Compile layered YAML files into an atomic sourceable Bash file.
@@ -734,6 +792,8 @@ Compile layered YAML files into an atomic sourceable Bash file.
 
 * **$1** (string): Destination `.bash` file path.
 * **...** (string): One or more YAML file paths (merged left-to-right).
+
+<a id="yaml-load"></a>
 
 #### yaml_load
 
@@ -762,6 +822,8 @@ observe half-written state files.
 * [shm_state_get](#shm-state-get)
 * [shm_state_set](#shm-state-set)
 
+<a id="shm-state-get"></a>
+
 #### shm_state_get
 
 Read a state file into a caller nameref variable, initializing with a default if missing or empty.
@@ -786,6 +848,8 @@ shm_state_get current_vol "/dev/shm/zudio.vol" "0.75"
 ##### Output on stderr
 
 * Error diagnostic on invalid argument count or colliding nameref name.
+
+<a id="shm-state-set"></a>
 
 #### shm_state_set
 
@@ -827,6 +891,8 @@ with zero external forks.
 
 * [format_bytes](#format-bytes)
 
+<a id="format-bytes"></a>
+
 #### format_bytes
 
 Format a byte count into a human-readable binary unit string (`B`, `K`, `M`, `G`, `T`, `P`).
@@ -867,6 +933,8 @@ Currently supports Git repositories (falling back to pass-through outside Git).
 ### Index
 
 * [vcs_filter_ignored](#vcs-filter-ignored)
+
+<a id="vcs-filter-ignored"></a>
 
 #### vcs_filter_ignored
 

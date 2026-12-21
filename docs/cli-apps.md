@@ -30,6 +30,8 @@ Runs the LibSH verification pipeline across four stages:
 
 > **Note:** Fails fast if LIBSH_DIRTY=1 (set by `libsh-env <unload|none>`).
 
+<a id="staged-index-mode---staged"></a>
+
 #### Staged Index Mode (`--staged`)
 
 Designed for Git `pre-commit` hooks (`bin/check-libsh --staged --strict`), `--staged`
@@ -54,6 +56,8 @@ and buttons with Carla host OSC callbacks and plugin parameters.
 Depends on **LibSH** along with external CLI utilities: `aseqdump`, `oscdump`,
 `pw-link`, `python3` (`libasound.so.2`), and `stdbuf`.
 
+<a id="usage"></a>
+
 #### Usage
 
 ```text
@@ -64,6 +68,8 @@ fob [ help | version ]
 
 > **Hardware Note (FaderPort Classic V1):** On cold USB power-up, the unit boots in HUI mode (`Write` LED lit). `fob` automatically links PipeWire's `Midi-Bridge` keepalive port and sends the Native Mode SysEx handshake (`91 00 64` + `F0 00 01 06 02 01 01 F7`) on connect—no manual button presses are needed. *(If the unit was manually switched into Ableton LIVE/MCU mode via `Stop` + `Output`, hold **Stop (`[]`)** for ~2 seconds and press **Undo** to return to default mode so `fob` can re-initialize Native Mode.)*
 
+<a id="audio-event-handling-matrix"></a>
+
 #### Audio Event Handling Matrix
 
 | Link | Direction | Transport | Health / Reconnect Rule |
@@ -73,6 +79,8 @@ fob [ help | version ]
 | `fob > ctrl` | Outbound | Persistent ALSA seq (`libasound`) | Kept alive by `_ctrl_keepalive_usb_out`; inits on CTRL connect. |
 | `fob < ctrl` | Inbound | `aseqdump -p "$CTRL_PORT"` -> CTRL stream | Self-healing subshell emits `CTRL CONNECTED` / `DISCONNECTED`. |
 | `zudio > fob` | Inbound | Named FIFO (`$FOB_CMD_FIFO`) -> `CMD` stream | Non-blocking command queue for zero-latency CLI control. |
+
+<a id="event-producers--outbound-worker-zero-polling-multiplexed-stream"></a>
 
 #### Event Producers & Outbound Worker (Zero-Polling Multiplexed Stream)
 
@@ -86,6 +94,8 @@ outbound worker handles all ALSA MIDI and OSC socket writes with zero `fork()` o
 * **Producer 3 (`_start_tick_feeder`):** Low-frequency health timer TICK event generator (`sleep "$CARLA_HEALTH_INTERVAL"`) emitting `TICK check` to trigger Carla port/link health verification.
 * **Producer 4 (`_start_cmd_feeder`):** Event-driven local cli/command event stream listener on `$FOB_CMD_FIFO` (`zudio` -> `fob`), blocking in the kernel until a command arrives and emitting `CMD <line>`.
 * **Outbound Worker (`_start_out_worker`):** Persistent outbound events process (`python3` `ctypes` `libasound.so.2`) for ALSA sequencer MIDI events output and native sockets for Carla host OSC `/register` & `/unregister` events output, eliminating per-event process-spawn jitter (~2–15 ms -> ~0.15 ms).
+
+<a id="architecture--power-efficiency-notes"></a>
 
 #### Architecture & Power Efficiency Notes
 
@@ -205,6 +215,8 @@ was previously loaded.
 
 * [libsh-env](#libsh-env)
 
+<a id="libsh-env"></a>
+
 #### libsh-env
 
 Interactive LibSH environment loader, switcher, and inspector.
@@ -279,11 +291,15 @@ and `audio/faderport` library calls directly.
 
 See `_zudio_usage()` in `bin/zudio` (or run `zudio --help`) for full usage details.
 
+<a id="usage"></a>
+
 #### Usage
 
 ```text
 zudio {target} {command}
 ```
+
+<a id="targets--commands"></a>
 
 #### Targets & Commands
 
