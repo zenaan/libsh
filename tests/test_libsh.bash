@@ -413,5 +413,18 @@ bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh uninstall --prefix /opt/libsh -
 assert_eq "19h. Uninstall removes zudio binary" "no" "$([[ -e "$SANDBOX/stage/opt/libsh/bin/zudio" ]] && echo yes || echo no)"
 assert_eq "19i. Uninstall removes share/libsh directory tree" "no" "$([[ -d "$SANDBOX/stage/opt/libsh/share/libsh" ]] && echo yes || echo no)"
 
+# Test 20: `help` and `version` accepted in any position before `--` (while preserving `install`/`uninstall` help)
+out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh source --help; , . core/msg -h' 2>&1)"
+assert_contains "20a. libsh source --help prints core usage" "Usage: libsh <.|source|" "$out"
+
+out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh status --version' 2>&1)"
+assert_eq "20b. libsh status --version prints version string" "0.4.1" "$out"
+
+out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh install --help' 2>&1)"
+assert_contains "20c. libsh install --help preserves subcommand-specific usage" "Usage: libsh install [--prefix DIR]" "$out"
+
+out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh uninstall --help' 2>&1)"
+assert_contains "20d. libsh uninstall --help preserves subcommand-specific usage" "Usage: libsh uninstall [--prefix DIR]" "$out"
+
 printf 'Summary: %d passed, %d failed\n\n' "$PASS_COUNT" "$FAIL_COUNT"
 (( FAIL_COUNT == 0 ))

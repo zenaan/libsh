@@ -22,7 +22,7 @@ fi
 # Guard against double sourcing
 [[ -n "${_LIBSH_CORE_LOADED:-}" ]] && return 0
 _LIBSH_CORE_LOADED=1
-LIBSH_VERSION="0.4.0"
+LIBSH_VERSION="0.4.1"
 
 # Resolve the canonical physical file path (directory + filename) into a nameref variable.
 # Usage: _libsh_resolve_path <out_var_name> <file_path>
@@ -801,6 +801,27 @@ libsh() {
 		_libsh_usage
 		return 1
 	fi
+
+    local arg=""
+	for arg in "$@"; do
+		[[ "$arg" == "--" ]] && break
+		case "$arg" in
+			version|--version|-V)
+				printf '%s\n' "$LIBSH_VERSION"
+				return 0
+				;;
+			help|--help|-h)
+				case "${1:-}" in
+					install|uninstall) ;;
+					*)
+						_libsh_usage
+						return 0
+						;;
+				esac
+				;;
+		esac
+	done
+
 	local subcmd="$1"
 	shift
 	case "$subcmd" in
