@@ -13,6 +13,10 @@
 # sourcing this file (or in a copied snippet before calling `libsh-env init`):
 #
 #   libsh_env_post_load() { export LIBSH_PATH="$HOME/dev/my-modules:$LIBSH_PATH"; }
+#
+# NOTE: If you pass a mode (such as dev) e.g `libsh-env init dev` in `.bashrc`,
+#       then that mode will always be chosen in newly launched shells, overriding
+#       the libsh-env persisted mode.
 
 _libsh_etc_dir="${BASH_SOURCE[0]}"
 [[ "$_libsh_etc_dir" != */* ]] && _libsh_etc_dir="./$_libsh_etc_dir"
@@ -36,6 +40,6 @@ if [[ -n "$_libsh_env_bin" ]]; then
 	. "$_libsh_env_bin"                 # load LibSH environment manager
 	#libsh_env_post_load() { ...; }     # post load hook - customize LIBSH_PATH, custom env
 	#libsh_env_post_unload() { ...; }   # post unload hook - clean up custom env
-	libsh-env init                      # load current LibSH mode
+	libsh-env init "$@"                 # load current persisted LibSH mode or `auto` (optional default: $1)
 fi
 unset _libsh_env_bin

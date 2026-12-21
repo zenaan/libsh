@@ -280,7 +280,7 @@ out="$(run_env_subshell "$FAKE_HOME" "$CUSTOM_TREE/sub" <<'EOF'
 	printf "%s|%s|%s" "$status_ver" "${exported_ver:-none}" "$env_lines"
 EOF
 )"
-assert_eq "$out" "0.4.0|none|4" \
+assert_eq "$out" "0.5.0|none|4" \
 	"status reports libsh-env version unexported and env outputs 4 separate lines"
 
 # ---------------------------------------------------------------------------
@@ -359,6 +359,41 @@ out="$(run_env_subshell "$STATE_HOME" "$CUSTOM_TREE/sub" <<'EOF'
 EOF
 )"
 assert_eq "$out" "none|<unset>|0" "fresh tab after libsh-env none starts clean via init"
+
+# 13e. `libsh-env init <default_mode>` uses preferred default when no env or state file exists
+FRESH_INIT_HOME="$TMP_SANDBOX/fresh-init-home"
+mkdir -p "$FRESH_INIT_HOME/.local/share"
+ln -s "$LOCAL_TREE" "$FRESH_INIT_HOME/.local/share/libsh"
+
+out="$(run_env_subshell "$FRESH_INIT_HOME" "$GIT_TREE/sub/dir" <<'EOF'
+	libsh-env init local
+	printf "%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}"
+EOF
+)"
+assert_eq "$out" "local|$LOCAL_TREE" \
+	"fresh libsh-env init <default> uses preferred default over auto"
+
+# 13f. Persisted XDG state overrides `init <default_mode>`
+out="$(run_env_subshell "$FRESH_INIT_HOME" "$GIT_TREE/sub/dir" <<'EOF'
+	libsh-env load -q dev >/dev/null 2>&1
+	unset LIBSH_MODE LIBSH_HOME LIBSH_PATH _LIBSH_CORE_LOADED
+	libsh-env init local
+	printf "%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}"
+EOF
+)"
+assert_eq "$out" "dev|$GIT_TREE" \
+	"saved XDG state takes precedence over init <default_mode>"
+
+# 13g. `libsh-env init none` starts clean without writing state file
+NONE_INIT_HOME="$TMP_SANDBOX/none-init-home"
+mkdir -p "$NONE_INIT_HOME"
+out="$(run_env_subshell "$NONE_INIT_HOME" "$CUSTOM_TREE" <<'EOF'
+	libsh-env init none
+	printf "%s|%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-<unset>}" "$([[ -e "$HOME/.local/state/libsh/mode" ]] && echo exists || echo missing)"
+EOF
+)"
+assert_eq "$out" "none|<unset>|missing" \
+	"libsh-env init none starts clean without persisting state"
 
 # ---------------------------------------------------------------------------
 # 14. Top-level shorthand `libsh-env <mode|.|dir>` (without explicit `load`)

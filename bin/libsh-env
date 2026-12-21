@@ -89,7 +89,7 @@
 #        `unload` and before switching modes, whenever an active LibSH session
 #        was previously loaded.
 
-LIBSH_ENV_VERSION="0.4.0"
+LIBSH_ENV_VERSION="0.5.0"
 
 _libsh_env_usage() {
 	cat >&2 <<'EOF'
@@ -98,12 +98,12 @@ libsh-env - LibSH environment manager for users and developers
 Usage:
   libsh-env [load] [-q|--quiet] [auto|dev|local|opt|usr|dir|.|<dir>]   Load/switch LibSH (default mode: auto)
 
-  libsh-env init      Restore saved mode (or auto) quietly
-  libsh-env unload    Unload LibSH, exports LIBSH_MODE=none LIBSH_DIRTY=1
-  libsh-env status    Show human-readable mode, paths, and dirty state
-  libsh-env env       Print LIBSH_* environment variables (works un-sourced)
-  libsh-env version   Show libsh-env version
-  libsh-env help      Show this help
+  libsh-env init [mode]   Restore saved mode (or default [mode]/auto) quietly
+  libsh-env unload        Unload LibSH, exports LIBSH_MODE=none LIBSH_DIRTY=1
+  libsh-env status        Show human-readable mode, paths, and dirty state
+  libsh-env env           Print LIBSH_* environment variables (works un-sourced)
+  libsh-env version       Show libsh-env version
+  libsh-env help          Show this help
 
 Modes: (mode is persisted so new shells and terminal tabs start with the chosen mode)
   auto     Load LibSH from current Git repo if inside one, else local -> opt -> usr; (`load` default)
@@ -194,8 +194,9 @@ _libsh_env_save_mode() {
 	printf '%s\n' "$mode" > "$state_file" 2>/dev/null || true
 }
 
-# Resolve effective startup mode: inherited LIBSH_MODE env > XDG state file > "auto"
+# Resolve effective startup mode: inherited LIBSH_MODE env > XDG state file > fallback (default: "auto")
 _libsh_env_default_mode() {
+	local fallback="${1:-auto}"
 	if [[ -n "${LIBSH_MODE:-}" ]]; then
 		printf '%s\n' "$LIBSH_MODE"
 		return 0
@@ -209,7 +210,7 @@ _libsh_env_default_mode() {
 			return 0
 		fi
 	fi
-	printf 'auto\n'
+	printf '%s\n' "$fallback"
 }
 
 # Unload active LibSH core state and completions from the current shell.
@@ -434,6 +435,37 @@ _libsh_env_load() {
 	fi
 }
 
+# Handle `libsh-env init [-q|--quiet] [default_mode]`
+_libsh_env_init() {
+	local init_fallback="auto" init_mode=""
+	while (( $# > 0 )); do
+		case "$1" in
+			-q|--quiet) shift ;;
+			--)         shift; break ;;
+			-*)
+				printf 'FATAL: libsh-env init: unknown option "%s"\n' "$1" >&2
+				_libsh_env_usage
+				return 1
+				;;
+			*)          break ;;
+		esac
+	done
+
+	if (( $# > 1 )); then
+		printf 'FATAL: libsh-env init: expected at most one default mode, got %d\n' "$#" >&2
+		_libsh_env_usage
+		return 1
+	fi
+
+	(( $# == 1 )) && init_fallback="$1"
+	init_mode="$(_libsh_env_default_mode "$init_fallback")"
+	if [[ "$init_mode" != "none" ]]; then
+		_libsh_env_load --quiet "$init_mode"
+	else
+		export LIBSH_MODE="none"
+	fi
+}
+
 # @description Interactive LibSH environment loader, switcher, and inspector.
 #
 # @example
@@ -449,8 +481,8 @@ _libsh_env_load() {
 #   libsh-env status
 #   libsh-env env
 #
-# @arg $1 string Subcommand: `load`, `unload` (`none`), `status`, `env`, `version`, or `help`.
-# @arg $2 string Optional `-q` | `--quiet` flag (for `load`), or mode: `auto`, `dev`, `local`, `opt`, `usr`, `dir` (`.`), or `<dir>`. Note: `load` may be omitted.
+# @arg $1 string Subcommand: `init`, `load`, `unload` (`none`), `status`, `env`, `version`, or `help`.
+# @arg $2 string Optional `-q` | `--quiet` flag (for `load`), or mode (for `load`, or default for `init`): `auto`, `dev`, `local`, `opt`, `usr`, `dir` (`.`), or `<dir>`. Note: `load` may be omitted.
 # @arg $3 string Optional mode when `$2` is `-q` | `--quiet`.
 #
 # @stdout Formatted status output for `status`, variable list for `env`, or version for `version`.
@@ -467,13 +499,7 @@ libsh-env() {
 			_libsh_env_load "$cmd" "$@"
 			;;
 		init)
-			local init_mode=""
-			init_mode="$(_libsh_env_default_mode)"
-			if [[ "$init_mode" != "none" ]]; then
-				_libsh_env_load --quiet "$init_mode"
-			else
-				export LIBSH_MODE="none"
-			fi
+			_libsh_env_init "$@"
 			;;
 		unload|none|clean)
 			_libsh_env_unload
@@ -525,6 +551,14 @@ __libsh_env_complete() {
 	local first="${COMP_WORDS[1]}"
 	local prev="${COMP_WORDS[cword - 1]}"
 	if [[ "$first" == "load" ]]; then
+		if [[ $cword -eq 2 || ( $cword -eq 3 && ( "$prev" == "-q" || "$prev" == "--quiet" ) ) ]]; then
+			local opts="auto dev local opt usr dir . none"
+			[[ $cword -eq 2 ]] && opts="-q --quiet $opts"
+			mapfile -t COMPREPLY < <(compgen -W "$opts" -- "$cur")
+			compopt -o dirnames 2>/dev/null || true
+			return 0
+		fi
+	elif [[ "$first" == "init" ]]; then
 		if [[ $cword -eq 2 || ( $cword -eq 3 && ( "$prev" == "-q" || "$prev" == "--quiet" ) ) ]]; then
 			local opts="auto dev local opt usr dir . none"
 			[[ $cword -eq 2 ]] && opts="-q --quiet $opts"

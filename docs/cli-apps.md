@@ -213,8 +213,8 @@ libsh-env env
 
 #### Arguments
 
-* **$1** (string): Subcommand: `load`, `unload` (`none`), `status`, `env`, `version`, or `help`.
-* **$2** (string): Optional `-q` | `--quiet` flag (for `load`), or mode: `auto`, `dev`, `local`, `opt`, `usr`, `dir` (`.`), or `<dir>`. Note: `load` may be omitted.
+* **$1** (string): Subcommand: `init`, `load`, `unload` (`none`), `status`, `env`, `version`, or `help`.
+* **$2** (string): Optional `-q` | `--quiet` flag (for `load`), or mode (for `load`, or default for `init`): `auto`, `dev`, `local`, `opt`, `usr`, `dir` (`.`), or `<dir>`. Note: `load` may be omitted.
 * **$3** (string): Optional mode when `$2` is `-q` | `--quiet`.
 
 #### Exit codes
