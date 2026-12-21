@@ -9,10 +9,13 @@ Fast zero-fork GNU Bash 4.3+ module/dependency loader and tracker.
 
 ## Overview
 
-Provides hierarchical module importing (`libsh source | .`), relative helper
+Core LibSH module loader and dependency manager dispatcher.
+Provides hierarchical module importing (`libsh source`), relative helper
 loading (`libsh source --rel`), zero-boilerplate include guards (`libsh guard`),
 circular dependency detection, dependency graph inspection (`libsh {list|tree}`),
 and interactive module reloading (`libsh reload`).
+Also exposed via the zero-friction `,` alias for `libsh` and `.` alias for
+`source` (e.g `, . core/msg` is identical to `libsh source core/msg`).
 
 ## Index
 

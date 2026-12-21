@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
-# Bash completion for `libsh`, `,`, `bin/check-libsh`, `bin/gen-docs`, and `bin/shellcheck`
+# Bash completion for `libsh`, `,`, `bin/check-libsh`, `bin/gen-docs-libsh`, and `bin/shellcheck`
 
 __libsh_complete() {
 	local cur="${COMP_WORDS[COMP_CWORD]}"
@@ -17,16 +17,16 @@ __libsh_complete() {
 	case "$subcmd" in
 		.|source|locate|reload)
 			if [[ "$subcmd" == "." || "$subcmd" == "source" ]] && [[ "$cur" == -* ]]; then
-				mapfile -t COMPREPLY < <(compgen -W "-r --recurse --rel" -- "$cur")
+				mapfile -t COMPREPLY < <(compgen -W "-r --recurse --rel --help -h --version -V" -- "$cur")
 				return 0
 			fi
-			if [[ "$subcmd" == "locate" && $cword -eq 2 && "$cur" == -* ]]; then
-				mapfile -t COMPREPLY < <(compgen -W "--rel" -- "$cur")
+			if [[ "$subcmd" == "locate" && "$cur" == -* ]]; then
+				mapfile -t COMPREPLY < <(compgen -W "--rel --help -h --version -V" -- "$cur")
 				return 0
 			fi
 
-			if [[ "$subcmd" == "reload" && $cword -eq 2 && "$cur" == -* ]]; then
-				mapfile -t COMPREPLY < <(compgen -W "--all" -- "$cur")
+			if [[ "$subcmd" == "reload" && "$cur" == -* ]]; then
+				mapfile -t COMPREPLY < <(compgen -W "--all --help -h --version -V" -- "$cur")
 				return 0
 			fi
 
@@ -90,8 +90,18 @@ __libsh_complete() {
 			return 0
 			;;
 		list|ls)
-			if [[ $cword -eq 2 ]]; then
-				mapfile -t COMPREPLY < <(compgen -W ". sourced source loaded tree" -- "$cur")
+			if [[ "$cur" == -* ]]; then
+				mapfile -t COMPREPLY < <(compgen -W "--help -h --version -V" -- "$cur")
+			elif [[ $cword -eq 2 ]]; then
+				mapfile -t COMPREPLY < <(compgen -W ". sourced source loaded tree help" -- "$cur")
+			fi
+			return 0
+			;;
+		env|status)
+			if [[ "$cur" == -* ]]; then
+				mapfile -t COMPREPLY < <(compgen -W "--help -h --version -V" -- "$cur")
+			elif [[ $cword -eq 2 ]]; then
+				mapfile -t COMPREPLY < <(compgen -W "help version" -- "$cur")
 			fi
 			return 0
 			;;
@@ -103,7 +113,7 @@ __libsh_complete() {
 				return 0
 			fi
 			if [[ "$cur" == -* ]]; then
-				mapfile -t COMPREPLY < <(compgen -W "--prefix --destdir --dry-run -n help --help -h" -- "$cur")
+				mapfile -t COMPREPLY < <(compgen -W "--prefix --destdir --dry-run -n help --help -h --version -V" -- "$cur")
 			else
 				mapfile -t COMPREPLY < <(compgen -W "all core zudio fob help" -- "$cur")
 			fi
@@ -117,7 +127,7 @@ __libsh_complete() {
 				return 0
 			fi
 			if [[ "$cur" == -* ]]; then
-				mapfile -t COMPREPLY < <(compgen -W "--prefix --destdir --quiet -q help --help -h" -- "$cur")
+				mapfile -t COMPREPLY < <(compgen -W "--prefix --destdir --quiet -q help --help -h --version -V" -- "$cur")
 			else
 				compopt -o default 2>/dev/null || true
 			fi
