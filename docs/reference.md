@@ -28,6 +28,8 @@ SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 ---
 
+<a id="libshbash"></a>
+
 ## libsh.bash
 
 Fast zero-fork GNU Bash 4.3+ module/dependency loader, tracker, and installer.
@@ -99,6 +101,8 @@ worker_py="$(libsh locate audio/fob-out.py)"
 
 ---
 
+<a id="libaudioaudiobash"></a>
+
 ## lib/audio/audio.bash
 
 Carla MIDI control, PipeWire sink routing, and shared tmpfs audio state.
@@ -114,6 +118,8 @@ Supports injectable outbound transport hooks (`AUDIO_MIDI_SEND_FN` and
 through a persistent worker without per-event process forks.
 
 ---
+
+<a id="libaudioctrlfaderport-v1bash"></a>
 
 ## lib/audio/ctrl/faderport_v1.bash
 
@@ -322,6 +328,8 @@ ctrl_fp_parse "fp1" "$aseqdump_line"
 
 ---
 
+<a id="libaudiofaderportbash"></a>
+
 ## lib/audio/faderport.bash
 
 PreSonus FaderPort Classic V1 hardware control, LEDs, motor fader, and PipeWire USB-MIDI keepalive.
@@ -334,6 +342,8 @@ Native Mode initialization (`ctrl_init`), full 5-parameter state synchronization
 (`ctrl_init_states`), and PipeWire USB-MIDI OUT keepalive (`_ctrl_keepalive_usb_out`).
 
 ---
+
+<a id="libaudiopwbash"></a>
 
 ## lib/audio/pw.bash
 
@@ -476,6 +486,8 @@ Retrieve the currently active `default.audio.sink` node name from PipeWire metad
 * **1**: `default.audio.sink` entry not found in `pw-metadata 0`.
 
 ---
+
+<a id="libcoremsgbash"></a>
 
 ## lib/core/msg.bash
 
@@ -708,6 +720,8 @@ msg_text "Operation completed."
 
 ---
 
+<a id="libcoretrapbash"></a>
+
 ## lib/core/trap.bash
 
 Composable LIFO EXIT cleanup stack with INT/TERM signal forwarding.
@@ -750,6 +764,8 @@ trap_on_exit cleanup_tmp
 * Error diagnostic if `$1` is empty or invalid.
 
 ---
+
+<a id="libcoreyamlbash"></a>
 
 ## lib/core/yaml.bash
 
@@ -806,6 +822,8 @@ Recompiles only when any source YAML or the compiler script is newer than `$cach
 * **...** (string): One or more YAML file paths (merged left-to-right).
 
 ---
+
+<a id="libshmstatebash"></a>
 
 ## lib/shm/state.bash
 
@@ -878,6 +896,8 @@ shm_state_set "/dev/shm/zudio.vol" "0.42"
 
 ---
 
+<a id="libtextformatbash"></a>
+
 ## lib/text/format.bash
 
 Human-readable byte and text formatting helpers.
@@ -917,6 +937,8 @@ format_bytes 1073741824  # -> 1G
 * Formatted size string (integer value with unit suffix).
 
 ---
+
+<a id="libvcsignorebash"></a>
 
 ## lib/vcs/ignore.bash
 

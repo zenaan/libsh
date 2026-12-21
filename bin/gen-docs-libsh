@@ -83,8 +83,8 @@ _md_anchor() {
 	printf '%s' "$s"
 }
 
-# Run shdoc on a source file, demote headings by one level (# -> ##),
-# and replace underscores with hyphens in internal `#...` links for Goldmark / go-grip.
+# Run shdoc on a source file, demote headings by one level (# -> ##), and replace
+# underscores with hyphens in internal `#...` links for GitHub and Goldmark / go-grip.
 run_shdoc() {
 	local src_file="$1"
 	local err_file="" rc=0 out=""
@@ -98,24 +98,29 @@ run_shdoc() {
 	rm -f -- "$err_file"
 
 	if [[ -n "$out" ]]; then
-		local line="" slug=""
-		while IFS= read -r line; do
-			if [[ "$line" =~ ^(#{1,5})\ (.*)$ ]]; then
-				local hashes="#${BASH_REMATCH[1]}"
-				local title="${BASH_REMATCH[2]}"
-				if [[ "$hashes" == "####" ]]; then
-					slug="$(_md_anchor "$title")"
-					printf '<a id="%s"></a>\n\n' "$slug"
-				fi
-				printf '%s %s\n' "$hashes" "$title"
-			else
-				printf '%s\n' "$line" | sed -E '
-					:loop
-					s/(\]\(#[a-z0-9-]+)_([a-z0-9_-]*\))/\1-\2/g
-					t loop
-				'
-			fi
-		done <<< "$out"
+		printf '%s\n' "$out" | awk '
+			/^#{1,5} / {
+				line = "#" $0
+				if (line ~ /^#### /) {
+					slug = tolower(substr(line, 6))
+					gsub(/[_ ]/, "-", slug)
+					gsub(/[^a-z0-9-]/, "", slug)
+					printf "<a id=\"%s\"></a>\n\n", slug
+				}
+				print line
+				next
+			}
+			{
+				while (match($0, /\]\(#[a-z0-9-]*_[a-z0-9_-]*\)/)) {
+					pre = substr($0, 1, RSTART - 1)
+					seg = substr($0, RSTART, RLENGTH)
+					post = substr($0, RSTART + RLENGTH)
+					gsub(/_/, "-", seg)
+					$0 = pre seg post
+				}
+				print
+			}
+		'
 	fi
 	return "$rc"
 }
@@ -185,7 +190,7 @@ render_lib_reference() {
 
 		for (( i = 0; i < ${#files[@]}; i++ )); do
 			anchor="$(_md_anchor "${files[$i]}")"
-			printf '\n---\n\n%s\n' "${docs[$i]}"
+			printf '\n---\n\n<a id="%s"></a>\n\n%s\n' "$anchor" "${docs[$i]}"
 		done
 	)
 }
@@ -220,7 +225,7 @@ render_cli_reference() {
 
 		for (( i = 0; i < ${#apps[@]}; i++ )); do
 			anchor="$(_md_anchor "${apps[$i]}")"
-			printf '\n---\n\n%s\n' "${docs[$i]}"
+			printf '\n---\n\n<a id="%s"></a>\n\n%s\n' "$anchor" "${docs[$i]}"
 		done
 	)
 }

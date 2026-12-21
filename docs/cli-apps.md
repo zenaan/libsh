@@ -16,6 +16,8 @@ SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 ---
 
+<a id="bincheck-libsh"></a>
+
 ## bin/check-libsh
 
 Unified test, documentation, ShellCheck, and SPDX REUSE compliance runner for LibSH.
@@ -42,6 +44,8 @@ exports the exact Git staging index into an ephemeral directory via `git checkou
 * **Scoped ShellCheck & REUSE checks:** `run_shellcheck` lints only staged scripts (resolving `lib/` imports from the staged tree), and `check_reuse` runs `reuse lint-file` on staged files—catching missing SPDX headers as well as unstaged `.license` sidecars or `REUSE.toml` rules.
 
 ---
+
+<a id="binfob"></a>
 
 ## bin/fob
 
@@ -105,6 +109,8 @@ outbound worker handles all ALSA MIDI and OSC socket writes with zero `fork()` o
 
 ---
 
+<a id="bingen-docs-libsh"></a>
+
 ## bin/gen-docs-libsh
 
 Generates SPDX-licensed Markdown API and CLI reference docs using `shdoc`.
@@ -120,6 +126,8 @@ When `--staged` is passed, exports the Git index to an ephemeral directory via
 unstaged working-tree edits and untracked files.
 
 ---
+
+<a id="binlibsh-env"></a>
 
 ## bin/libsh-env
 
@@ -258,6 +266,8 @@ libsh-env env
 
 ---
 
+<a id="binshellcheck"></a>
+
 ## bin/shellcheck
 
 LibSH-aware ShellCheck wrapper with zero-boilerplate transitive import resolution.
@@ -274,6 +284,8 @@ semantics) alongside target files, rewriting `libsh|, source|.` lines into
 native `. "..."` statements on the exact same line number.
 
 ---
+
+<a id="binzudio"></a>
 
 ## bin/zudio
 
