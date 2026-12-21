@@ -113,7 +113,7 @@ __libsh_complete() {
 				return 0
 			fi
 			if [[ "$cur" == -* ]]; then
-				mapfile -t COMPREPLY < <(compgen -W "--prefix --destdir --dry-run -n help --help -h --version -V" -- "$cur")
+				mapfile -t COMPREPLY < <(compgen -W "--prefix --destdir --force -f --dry-run -n help --help -h --version -V" -- "$cur")
 			else
 				mapfile -t COMPREPLY < <(compgen -W "all core zudio fob help" -- "$cur")
 			fi

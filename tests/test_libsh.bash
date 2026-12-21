@@ -395,23 +395,49 @@ assert_contains "19a. install --dry-run previews file installation" "[dry-run] i
 assert_eq "19b. install --dry-run leaves target directory uncreated" "missing" "$([[ -e "$SANDBOX/prefix" ]] && echo exists || echo missing)"
 
 # 19c. Component install (`zudio` installs core + zudio, omits fob) with DESTDIR staging
-bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh install --prefix /opt/libsh --destdir "'"$SANDBOX"'/stage" zudio' >/dev/null
+install_out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh install --prefix /opt/libsh --destdir "'"$SANDBOX"'/stage" zudio')"
+cur_ver="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; printf "%s" "$LIBSH_VERSION"')"
+assert_contains "19c-msg. Fresh install message includes version, components, and file count" \
+	"New install (${cur_ver} [core zudio]). Installed " "$install_out"
 assert_eq "19c. DESTDIR+PREFIX installs zudio executable" "yes" "$([[ -x "$SANDBOX/stage/opt/libsh/bin/zudio" ]] && echo yes || echo no)"
 assert_eq "19d. Component filter omits unselected fob binary" "no" "$([[ -e "$SANDBOX/stage/opt/libsh/bin/fob" ]] && echo yes || echo no)"
 assert_eq "19e. Core library installed under share/libsh" "yes" "$([[ -r "$SANDBOX/stage/opt/libsh/share/libsh/libsh.bash" ]] && echo yes || echo no)"
 
-# 19f. Manifest records target paths without DESTDIR prefix
+# 19f. Manifest records version header, components header, and target paths without DESTDIR prefix
 manifest_content="$(<"$SANDBOX/stage/opt/libsh/share/libsh/.libsh-manifest")"
+assert_contains "19f-ver. Manifest records version header" "# version: ${cur_ver}" "$manifest_content"
+assert_contains "19f-comp. Manifest records components header" "# components: core zudio" "$manifest_content"
 assert_contains "19f. Manifest records target path without DESTDIR" "/opt/libsh/bin/zudio" "$manifest_content"
 
 # 19g. Installed zudio resolves share/libsh/libsh.bash via relative bootstrap with LIBSH_HOME unset
 out="$(env -u LIBSH_HOME -u LIBSH_PATH "$SANDBOX/stage/opt/libsh/bin/zudio" 2>&1)"
 assert_eq "19g. Installed binary runs with LIBSH_HOME and LIBSH_PATH unset" "zudio-installed-ok" "$out"
 
-# 19h. Uninstall removes all installed files and prunes empty directories
+# 19h. Reinstall, upgrade, downgrade rejection, and --force downgrade
+reinstall_out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh install --prefix /opt/libsh --destdir "'"$SANDBOX"'/stage" zudio')"
+assert_contains "19h-reinstall. Reinstalling same version reports reinstall message" \
+	"Reinstalling version ${cur_ver} [core zudio]. Installed " "$reinstall_out"
+
+upgrade_out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; LIBSH_VERSION="99.0.0"; libsh install --prefix /opt/libsh --destdir "'"$SANDBOX"'/stage" all')"
+assert_contains "19h-upgrade. Upgrading reports old -> new version and component transition" \
+	"Upgrading version ${cur_ver} to 99.0.0 [core zudio -> core zudio fob]. Installed " "$upgrade_out"
+
+rc=0
+downgrade_err="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh install --prefix /opt/libsh --destdir "'"$SANDBOX"'/stage" core' 2>&1)" || rc=$?
+assert_eq "19h-downgrade-fail. Downgrade without --force exits non-zero" "1" "$rc"
+assert_contains "19h-downgrade-msg. Downgrade error instructs using -f|--force" \
+	"refusing to downgrade 99.0.0 to ${cur_ver} (use -f|--force to override)" "$downgrade_err"
+
+downgrade_ok="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh install --force --prefix /opt/libsh --destdir "'"$SANDBOX"'/stage" core')"
+assert_contains "19h-downgrade-force. Downgrade with --force succeeds and reports transition" \
+	"Downgrading version 99.0.0 to ${cur_ver} [core zudio fob -> core]. Installed " "$downgrade_ok"
+assert_eq "19h-downgrade-prune. Downgrading to core removes stale zudio and fob binaries" "no" \
+	"$([[ -e "$SANDBOX/stage/opt/libsh/bin/zudio" || -e "$SANDBOX/stage/opt/libsh/bin/fob" ]] && echo yes || echo no)"
+
+# 19i. Uninstall removes all installed files and prunes empty directories
 bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh uninstall --prefix /opt/libsh --destdir "'"$SANDBOX"'/stage"' >/dev/null
-assert_eq "19h. Uninstall removes zudio binary" "no" "$([[ -e "$SANDBOX/stage/opt/libsh/bin/zudio" ]] && echo yes || echo no)"
-assert_eq "19i. Uninstall removes share/libsh directory tree" "no" "$([[ -d "$SANDBOX/stage/opt/libsh/share/libsh" ]] && echo yes || echo no)"
+assert_eq "19i-bin. Uninstall removes libsh-env binary" "no" "$([[ -e "$SANDBOX/stage/opt/libsh/bin/libsh-env" ]] && echo yes || echo no)"
+assert_eq "19i-dir. Uninstall removes share/libsh directory tree" "no" "$([[ -d "$SANDBOX/stage/opt/libsh/share/libsh" ]] && echo yes || echo no)"
 
 # Test 20: `help` and `version` accepted in any position before `--` (while preserving `install`/`uninstall` help)
 out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh source --help; , . core/msg -h' 2>&1)"

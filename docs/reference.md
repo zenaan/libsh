@@ -5,17 +5,19 @@ SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 # libsh.bash
 
-Fast zero-fork GNU Bash 4.3+ module/dependency loader and tracker.
+Fast zero-fork GNU Bash 4.3+ module/dependency loader, tracker, and installer.
 
 ## Overview
 
-Core LibSH module loader and dependency manager dispatcher.
-Provides hierarchical module importing (`libsh source`), relative helper
-loading (`libsh source --rel`), zero-boilerplate include guards (`libsh guard`),
-circular dependency detection, dependency graph inspection (`libsh {list|tree}`),
-and interactive module reloading (`libsh reload`).
+Core LibSH module loader, dependency manager, and prefix installer.
+Provides hierarchical library and module-directory importing (`libsh source`,
+`libsh source -r|--recurse`), relative sibling loading (`libsh source --rel`,
+`libsh locate --rel`), zero-boilerplate include guards (`libsh guard`),
+circular dependency detection, dependency graph inspection (`libsh list {sourced|tree}`),
+live module reloading (`libsh reload [--all]`), and manifest-tracked prefix
+installation (`libsh install`, `libsh uninstall`).
 Also exposed via the zero-friction `,` alias for `libsh` and `.` alias for
-`source` (e.g `, . core/msg` is identical to `libsh source core/msg`).
+`source` (e.g., `, . core/msg` is identical to `libsh source core/msg`).
 
 ## Index
 
@@ -23,34 +25,50 @@ Also exposed via the zero-friction `,` alias for `libsh` and `.` alias for
 
 ### libsh
 
-Core LibSH module loader and dependency manager dispatcher.
+Core LibSH module loader, dependency manager, and installer dispatcher.
 Also exposed via the zero-friction `,` alias for `libsh` and `.` alias for
-`source` (e.g `, . core/msg` is identical to `libsh source core/msg`).
+`source` (e.g., `, . core/msg` is identical to `libsh source core/msg`).
+
+Subcommand highlights:
+- `source` (`.`): Load libraries (`.bash` -> `.sh` fallback) or module directories
+(flat by default, recursive with `-r|--recurse`, caller-relative with `--rel`).
+- `locate`: Resolve an asset or module path across `LIBSH_PATH` (or `--rel` to caller).
+- `guard`: Zero-fork include guard (`libsh guard && return 0`).
+- `reload`: Evict cache/guard and hot-reload `<lib>` or `--all` (sets `LIBSH_DIRTY=1`).
+- `list` (`ls`): Print loaded files in load order (`.`|`sourced`) or dependency edges (`tree`).
+- `install` / `uninstall`: Install or remove components (`all`, `core`, `zudio`, `fob`)
+under `--prefix` (default `~/.local`) and `--destdir`, tracking `# version:` and
+`# components:` in `.libsh-manifest` and requiring `-f|--force` on downgrades.
+- `env` / `status`: Print `LIBSH_*` environment variables or runtime summary.
 
 #### Example
 
 ```bash
 . /path/to/libsh.bash
 , . core/msg core/trap shm/state
+, . -r audio
 worker_py="$(libsh locate audio/fob-out.py)"
+, reload core/msg
 , list .
 , list tree
 , status
 , env
+, install --prefix ~/.local core
+, install -f --prefix ~/.local all
 ```
 
 #### Arguments
 
 * **$1** (string): Subcommand: `source` (`.`), `locate`, `guard`, `reload`, `list` (`ls`), `install`, `uninstall`, `env`, `status`, `help`, or `version` (`--version`, `-V`).
-* **...** (any): Additional arguments passed to the chosen subcommand.
+* **...** (any): Subcommand flags (`-r|--recurse`, `--rel`, `--all`, `--prefix`, `--destdir`, `-f|--force`, `-n|--dry-run`, `-q|--quiet`, `--help`, `--version`) and target arguments.
 
 #### Output on stdout
 
-* Canonical file path for `locate`, version string for `version`, dependency output for `list`, runtime summary for `status`, or `KEY=VALUE` pairs for `env`.
+* Canonical file path for `locate`, version string for `version`, dependency output for `list`, runtime summary for `status`, `KEY=VALUE` pairs for `env`, or install/uninstall summary.
 
 #### Output on stderr
 
-* Usage hints, missing-module diagnostics, `libsh-env` redirect warnings, or circular dependency chains on error.
+* Usage hints, missing-module diagnostics, downgrade refusal errors, `libsh-env` redirect warnings, or circular dependency chains on error.
 
 
 ---

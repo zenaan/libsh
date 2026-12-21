@@ -2,14 +2,16 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 # @file libsh.bash
-# @brief Fast zero-fork GNU Bash 4.3+ module/dependency loader and tracker.
-# @description Core LibSH module loader and dependency manager dispatcher.
-#   Provides hierarchical module importing (`libsh source`), relative helper
-#   loading (`libsh source --rel`), zero-boilerplate include guards (`libsh guard`),
-#   circular dependency detection, dependency graph inspection (`libsh {list|tree}`),
-#   and interactive module reloading (`libsh reload`).
+# @brief Fast zero-fork GNU Bash 4.3+ module/dependency loader, tracker, and installer.
+# @description Core LibSH module loader, dependency manager, and prefix installer.
+#   Provides hierarchical library and module-directory importing (`libsh source`,
+#   `libsh source -r|--recurse`), relative sibling loading (`libsh source --rel`,
+#   `libsh locate --rel`), zero-boilerplate include guards (`libsh guard`),
+#   circular dependency detection, dependency graph inspection (`libsh list {sourced|tree}`),
+#   live module reloading (`libsh reload [--all]`), and manifest-tracked prefix
+#   installation (`libsh install`, `libsh uninstall`).
 #   Also exposed via the zero-friction `,` alias for `libsh` and `.` alias for
-#   `source` (e.g `, . core/msg` is identical to `libsh source core/msg`).
+#   `source` (e.g., `, . core/msg` is identical to `libsh source core/msg`).
 
 # POSIX compliant check: Ensure Bash 4.3+ (required for 'local -n' namerefs and 'declare -gA')
 if [ -z "${BASH_VERSION:-}" ] || \
@@ -573,15 +575,20 @@ _libsh_list() {
 
 _libsh_install_usage() {
 	{
-		printf 'Usage: libsh install [--prefix DIR] [--destdir DIR] [--dry-run] [all|core|zudio|fob]...\n'
+		printf 'Usage: libsh install [--prefix DIR] [--destdir DIR] [-f|--force] [-n|--dry-run] [all|core|zudio|fob]...\n'
 		printf 'Defaults: PREFIX=~/.local (env: PREFIX, DESTDIR), components: all\n'
 	} >&2
+}
+
+# Return 0 if $1 < $2 (semver / version sort), 1 otherwise
+_libsh_ver_lt() {
+	[[ "$1" != "$2" ]] && [[ "$(printf '%s\n%s\n' "$1" "$2" | LC_ALL=C sort -V | head -n1)" == "$1" ]]
 }
 
 _libsh_install() {
 	local prefix="${PREFIX:-${HOME:?HOME must be set}/.local}"
 	local destdir="${DESTDIR:-}"
-	local dry_run=0
+	local dry_run=0 force=0
 	local -a req_components=()
 
 	while (( $# > 0 )); do
@@ -596,6 +603,8 @@ _libsh_install() {
 				destdir="$2"; shift 2 ;;
 			--destdir=*)
 				destdir="${1#*=}"; shift ;;
+			--force|-f)
+				force=1; shift ;;
 			--dry-run|-n)
 				dry_run=1; shift ;;
 			help|--help|-h)
@@ -626,6 +635,12 @@ _libsh_install() {
 		esac
 	done
 
+	local -a resolved_comps=()
+	(( want_core ))  && resolved_comps+=("core")
+	(( want_zudio )) && resolved_comps+=("zudio")
+	(( want_fob ))   && resolved_comps+=("fob")
+	local comp_list="${resolved_comps[*]}"
+
 	prefix="${prefix%/}"
 	destdir="${destdir%/}"
 	local stage_root="${destdir}${prefix}"
@@ -633,6 +648,40 @@ _libsh_install() {
 	local bin_dir="${stage_root}/bin"
 	local manifest="${share_dir}/.libsh-manifest"
 	local -a installed_paths=()
+
+    # Read existing manifest metadata before any cleanup or modification
+	local old_version="" old_components="" line=""
+	if [[ -r "$manifest" ]]; then
+		while IFS= read -r line; do
+			[[ "$line" != \#* ]] && break
+			case "$line" in
+				"# version: "*)    old_version="${line#\# version: }" ;;
+				"# components: "*) old_components="${line#\# components: }" ;;
+			esac
+		done < "$manifest"
+	fi
+
+	local comp_transition="$comp_list"
+	if [[ -n "$old_components" && "$old_components" != "$comp_list" ]]; then
+		comp_transition="${old_components} -> ${comp_list}"
+	fi
+
+	# Determine install transition and enforce --force on downgrades
+	local status_prefix=""
+	if [[ -z "$old_version" ]]; then
+		status_prefix="New install (${LIBSH_VERSION} [${comp_transition}])."
+	elif [[ "$old_version" == "$LIBSH_VERSION" ]]; then
+		status_prefix="Reinstalling version ${LIBSH_VERSION} [${comp_transition}]."
+	elif _libsh_ver_lt "$LIBSH_VERSION" "$old_version"; then
+		if (( ! force )); then
+			printf 'FATAL: libsh install: refusing to downgrade %s to %s (use -f|--force to override)\n' \
+				"$old_version" "$LIBSH_VERSION" >&2
+			return 1
+		fi
+		status_prefix="Downgrading version ${old_version} to ${LIBSH_VERSION} [${comp_transition}]."
+	else
+		status_prefix="Upgrading version ${old_version} to ${LIBSH_VERSION} [${comp_transition}]."
+	fi
 
 	_inst_file() {
 		local mode="$1" src="$2" dst="$3"
@@ -665,17 +714,17 @@ _libsh_install() {
 
 	if (( want_core )); then
 		_inst_file 0644 "${LIBSH_HOME}/libsh.bash" "${share_dir}/libsh.bash" || return 1
-        _inst_file 0755 "${LIBSH_HOME}/bin/libsh-env" "${bin_dir}/libsh-env" || return 1
+		_inst_file 0755 "${LIBSH_HOME}/bin/libsh-env" "${bin_dir}/libsh-env" || return 1
 		_inst_tree 0644 "${LIBSH_HOME}/lib"      "${share_dir}/lib"        || return 1
 		_inst_tree 0644 "${LIBSH_HOME}/LICENSES" "${share_dir}/LICENSES"   || return 1
 		_inst_tree 0644 "${LIBSH_HOME}/docs"     "${share_dir}/docs"       || return 1
 		if [[ -r "${LIBSH_HOME}/etc/libsh.bash-completions" ]]; then
 			_inst_file 0644 "${LIBSH_HOME}/etc/libsh.bash-completions" "${share_dir}/etc/libsh.bash-completions" || return 1
 		fi
-        if [[ -r "${LIBSH_HOME}/etc/libsh.bashrc" ]]; then
+		if [[ -r "${LIBSH_HOME}/etc/libsh.bashrc" ]]; then
 			_inst_file 0644 "${LIBSH_HOME}/etc/libsh.bashrc" "${share_dir}/etc/libsh.bashrc" || return 1
 		fi
-        if [[ -r "${LIBSH_HOME}/etc/libsh.bashrc-verbose" ]]; then
+		if [[ -r "${LIBSH_HOME}/etc/libsh.bashrc-verbose" ]]; then
 			_inst_file 0644 "${LIBSH_HOME}/etc/libsh.bashrc-verbose" "${share_dir}/etc/libsh.bashrc-verbose" || return 1
 		fi
 	fi
@@ -689,11 +738,17 @@ _libsh_install() {
 	fi
 
 	if (( dry_run )); then
-		printf '[dry-run] write manifest -> %s (%d files)\n' "$manifest" "${#installed_paths[@]}"
+		printf '[dry-run] %s write manifest -> %s (%d files)\n' \
+			"$status_prefix" "$manifest" "${#installed_paths[@]}"
 	else
 		installed_paths+=("${manifest#"$destdir"}")
-		printf '%s\n' "${installed_paths[@]}" | LC_ALL=C sort -u > "$manifest"
-		printf 'Installed %d files to %s (manifest: %s)\n' "${#installed_paths[@]}" "$stage_root" "$manifest"
+		{
+			printf '# version: %s\n' "$LIBSH_VERSION"
+			printf '# components: %s\n' "$comp_list"
+			printf '%s\n' "${installed_paths[@]}" | LC_ALL=C sort -u
+		} > "$manifest"
+		printf '%s Installed %d files to %s (manifest: %s)\n' \
+			"$status_prefix" "${#installed_paths[@]}" "$stage_root" "$manifest"
 	fi
 }
 
@@ -739,7 +794,7 @@ _libsh_uninstall() {
 
 	local entry="" target="" dir="" removed=0
 	for entry in "${entries[@]}"; do
-		[[ -z "$entry" ]] && continue
+		[[ -z "$entry" || "$entry" == \#* ]] && continue
 		target="${destdir}${entry}"
 		if [[ -e "$target" || -L "$target" ]]; then
 			rm -f -- "$target"
@@ -780,24 +835,40 @@ _libsh_usage() {
 	} >&2
 }
 
-# @description Core LibSH module loader and dependency manager dispatcher.
+# @description Core LibSH module loader, dependency manager, and installer dispatcher.
 #   Also exposed via the zero-friction `,` alias for `libsh` and `.` alias for
-#   `source` (e.g `, . core/msg` is identical to `libsh source core/msg`).
+#   `source` (e.g., `, . core/msg` is identical to `libsh source core/msg`).
+#
+#   Subcommand highlights:
+#   - `source` (`.`): Load libraries (`.bash` -> `.sh` fallback) or module directories
+#     (flat by default, recursive with `-r|--recurse`, caller-relative with `--rel`).
+#   - `locate`: Resolve an asset or module path across `LIBSH_PATH` (or `--rel` to caller).
+#   - `guard`: Zero-fork include guard (`libsh guard && return 0`).
+#   - `reload`: Evict cache/guard and hot-reload `<lib>` or `--all` (sets `LIBSH_DIRTY=1`).
+#   - `list` (`ls`): Print loaded files in load order (`.`|`sourced`) or dependency edges (`tree`).
+#   - `install` / `uninstall`: Install or remove components (`all`, `core`, `zudio`, `fob`)
+#     under `--prefix` (default `~/.local`) and `--destdir`, tracking `# version:` and
+#     `# components:` in `.libsh-manifest` and requiring `-f|--force` on downgrades.
+#   - `env` / `status`: Print `LIBSH_*` environment variables or runtime summary.
 #
 # @example
 #   . /path/to/libsh.bash
 #   , . core/msg core/trap shm/state
+#   , . -r audio
 #   worker_py="$(libsh locate audio/fob-out.py)"
+#   , reload core/msg
 #   , list .
 #   , list tree
 #   , status
 #   , env
+#   , install --prefix ~/.local core
+#   , install -f --prefix ~/.local all
 #
 # @arg $1 string Subcommand: `source` (`.`), `locate`, `guard`, `reload`, `list` (`ls`), `install`, `uninstall`, `env`, `status`, `help`, or `version` (`--version`, `-V`).
-# @arg $@ any Additional arguments passed to the chosen subcommand.
+# @arg $@ any Subcommand flags (`-r|--recurse`, `--rel`, `--all`, `--prefix`, `--destdir`, `-f|--force`, `-n|--dry-run`, `-q|--quiet`, `--help`, `--version`) and target arguments.
 #
-# @stdout Canonical file path for `locate`, version string for `version`, dependency output for `list`, runtime summary for `status`, or `KEY=VALUE` pairs for `env`.
-# @stderr Usage hints, missing-module diagnostics, `libsh-env` redirect warnings, or circular dependency chains on error.
+# @stdout Canonical file path for `locate`, version string for `version`, dependency output for `list`, runtime summary for `status`, `KEY=VALUE` pairs for `env`, or install/uninstall summary.
+# @stderr Usage hints, missing-module diagnostics, downgrade refusal errors, `libsh-env` redirect warnings, or circular dependency chains on error.
 libsh() {
 	if [[ $# -eq 0 ]]; then
 		_libsh_usage
