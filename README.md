@@ -26,7 +26,7 @@ Motivated by yearnings (and prior years' test implementations) of and for Bash m
 * **Pure-Bash canonicalization & symlink deduplication:** Resolves symlinks across directory and file components via built-in `cd -P` only when symlinks or `.`/`..` segments are present — avoiding external `realpath` forks while ensuring two symlinked paths to the same physical file are never parsed twice.
 * **Nested hierarchies & safe path handling:** Supports arbitrary folder trees (`core/`, `audio/`) alongside caller-relative imports (`libsh source --rel`), safely handling leading-dash paths across every cd and path operation.
 * **Zero-subshell circular dependency detection:** Tracks in-flight imports via an active load stack (`_LIBSH_LOADING` & `_LIBSH_LOAD_STACK`) separate from completed loads, aborting immediately with the exact import chain (e.g., `alpha.bash -> beta.bash -> alpha.bash`) and cleaning up stack state on failure.
-* **Dependency introspection & live hot-reloading:** Inspect exact chronological load order (`libsh list loaded`), view parent-to-child import trees (`libsh list tree`), or reload modified modules live during development (`libsh reload`).
+* **Dependency introspection & live hot-reloading:** Inspect exact chronological load order (`libsh list loaded`), view parent-to-child import trees (`libsh list tree`), audit `LIBSH_PATH` search priority and shadowed module overrides (`libsh list paths`), or reload modified modules live during development (`libsh reload`).
 * **POSIX `.sh` support:** Defaults to `.bash` module load and falls back cleanly to `.sh`.
 * **GPLv3 / LGPLv3 / MIT triple licensed:** Our intention is clear, our conscience knows good from evil, and we choose to do good, and not evil.
 
@@ -139,9 +139,10 @@ libsh-env auto
 libsh-env status
 , status
 
-# Import structured messages and inspect what's loaded
+# Import structured messages and inspect what's loaded (plus LIBSH_PATH origins & shadows)
 , . core/msg
 , ls .
+, ls paths
 
 # Emit theme-aware status & diagnostic messages right from your prompt
 msg_info "Deploying" "staging cluster"
