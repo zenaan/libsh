@@ -15,7 +15,7 @@ _SELF_DIR="${_SELF%/*}/.."
 PROJECT_ROOT="$(unset CDPATH; builtin cd -P "$_SELF_DIR" >/dev/null 2>&1 && printf '%s' "$PWD")"
 unset _SELF _SELF_DIR
 
-EXPECTED_LIBSH_VERSION="0.4.2"
+EXPECTED_LIBSH_VERSION="0.4.3"
 
 PASS_COUNT=0
 FAIL_COUNT=0
@@ -430,12 +430,18 @@ rc=0
 downgrade_err="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh install --prefix /opt/libsh --destdir "'"$SANDBOX"'/stage" core' 2>&1)" || rc=$?
 assert_eq "19h-downgrade-fail. Downgrade without --force exits non-zero" "1" "$rc"
 assert_contains "19h-downgrade-msg. Downgrade error instructs using -f|--force" \
-	"refusing to downgrade LibSH 99.0.0 to ${cur_ver} (use -f|--force to override)" "$downgrade_err"
+	"refusing to downgrade (libsh-env 0.7.0, LibSH 99.0.0 -> ${cur_ver}) (use -f|--force to override)" "$downgrade_err"
 
 printf '#!/usr/bin/env bash\nLIBSH_ENV_VERSION="0.6.1"\necho libsh-env-installed-ok\n' > "$SANDBOX/proj/bin/libsh-env"
 downgrade_ok="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh install --force --prefix /opt/libsh --destdir "'"$SANDBOX"'/stage" core')"
 assert_contains "19h-downgrade-force. Downgrade with --force succeeds and reports transition" \
 	"Downgrading (libsh-env 0.7.0 -> 0.6.1, LibSH 99.0.0 -> ${cur_ver} [core zudio fob -> core]). Installed " "$downgrade_ok"
+
+printf '#!/usr/bin/env bash\nLIBSH_ENV_VERSION="0.6.2"\necho libsh-env-installed-ok\n' > "$SANDBOX/proj/bin/libsh-env"
+env_only_upgrade="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh install --prefix /opt/libsh --destdir "'"$SANDBOX"'/stage" core')"
+assert_contains "19h-env-upgrade. Upgrading libsh-env alone reports Upgrading" \
+	"Upgrading (libsh-env 0.6.1 -> 0.6.2, LibSH ${cur_ver} [core]). Installed " "$env_only_upgrade"
+
 assert_eq "19h-downgrade-prune. Downgrading to core removes stale zudio and fob binaries" "no" \
 	"$([[ -e "$SANDBOX/stage/opt/libsh/bin/zudio" || -e "$SANDBOX/stage/opt/libsh/bin/fob" ]] && echo yes || echo no)"
 

@@ -26,7 +26,7 @@ fi
 # Guard against double sourcing
 [[ -n "${_LIBSH_CORE_LOADED:-}" ]] && return 0
 _LIBSH_CORE_LOADED=1
-LIBSH_VERSION="0.4.2"
+LIBSH_VERSION="0.4.3"
 
 # Resolve the canonical physical file path (directory + filename) into a nameref variable.
 # Usage: _libsh_resolve_path <out_var_name> <file_path>
@@ -678,21 +678,41 @@ _libsh_install() {
 		comp_transition="${old_components} -> ${comp_list}"
 	fi
 
+	local libsh_transition="LibSH ${LIBSH_VERSION}"
+	if [[ -n "$old_version" && "$old_version" != "$LIBSH_VERSION" ]]; then
+		libsh_transition="LibSH ${old_version} -> ${LIBSH_VERSION}"
+	fi
+
+	local is_downgrade=0 is_upgrade=0
+	if [[ -n "$old_version" ]]; then
+		if _libsh_ver_lt "$LIBSH_VERSION" "$old_version"; then
+			is_downgrade=1
+		elif [[ "$old_version" != "$LIBSH_VERSION" ]]; then
+			is_upgrade=1
+		fi
+	fi
+	if [[ -n "$old_env_version" && "$old_env_version" != "unknown" && "$env_version" != "unknown" ]]; then
+		if _libsh_ver_lt "$env_version" "$old_env_version"; then
+			is_downgrade=1
+		elif [[ "$old_env_version" != "$env_version" ]]; then
+			is_upgrade=1
+		fi
+	fi
+
 	# Determine install transition and enforce --force on downgrades
 	local status_prefix=""
 	if [[ -z "$old_version" ]]; then
-		status_prefix="New install (${env_transition}, LibSH ${LIBSH_VERSION} [${comp_transition}])."
-	elif [[ "$old_version" == "$LIBSH_VERSION" ]]; then
-		status_prefix="Reinstalling (${env_transition}, LibSH ${LIBSH_VERSION} [${comp_transition}])."
-	elif _libsh_ver_lt "$LIBSH_VERSION" "$old_version"; then
+		status_prefix="New install (${env_transition}, ${libsh_transition} [${comp_transition}])."
+	elif (( is_downgrade )); then
 		if (( ! force )); then
-			printf 'FATAL: libsh install: refusing to downgrade LibSH %s to %s (use -f|--force to override)\n' \
-				"$old_version" "$LIBSH_VERSION" >&2
+			printf 'FATAL: libsh install: refusing to downgrade (%s, %s) (use -f|--force to override)\n' "$env_transition" "$libsh_transition" >&2
 			return 1
 		fi
-		status_prefix="Downgrading (${env_transition}, LibSH ${old_version} -> ${LIBSH_VERSION} [${comp_transition}])."
+		status_prefix="Downgrading (${env_transition}, ${libsh_transition} [${comp_transition}])."
+	elif (( is_upgrade )); then
+		status_prefix="Upgrading (${env_transition}, ${libsh_transition} [${comp_transition}])."
 	else
-		status_prefix="Upgrading (${env_transition}, LibSH ${old_version} -> ${LIBSH_VERSION} [${comp_transition}])."
+		status_prefix="Reinstalling (${env_transition}, ${libsh_transition} [${comp_transition}])."
 	fi
 
 	_inst_file() {
