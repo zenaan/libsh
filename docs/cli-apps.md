@@ -7,12 +7,12 @@ SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 ## Contents
 
-* [bin/check-libsh](#bincheck-libsh)
-* [bin/fob](#binfob)
-* [bin/gen-docs-libsh](#bingen-docs-libsh)
-* [bin/libsh-env](#binlibsh-env)
-* [bin/shellcheck](#binshellcheck)
-* [bin/zudio](#binzudio)
+* [bin/check-libsh](#bincheck-libsh) — Unified test, documentation, ShellCheck, and SPDX REUSE compliance runner for LibSH.
+* [bin/fob](#binfob) — Unified PreSonus FaderPort Classic V1 (ctrl/CTRL/from_ctrl) to Carla Audio Plugin Host (host/HOST/from_host) bidirectional event based bridge daemon `bin/fob`, and see also the bonus Zudio Commander (cmd/CMD/from_cmd/) CLI command script `bin/zudio`.
+* [bin/gen-docs-libsh](#bingen-docs-libsh) — Generates SPDX-licensed Markdown API and CLI reference docs using `shdoc`.
+* [bin/libsh-env](#binlibsh-env) — LibSH environment manager for users and developers.
+* [bin/shellcheck](#binshellcheck) — LibSH-aware ShellCheck wrapper with zero-boilerplate transitive import resolution.
+* [bin/zudio](#binzudio) — Zudio Commander - simple command-line audio switcher (mute, channel, device, pan, etc).
 
 ---
 

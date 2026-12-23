@@ -83,6 +83,21 @@ _md_anchor() {
 	printf '%s' "$s"
 }
 
+# Extract the first `# @brief <summary>` line from a source file (if present)
+_file_brief() {
+	local line=""
+	while IFS= read -r line; do
+		case "$line" in
+			"# @brief "*)
+				printf '%s' "${line#\# @brief }"
+				return 0
+				;;
+			""|"#"*) ;;
+			*) break ;;
+		esac
+	done < "$1"
+}
+
 # Run shdoc on a source file, demote headings by one level (# -> ##), and replace
 # underscores with hyphens in internal `#...` links for GitHub and Goldmark / go-grip.
 run_shdoc() {
@@ -161,13 +176,14 @@ render_lib_reference() {
 		printf '## Contents\n\n'
 
 		local -A seen_dirs=()
-		local dir="" prefix="" part="" indent="" anchor="" i=0
+		local dir="" prefix="" part="" indent="" anchor="" brief="" i=0
 		local -a parts=()
 
 		for file in "${files[@]}"; do
+			brief="$(_file_brief "$file")"
 			if [[ "$file" != */* ]]; then
 				anchor="$(_md_anchor "$file")"
-				printf '* [%s](#%s)\n' "$file" "$anchor"
+				printf '* [%s](#%s)%s\n' "$file" "$anchor" "${brief:+ — $brief}"
 				continue
 			fi
 
@@ -185,7 +201,7 @@ render_lib_reference() {
 			done
 
 			anchor="$(_md_anchor "$file")"
-			printf '%s* [%s](#%s)\n' "$indent" "$file" "$anchor"
+			printf '%s* [%s](#%s)%s\n' "$indent" "$file" "$anchor" "${brief:+ — $brief}"
 		done
 
 		for (( i = 0; i < ${#files[@]}; i++ )); do
@@ -217,10 +233,11 @@ render_cli_reference() {
 		printf '# LibSH CLI Applications Reference\n\n'
 		printf '## Contents\n\n'
 
-		local anchor="" i=0
+		local anchor="" brief="" i=0
 		for app in "${apps[@]}"; do
 			anchor="$(_md_anchor "$app")"
-			printf '* [%s](#%s)\n' "$app" "$anchor"
+			brief="$(_file_brief "$app")"
+			printf '* [%s](#%s)%s\n' "$app" "$anchor" "${brief:+ — $brief}"
 		done
 
 		for (( i = 0; i < ${#apps[@]}; i++ )); do

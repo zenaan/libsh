@@ -7,24 +7,24 @@ SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 ## Contents
 
-* [libsh.bash](#libshbash)
+* [libsh.bash](#libshbash) — Fast zero-fork GNU Bash 4.3+ module/dependency loader, tracker, and installer.
 * **lib/**
   * **lib/audio/**
-    * [lib/audio/audio.bash](#libaudioaudiobash)
+    * [lib/audio/audio.bash](#libaudioaudiobash) — Carla MIDI control, PipeWire sink routing, and shared tmpfs audio state.
     * **lib/audio/ctrl/**
-      * [lib/audio/ctrl/faderport_v1.bash](#libaudioctrlfaderport-v1bash)
-    * [lib/audio/faderport.bash](#libaudiofaderportbash)
-    * [lib/audio/pw.bash](#libaudiopwbash)
+      * [lib/audio/ctrl/faderport_v1.bash](#libaudioctrlfaderport-v1bash) — Multi-instance PreSonus FaderPort Classic V1 hardware driver.
+    * [lib/audio/faderport.bash](#libaudiofaderportbash) — PreSonus FaderPort Classic V1 hardware control, LEDs, motor fader, and PipeWire USB-MIDI keepalive.
+    * [lib/audio/pw.bash](#libaudiopwbash) — Zero-subshell PipeWire & WirePlumber node, port, and metadata helpers.
   * **lib/core/**
     * [lib/core/msg.bash](#libcoremsgbash)
-    * [lib/core/trap.bash](#libcoretrapbash)
-    * [lib/core/yaml.bash](#libcoreyamlbash)
+    * [lib/core/trap.bash](#libcoretrapbash) — Composable LIFO EXIT cleanup stack with INT/TERM signal forwarding.
+    * [lib/core/yaml.bash](#libcoreyamlbash) — Layered YAML-to-Bash compiler and mtime-cached config loader.
   * **lib/shm/**
-    * [lib/shm/state.bash](#libshmstatebash)
+    * [lib/shm/state.bash](#libshmstatebash) — Atomic file-backed state persistence (designed for `/dev/shm` or tmpfs).
   * **lib/text/**
-    * [lib/text/format.bash](#libtextformatbash)
+    * [lib/text/format.bash](#libtextformatbash) — Human-readable byte and text formatting helpers.
   * **lib/vcs/**
-    * [lib/vcs/ignore.bash](#libvcsignorebash)
+    * [lib/vcs/ignore.bash](#libvcsignorebash) — Filter file path streams using active Version Control System ignore rules.
 
 ---
 
