@@ -55,8 +55,8 @@ alias cleanshell='exec env -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY LIBSH_MODE
 * **Consistent persistence:** Both `load` and `init` keep `LIBSH_MODE` and `${XDG_STATE_HOME:-$HOME/.local/state}/libsh/mode` in sync (except when `LIBSH_MODE=none` is passed via `cleanshell`, which starts a pristine session without overwriting your saved mode).
 * **Daily use outside a repo (`auto`):** Loads `~/.local/share/libsh` (falling back to `/opt/libsh`, `/usr/local/share/libsh`, or `/usr/share/libsh`).
 * **Working inside a LibSH checkout (`dev` or `auto`):** Detects `git rev-parse --show-toplevel` and loads your dev checkout automatically.
-* **Directory-tracking mode (`libsh-env .` or `libsh-env dir`):** Walks upward from `$PWD` to find a LibSH root (`libsh.bash` + `lib/`), normalizing `LIBSH_MODE` to `dev`, `local`, `opt`, or `usr` if it matches a standard location, or `dir` otherwise.
-* **Cozy shorthand syntax (`load` is optional):** You can run `libsh-env dev`, `libsh-env local`, `libsh-env .`, `libsh-env ../other-libsh`, or `libsh-env -q dev` directly without typing `load`.
+* **Directory-tracking mode (`libsh-env dir`):** Walks upward from `$PWD` to find a LibSH root (`libsh.bash` + `lib/`), normalizing `LIBSH_MODE` to `dev`, `local`, `opt`, or `usr` if it matches a standard location, or `dir` otherwise.
+* **Cozy shorthand syntax & path pinning (`load` is optional):** You can run `libsh-env dev`, `libsh-env local`, `libsh-env .` (pins the resolved canonical LibSH root for `$PWD`), `libsh-env /opt` (resolves FHS prefixes), `libsh-env ../other-libsh`, or `libsh-env -q dev` directly without typing `load`.
 * **Cross-terminal persistence:** `libsh-env` persists the active mode to `${XDG_STATE_HOME:-$HOME/.local/state}/libsh/mode` so new `<Ctrl+Shift+T>` tabs opened via D-Bus terminal daemons inherit the active mode, while per-shell environment overrides (`cleanshell` or `LIBSH_MODE=opt bash`) take precedence without clobbering saved state.
 * **Option: Pure-shell clean startup:** See section `E.` in `etc/libsh.bashrc-verbose` if you want `LIBSH_MODE=none` to skip sourcing `bin/libsh-env` entirely on shell startup.
 
