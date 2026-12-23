@@ -90,7 +90,7 @@
 #        `unload` and before switching modes, whenever an active LibSH session
 #        was previously loaded.
 
-LIBSH_ENV_VERSION="0.6.0"
+LIBSH_ENV_VERSION="0.6.1"
 
 _libsh_env_usage() {
 	cat >&2 <<'EOF'
@@ -416,7 +416,7 @@ _libsh_env_load() {
 		local cand_ver=""
 		cand_ver="$(sed -n 's/^LIBSH_ENV_VERSION="\([^"]*\)"/\1/p' "$candidate_env" | head -n1)"
 		if [[ -n "$cand_ver" ]] && _libsh_env_ver_gt "$cand_ver" "$LIBSH_ENV_VERSION"; then
-			printf 'INFO:  libsh-env: upgrading in-place (%s -> %s) from %s\n' \
+			printf 'INFO:  libsh-env: upgrading in-place (libsh-env %s -> %s) from %s\n' \
 				"$LIBSH_ENV_VERSION" "$cand_ver" "$candidate_env" >&2
 			_LIBSH_ENV_RELOADING=1
 			# shellcheck source=/dev/null
@@ -431,14 +431,21 @@ _libsh_env_load() {
 		fi
 	fi
 
+	local prev_libsh_ver="${LIBSH_VERSION:-}"
 	_libsh_env_unload
 	export LIBSH_MODE="$effective_mode"
 	_libsh_env_save_mode "$LIBSH_MODE"
 	# shellcheck source=/dev/null
 	. "$target_dir/libsh.bash"
 
-	(( quiet )) || printf 'INFO:  libsh-env: loaded mode "%s" (%s) from %s\n' \
-		"$LIBSH_MODE" "${LIBSH_VERSION:-unknown}" "$LIBSH_HOME" >&2
+	if (( ! quiet )); then
+		local ver_label="${LIBSH_VERSION:-unknown}"
+		if [[ -n "$prev_libsh_ver" && "$prev_libsh_ver" != "$ver_label" ]]; then
+			ver_label="${prev_libsh_ver} -> ${ver_label}"
+		fi
+		printf 'INFO:  libsh-env: loaded mode "%s" (LibSH %s) from %s\n' \
+			"$LIBSH_MODE" "$ver_label" "$LIBSH_HOME" >&2
+	fi
 
 	# Run post mode change load hook function if defined, skipped for `none`
 	if declare -F libsh_env_post_load >/dev/null; then

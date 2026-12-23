@@ -12,12 +12,15 @@ _self="${BASH_SOURCE[0]}"
 [[ "$_self" != */* ]] && _self="./$_self"
 REPO_ROOT="$(cd "${_self%/*}/.." && pwd -P)"
 LIBSH_ENV_SCRIPT="$REPO_ROOT/bin/libsh-env"
+EXPECTED_LIBSH_ENV_VERSION="0.6.1"
 unset _self
 
 if [[ ! -r "$LIBSH_ENV_SCRIPT" ]]; then
 	printf 'FATAL: cannot locate %s\n' "$LIBSH_ENV_SCRIPT" >&2
 	exit 1
 fi
+
+EXPECTED_LIBSH_ENV_VERSION="0.6.1"
 
 PASS_COUNT=0
 FAIL_COUNT=0
@@ -252,8 +255,8 @@ sed 's/^LIBSH_ENV_VERSION="[^"]*"/LIBSH_ENV_VERSION="99.0.0"/' \
 	"$LIBSH_ENV_SCRIPT" > "$UPGRADE_TREE/bin/libsh-env"
 chmod +x "$UPGRADE_TREE/bin/libsh-env"
 
-out="$(run_env_subshell "$FAKE_HOME" "$UPGRADE_TREE/sub" <<'EOF'
-	libsh-env load -q dir 2>/dev/null
+out="$(run_env_subshell "$FAKE_HOME" "$UPGRADE_TREE/sub" 2>&1 <<'EOF'
+	libsh-env load -q dir
 	printf "%s|%s|%s|%s" \
 		"${LIBSH_ENV_VERSION:-}" \
 		"${LIBSH_MODE:-}" \
@@ -261,8 +264,9 @@ out="$(run_env_subshell "$FAKE_HOME" "$UPGRADE_TREE/sub" <<'EOF'
 		"${LIBSH_DIRTY:-0}"
 EOF
 )"
-assert_eq "$out" "99.0.0|dir|$UPGRADE_TREE|0" \
-	"load upgrades libsh-env in-place when target ships newer LIBSH_ENV_VERSION"
+assert_eq "$out" "INFO:  libsh-env: upgrading in-place (libsh-env ${EXPECTED_LIBSH_ENV_VERSION} -> 99.0.0) from $UPGRADE_TREE/bin/libsh-env
+99.0.0|dir|$UPGRADE_TREE|0" \
+	"load upgrades libsh-env in-place with labeled version message when target is newer"
 
 # ---------------------------------------------------------------------------
 # 11. `load` confirmation output (`-q`/`--quiet`), `status` version, and `env` format
@@ -275,7 +279,7 @@ out="$(run_env_subshell "$FAKE_HOME" "$CUSTOM_TREE/sub" <<'EOF'
 EOF
 )"
 assert_eq "$out" \
-	"INFO:  libsh-env: loaded mode \"auto\" (9.9.1-local) from $LOCAL_TREE||" \
+	"INFO:  libsh-env: loaded mode \"auto\" (LibSH 9.9.1-local) from $LOCAL_TREE||" \
 	"load prints loaded-mode INFO on stderr by default and is silent with -q / --quiet"
 
 # 11b. `status` displays `libsh-env` version without exporting `LIBSH_ENV_VERSION`, and `env` prints one var per line
@@ -287,8 +291,18 @@ out="$(run_env_subshell "$FAKE_HOME" "$CUSTOM_TREE/sub" <<'EOF'
 	printf "%s|%s|%s" "$status_ver" "${exported_ver:-none}" "$env_lines"
 EOF
 )"
-assert_eq "$out" "0.6.0|none|4" \
+assert_eq "$out" "${EXPECTED_LIBSH_ENV_VERSION}|none|4" \
 	"status reports libsh-env version unexported and env outputs 4 separate lines"
+
+# 11c. Switching between two LibSH versions prints `old -> new` in loaded-mode INFO
+out="$(run_env_subshell "$FAKE_HOME" "$CUSTOM_TREE/sub" <<'EOF'
+	libsh-env load -q dir
+	libsh-env load local 2>&1 >/dev/null
+EOF
+)"
+assert_eq "${out##*$'\n'}" \
+	"INFO:  libsh-env: loaded mode \"local\" (LibSH 9.9.2-custom -> 9.9.1-local) from $LOCAL_TREE" \
+	"load prints old -> new LIBSH_VERSION when switching across different versions"
 
 # ---------------------------------------------------------------------------
 # 12. Directories starting with `-` resolve cleanly without `cd --`
