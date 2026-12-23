@@ -70,7 +70,10 @@ One-liners to load LibSH in `.bashrc`:
 
 ```bash
 # Optionally customize LIBSH_PATH (add before loading LibSH!):
-#libsh_env_post_load() { export LIBSH_PATH="$HOME/dev/my-modules:$LIBSH_PATH"; }
+#libsh_env_post_load()     { export LIBSH_PATH="$HOME/dev/my-modules:$LIBSH_PATH"; MYVAR=1; }
+#libsh_env_post_unload()   { unset MYVAR; }
+# Optionally customize LIBSH_PATH _before_ LibSH is loaded!:
+#libsh_env_pre_load()      { export LIBSH_PATH="$HOME/dev/my-modules:$2/lib"; }
 
 # Choose 1:
 [[ -r "$HOME/.local/share/libsh/etc/libsh.bashrc" ]] && { . "$HOME/.local/share/libsh/etc/libsh.bashrc"; }
@@ -83,8 +86,12 @@ Longer alternative if you prefer managing `LIBSH_NO_AUTO` directly:
 ```bash
 # post load hook - customize LIBSH_PATH, and add custom env:
 #libsh_env_post_load() { export LIBSH_PATH="$HOME/dev/my-modules:$LIBSH_PATH"; }
+
 # post unload hook - clean up custom env:
 #libsh_env_post_unload() { ...; }
+
+# pre load hook (modify LIBSH_PATH and/or LIBSH_HOME _before_ LibSH is loaded):
+#libsh_env_pre_load() { export LIBSH_PATH="$HOME/dev/my-modules:$2/lib"; }
 
 # Load installed LibSH in normal interactive shells (unless LIBSH_NO_AUTO=1)
 LIBSH_INSTALL="$HOME/.local/share/libsh/libsh.bash"

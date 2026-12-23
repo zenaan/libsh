@@ -20,7 +20,7 @@ if [[ ! -r "$LIBSH_ENV_SCRIPT" ]]; then
 	exit 1
 fi
 
-EXPECTED_LIBSH_ENV_VERSION="0.6.1"
+EXPECTED_LIBSH_ENV_VERSION="0.6.2"
 
 PASS_COUNT=0
 FAIL_COUNT=0
@@ -50,7 +50,8 @@ make_mock_libsh() {
 	mkdir -p "$root/lib"
 	cat >"$root/libsh.bash" <<EOF
 export LIBSH_HOME="$root"
-export LIBSH_PATH="$root/lib"
+: "\${LIBSH_PATH:="$root/lib"}"
+export LIBSH_PATH
 export LIBSH_VERSION="$ver"
 export _LIBSH_CORE_LOADED=1
 EOF
@@ -209,6 +210,11 @@ out="$(run_env_subshell "$FAKE_HOME" "$CUSTOM_TREE/sub" <<'EOF'
 	HOOK_EVENTS=()
 	CUSTOM_VAR=""
 
+	libsh_env_pre_load() {
+		HOOK_EVENTS+=("pre:$1:$2")
+		export LIBSH_PATH="/pre/$1:$2/lib"
+	}
+
 	libsh_env_post_load() {
 		HOOK_EVENTS+=("load:$1:$2")
 		export LIBSH_PATH="/extra/$1:$LIBSH_PATH"
@@ -240,7 +246,7 @@ out="$(run_env_subshell "$FAKE_HOME" "$CUSTOM_TREE/sub" <<'EOF'
 EOF
 )"
 assert_eq "$out" \
-	"load:dir:$CUSTOM_TREE,unload:dir,load:local:$LOCAL_TREE,unload:local|/extra/dir:$CUSTOM_TREE/lib|active-dir|/extra/local:$LOCAL_TREE/lib|empty" \
+	"pre:dir:$CUSTOM_TREE,load:dir:$CUSTOM_TREE,unload:dir,pre:local:$LOCAL_TREE,load:local:$LOCAL_TREE,unload:local|/extra/dir:/pre/dir:$CUSTOM_TREE/lib|active-dir|/extra/local:/pre/local:$LOCAL_TREE/lib|empty" \
 	"lifecycle hooks fire in order with expected mode/path arguments"
 
 # ---------------------------------------------------------------------------

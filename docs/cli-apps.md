@@ -165,6 +165,8 @@ if [[ -r "$HOME/.local/bin/libsh-env" ]]; then
 . "$HOME/.local/bin/libsh-env"   # load LibSH environment manager
 libsh-env init -q "$@"           # load current LibSH mode
 fi
+## Do not use libsh_env_pre_load unless you know libsh_env_post_load does not suffice:
+#libsh_env_pre_load() { export LIBSH_PATH="$HOME/dev/my/my-bash-libs:$2/lib"; }
 
 ## Open a fresh, completely clean shell with no preloaded LibSH (without altering saved state)
 alias cleanshell='exec env -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY LIBSH_MODE=none bash'
@@ -209,16 +211,19 @@ environment variables (`LIBSH_VERSION`, `LIBSH_DIRTY`, `LIBSH_HOME`, `LIBSH_PATH
 - Executing state-changing commands (`load`, `unload`, `none`) as a subprocess
 prints setup instructions explaining how to source `bin/libsh-env` in `~/.bashrc`.
 
-5. **Lifecycle Hooks (`libsh_env_post_load` / `libsh_env_post_unload`):**
+5. **Lifecycle Hooks (`libsh_env_post_load()` / `libsh_env_post_unload()` / `libsh_env_pre_load()`):**
 Users can define optional shell functions in `~/.bashrc` (or any time
 before calling `libsh-env load` or `unload`) to customize `LIBSH_PATH` or clean up
 site state across initial mode loads, mode switches, and unloads:
-- `libsh_env_post_load "$LIBSH_MODE" "$LIBSH_HOME"`: Invoked after `libsh.bash`
+- `libsh_env_post_load() "$LIBSH_MODE" "$LIBSH_HOME"`: Invoked after `libsh.bash`
 loads successfully (skipped for `none`). Ideal for mode-conditional
 `LIBSH_PATH` prepends/appends or site module preloading.
-- `libsh_env_post_unload "$PREV_MODE"`: Invoked immediately after
+- `libsh_env_post_unload() "$PREV_MODE"`: Invoked immediately after
 `unload` and before switching modes, whenever an active LibSH session
 was previously loaded.
+- `libsh_env_pre_load() "$LIBSH_MODE" "$LIBSH_HOME"`: Invoked when LibSH is about
+to load (skipped for `none`). WARNING: Normally not needed, use
+`libsh_env_post_load()` to customize LIBSH_PATH!
 
 ### Index
 

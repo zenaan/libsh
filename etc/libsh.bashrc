@@ -40,6 +40,7 @@ if [[ -n "$_libsh_env_bin" ]]; then
 	. "$_libsh_env_bin"                 # load LibSH environment manager
 	#libsh_env_post_load() { ...; }     # post load hook - customize LIBSH_PATH, custom env
 	#libsh_env_post_unload() { ...; }   # post unload hook - clean up custom env
+	#libsh_env_pre_load() { ...; }      # pre LibSH load hook
 	libsh-env init -q "$@"              # load current persisted LibSH mode or `auto` (optional default: $1)
 fi
 unset _libsh_env_bin

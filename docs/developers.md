@@ -41,6 +41,8 @@ fi
 alias cleanshell='exec env -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY LIBSH_MODE=none bash'
 ```
 
+ > NOTE: There is a corresponding `libsh_env_pre_load()`, which runs (if defined) when LibSH is about to load (skipped for `none`) - allows overriding `LIBSH_HOME` and `LIBSH_PATH` prior to LibSH being loaded, which is generally not useful — use `libsh_env_post_load()` instead to modify `LIBSH_PATH`!
+
 #### `libsh-env init [-q|--quiet] [default_mode]` vs. `libsh-env load <mode>`
 
 | Aspect | `libsh-env load <mode>` | `libsh-env init [-q\|--quiet] [default_mode]` |
