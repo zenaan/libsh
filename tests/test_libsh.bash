@@ -452,5 +452,29 @@ assert_contains "20c. libsh install --help preserves subcommand-specific usage" 
 out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh uninstall --help' 2>&1)"
 assert_contains "20d. libsh uninstall --help preserves subcommand-specific usage" "Usage: libsh uninstall [--prefix DIR]" "$out"
 
+# Test 21: `bin/check-libsh` auto-dispatches test paths to `test` mode and non-test paths to `lint` mode
+mkdir -p "$SANDBOX/proj/tests"
+cat > "$SANDBOX/proj/tests/test_auto_dispatch.bash" <<'EOF'
+#!/usr/bin/env bash
+printf 'AUTO_DISPATCH_TEST_RAN\n'
+EOF
+chmod +x "$SANDBOX/proj/tests/test_auto_dispatch.bash"
+
+cat > "$SANDBOX/proj/bin/sample_tool" <<'EOF'
+#!/usr/bin/env bash
+printf 'ok\n'
+EOF
+chmod +x "$SANDBOX/proj/bin/sample_tool"
+
+out="$(cd "$SANDBOX/proj" && "$PROJECT_ROOT/bin/check-libsh" tests/test_auto_dispatch.bash 2>&1)" || true
+assert_contains "21a. check-libsh tests/<test_name> auto-dispatches to test mode" "AUTO_DISPATCH_TEST_RAN" "$out"
+
+out="$(cd "$SANDBOX/proj" && "$PROJECT_ROOT/bin/check-libsh" bin/sample_tool 2>&1)" || true
+if [[ "$out" == *"AUTO_DISPATCH_TEST_RAN"* ]]; then
+	assert_eq "21b. check-libsh <non-test> does not run test suites" "no-test-run" "ran-tests"
+else
+	assert_eq "21b. check-libsh <non-test> defaults to lint mode" "lint-only" "lint-only"
+fi
+
 printf 'Summary: %d passed, %d failed\n\n' "$PASS_COUNT" "$FAIL_COUNT"
 (( FAIL_COUNT == 0 ))

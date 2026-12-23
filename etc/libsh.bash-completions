@@ -182,7 +182,15 @@ __libsh_check_complete() {
 	if [[ "$cur" == -* ]]; then
 		mapfile -t COMPREPLY < <(compgen -W "-l --lint-only -d --docs-only -r --reuse-only -t --tests-only -K --keep-shadow-dir --strict --staged --skip-reuse -h --help" -- "$cur")
 	else
-		mapfile -t COMPREPLY < <(compgen -W "lint docs reuse test help" -- "$cur")
+		local -a top_words=(lint docs reuse test help)
+		local tests_dir="${LIBSH_HOME:-.}/tests"
+		if [[ -d "$tests_dir" ]]; then
+			local f=""
+			for f in "$tests_dir"/test_*; do
+				[[ -f "$f" ]] && top_words+=("${f##*/}")
+			done
+		fi
+		mapfile -t COMPREPLY < <(compgen -W "${top_words[*]}" -- "$cur")
 		compopt -o default 2>/dev/null || true
 	fi
 }

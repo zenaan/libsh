@@ -25,8 +25,11 @@
 # @example
 #   bin/check-libsh
 #   bin/check-libsh --staged --strict
-#   bin/check-libsh lint bin/fob lib/core/msg.bash
+#   bin/check-libsh test_state.bash
+#   bin/check-libsh tests/test_libsh-env.bash
+#   bin/check-libsh bin/fob lib/core/msg.bash
 #   bin/check-libsh test test_state.bash
+#   bin/check-libsh lint bin/fob
 #   bin/check-libsh docs
 #   bin/check-libsh reuse
 #
@@ -38,7 +41,7 @@
 # @option --strict Fail if optional linters (`shellcheck`, `shdoc`, `reuse`) are not installed.
 # @option --skip-reuse Skip the SPDX REUSE compliance step during a full run.
 # @option -K | --keep-shadow-dir Forward `-K` to `bin/shellcheck` to retain its flattened shadow directory.
-# @arg $1 string Optional mode (`lint` | `docs` | `test` | `reuse`), flag, or target path (use `--` to forward raw flags to `shellcheck`).
+# @arg $1 string Optional mode (`lint` | `docs` | `test` | `reuse`), flag, or target path (paths matching `tests/*` or `test_*.bash` auto-select `test`; other paths default to `lint`; use `--` to forward raw flags to `shellcheck`).
 # @arg $@ string Additional flags or file/suite targets.
 #
 # @stdout Test suite pass/fail results.
@@ -379,7 +382,27 @@ main() {
 	fi
 
 	if [[ -z "$mode" && ( ${#targets[@]} -gt 0 || ${#sc_opts[@]} -gt 0 ) ]]; then
-		mode="lint"
+		if (( ${#sc_opts[@]} == 0 && ${#targets[@]} > 0 )); then
+			local all_tests=1 t=""
+			for t in "${targets[@]}"; do
+				case "$t" in
+					tests/*|*/tests/*|test_*.bash) ;;
+					*)
+						if [[ ! -f "$check_root/tests/$t" ]]; then
+							all_tests=0
+							break
+						fi
+						;;
+				esac
+			done
+			if (( all_tests )); then
+				mode="test"
+			else
+				mode="lint"
+			fi
+		else
+			mode="lint"
+		fi
 	fi
 
 	if (( staged )) && [[ -z "$mode" || "$mode" == "lint" ]] && (( ${#targets[@]} == 0 )); then
