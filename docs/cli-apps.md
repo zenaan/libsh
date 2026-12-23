@@ -249,14 +249,16 @@ libsh-env load .                      # pin LibSH tree containing $PWD (canonica
 libsh-env load ~/test/libsh-scratch
 libsh-env ~/test/libsh-scratch
 libsh-env unload
+libsh-env upgrade
+libsh-env reload --force dev
 libsh-env status
 libsh-env env
 ```
 
 ##### Arguments
 
-* **$1** (string): Subcommand: `init`, `load`, `unload` (`none`), `status`, `env`, `version`, or `help`.
-* **$2** (string): Optional `-q` | `--quiet` flag (for `load`), or mode (for `load`, or default for `init`): `auto`, `dev`, `local`, `opt`, `usr`, `dir`, or `<dir>`. Note: `load` may be omitted.
+* **$1** (string): Subcommand: `init`, `load`, `upgrade` (`reload`), `unload` (`none`), `status`, `env`, `version`, or `help`.
+* **$2** (string): Optional `-f` | `--force` (for `upgrade`/`reload`) or `-q` | `--quiet` flag, or mode/target (`auto`, `dev`, `local`, `opt`, `usr`, `dir`, or `<dir>`). Note: `load` may be omitted.
 * **$3** (string): Optional mode when `$2` is `-q` | `--quiet`.
 
 ##### Exit codes

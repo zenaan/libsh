@@ -12,7 +12,6 @@ _self="${BASH_SOURCE[0]}"
 [[ "$_self" != */* ]] && _self="./$_self"
 REPO_ROOT="$(cd "${_self%/*}/.." && pwd -P)"
 LIBSH_ENV_SCRIPT="$REPO_ROOT/bin/libsh-env"
-EXPECTED_LIBSH_ENV_VERSION="0.6.1"
 unset _self
 
 if [[ ! -r "$LIBSH_ENV_SCRIPT" ]]; then
@@ -20,7 +19,7 @@ if [[ ! -r "$LIBSH_ENV_SCRIPT" ]]; then
 	exit 1
 fi
 
-EXPECTED_LIBSH_ENV_VERSION="0.6.3"
+EXPECTED_LIBSH_ENV_VERSION="0.6.4"
 
 PASS_COUNT=0
 FAIL_COUNT=0
@@ -638,6 +637,55 @@ EOF
 )"
 assert_eq "$out" "auto|$LOCAL_TREE" \
 	"etc/libsh.bashrc resolves leading-dash directory with CDPATH set without cd --"
+
+# ---------------------------------------------------------------------------
+# 16. `libsh-env upgrade` / `reload` in-place self-upgrade and downgrade protection
+# ---------------------------------------------------------------------------
+# 16a. `libsh-env upgrade` upgrades from active LIBSH_HOME without setting LIBSH_DIRTY=1
+out="$(run_env_subshell "$FAKE_HOME" "$UPGRADE_TREE/sub" "$UPGRADE_TREE" 2>&1 <<'EOF'
+	LIBSH_HOME="$1"
+	libsh-env upgrade
+	printf "%s|%s" "${LIBSH_ENV_VERSION:-}" "${LIBSH_DIRTY:-0}"
+EOF
+)"
+assert_eq "$out" "INFO:  libsh-env: upgraded in-place (libsh-env ${EXPECTED_LIBSH_ENV_VERSION} -> 99.0.0) from $UPGRADE_TREE/bin/libsh-env
+99.0.0|0" \
+	"libsh-env upgrade updates in-place without setting LIBSH_DIRTY=1"
+
+# 16b. `libsh-env reload` reports already up to date when version matches
+out="$(run_env_subshell "$FAKE_HOME" "$UPGRADE_TREE/sub" "$UPGRADE_TREE" 2>&1 <<'EOF'
+	LIBSH_HOME="$1"
+	libsh-env upgrade -q
+	libsh-env reload
+EOF
+)"
+assert_eq "$out" "INFO:  libsh-env: already up to date (libsh-env 99.0.0) at $UPGRADE_TREE/bin/libsh-env" \
+	"libsh-env reload reports already up to date when version matches"
+
+# 16c. Downgrade without -f fails; with -f succeeds
+DOWNGRADE_TREE="$TMP_SANDBOX/downgrade-libsh"
+make_mock_libsh "$DOWNGRADE_TREE" "9.9.9-down"
+mkdir -p "$DOWNGRADE_TREE/bin"
+sed 's/^LIBSH_ENV_VERSION="[^"]*"/LIBSH_ENV_VERSION="0.0.1"/' \
+	"$LIBSH_ENV_SCRIPT" > "$DOWNGRADE_TREE/bin/libsh-env"
+
+rc=0
+err_down="$(run_env_subshell "$FAKE_HOME" "$FAKE_HOME" "$DOWNGRADE_TREE" 2>&1 >/dev/null <<'EOF'
+	libsh-env upgrade "$1"
+EOF
+)" || rc=$?
+assert_eq "$rc" "1" "libsh-env upgrade refuses downgrade without --force"
+assert_eq "$err_down" "FATAL: libsh-env upgrade: refusing to downgrade (libsh-env ${EXPECTED_LIBSH_ENV_VERSION} -> 0.0.1) from $DOWNGRADE_TREE/bin/libsh-env (use -f|--force to override)" \
+	"libsh-env upgrade prints downgrade refusal diagnostic"
+
+out_force="$(run_env_subshell "$FAKE_HOME" "$FAKE_HOME" "$DOWNGRADE_TREE" 2>&1 <<'EOF'
+	libsh-env upgrade -f "$1"
+	printf "%s" "${LIBSH_ENV_VERSION:-}"
+EOF
+)"
+assert_eq "$out_force" "INFO:  libsh-env: upgraded in-place (libsh-env ${EXPECTED_LIBSH_ENV_VERSION} -> 0.0.1) from $DOWNGRADE_TREE/bin/libsh-env
+0.0.1" \
+	"libsh-env upgrade -f allows forced downgrade"
 
 printf 'Summary: %d passed, %d failed\n\n' "$PASS_COUNT" "$FAIL_COUNT"
 (( FAIL_COUNT == 0 ))

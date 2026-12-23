@@ -97,7 +97,7 @@
 #        to load (skipped for `none`). WARNING: Normally not needed, use
 #        `libsh_env_post_load()` to customize LIBSH_PATH!
 
-LIBSH_ENV_VERSION="0.6.3"
+LIBSH_ENV_VERSION="0.6.4"
 
 _libsh_env_usage() {
 	cat >&2 <<'EOF'
@@ -106,6 +106,7 @@ libsh-env - LibSH environment manager for users and developers
 Usage:
   libsh-env [load] [-q|--quiet] [auto|dev|local|opt|usr|dir|<dir>]   Load/switch LibSH (default mode: auto)
 
+  libsh-env upgrade [-f] [mode|dir]    Re-source bin/libsh-env in-place (alias: reload)
   libsh-env init [-q|--quiet] [mode]   Restore saved mode (or default [mode]/auto)
 
   libsh-env unload    Unload LibSH, exports LIBSH_MODE=none LIBSH_DIRTY=1
@@ -501,6 +502,90 @@ _libsh_env_init() {
 	fi
 }
 
+
+# Re-source bin/libsh-env in-place from the active or specified target without setting LIBSH_DIRTY
+_libsh_env_upgrade() {
+	local force=0 quiet=0
+	while (( $# > 0 )); do
+		case "$1" in
+			-f|--force) force=1; shift ;;
+			-q|--quiet) quiet=1; shift ;;
+			help|--help|-h) _libsh_env_usage; return 0 ;;
+			--) shift; break ;;
+			-*)
+				printf 'FATAL: libsh-env upgrade: unknown option "%s"\n' "$1" >&2
+				return 1
+				;;
+			*) break ;;
+		esac
+	done
+
+	local target_mode="${1:-}"
+	local target_dir=""
+
+	if [[ -n "$target_mode" ]]; then
+		[[ "$target_mode" == "none" ]] && {
+			printf 'FATAL: libsh-env upgrade: cannot upgrade from mode "none"\n' >&2
+			return 1
+		}
+		target_dir="$(_libsh_env_resolve_dir "$target_mode")" || {
+			printf 'FATAL: libsh-env upgrade: cannot locate LibSH for "%s"\n' "$target_mode" >&2
+			return 1
+		}
+	elif [[ -n "${LIBSH_HOME:-}" && -d "$LIBSH_HOME" ]]; then
+		target_dir="$LIBSH_HOME"
+	else
+		local fallback_mode="${LIBSH_MODE:-}"
+		if [[ -z "$fallback_mode" ]]; then
+			local state_file="${XDG_STATE_HOME:-$HOME/.local/state}/libsh/mode"
+			[[ -r "$state_file" ]] && IFS= read -r fallback_mode < "$state_file"
+		fi
+		: "${fallback_mode:=auto}"
+		[[ "$fallback_mode" == "none" ]] && fallback_mode="auto"
+		target_dir="$(_libsh_env_resolve_dir "$fallback_mode")" || {
+			printf 'FATAL: libsh-env upgrade: cannot locate LibSH for mode "%s"\n' "$fallback_mode" >&2
+			return 1
+		}
+	fi
+
+	local candidate_env=""
+	if [[ -r "$target_dir/bin/libsh-env" ]]; then
+		candidate_env="$target_dir/bin/libsh-env"
+	elif [[ "$target_dir" == */share/libsh && -r "${target_dir%/share/libsh}/bin/libsh-env" ]]; then
+		candidate_env="${target_dir%/share/libsh}/bin/libsh-env"
+	else
+		printf 'FATAL: libsh-env upgrade: cannot locate bin/libsh-env for %s\n' "$target_dir" >&2
+		return 1
+	fi
+
+	local old_ver="${LIBSH_ENV_VERSION:-0.0.0}"
+	local cand_ver=""
+	cand_ver="$(sed -n 's/^LIBSH_ENV_VERSION="\([^"]*\)"/\1/p' "$candidate_env" | head -n1)"
+	: "${cand_ver:=0.0.0}"
+
+	if ! (( force )) && _libsh_env_ver_gt "$old_ver" "$cand_ver"; then
+		printf 'FATAL: libsh-env upgrade: refusing to downgrade (libsh-env %s -> %s) from %s (use -f|--force to override)\n' \
+			"$old_ver" "$cand_ver" "$candidate_env" >&2
+		return 1
+	fi
+
+	# shellcheck source=/dev/null
+	. "$candidate_env"
+
+	if (( ! quiet )); then
+		if [[ "$old_ver" != "$cand_ver" ]]; then
+			printf 'INFO:  libsh-env: upgraded in-place (libsh-env %s -> %s) from %s\n' \
+				"$old_ver" "$cand_ver" "$candidate_env" >&2
+		elif (( force )); then
+			printf 'INFO:  libsh-env: reloaded in-place (libsh-env %s, forced) from %s\n' \
+				"$cand_ver" "$candidate_env" >&2
+		else
+			printf 'INFO:  libsh-env: already up to date (libsh-env %s) at %s\n' \
+				"$cand_ver" "$candidate_env" >&2
+		fi
+	fi
+}
+
 # @description Interactive LibSH environment loader, switcher, and inspector.
 #
 # @example
@@ -513,11 +598,13 @@ _libsh_env_init() {
 #   libsh-env load ~/test/libsh-scratch
 #   libsh-env ~/test/libsh-scratch
 #   libsh-env unload
+#   libsh-env upgrade
+#   libsh-env reload --force dev
 #   libsh-env status
 #   libsh-env env
 #
-# @arg $1 string Subcommand: `init`, `load`, `unload` (`none`), `status`, `env`, `version`, or `help`.
-# @arg $2 string Optional `-q` | `--quiet` flag (for `load`), or mode (for `load`, or default for `init`): `auto`, `dev`, `local`, `opt`, `usr`, `dir`, or `<dir>`. Note: `load` may be omitted.
+# @arg $1 string Subcommand: `init`, `load`, `upgrade` (`reload`), `unload` (`none`), `status`, `env`, `version`, or `help`.
+# @arg $2 string Optional `-f` | `--force` (for `upgrade`/`reload`) or `-q` | `--quiet` flag, or mode/target (`auto`, `dev`, `local`, `opt`, `usr`, `dir`, or `<dir>`). Note: `load` may be omitted.
 # @arg $3 string Optional mode when `$2` is `-q` | `--quiet`.
 #
 # @stdout Formatted status output for `status`, variable list for `env`, or version for `version`.
@@ -547,17 +634,14 @@ libsh-env() {
 		-q|--quiet|auto|dev|local|opt|usr|dir)
 			_libsh_env_load "$cmd" "$@"
 			;;
-		init)
-			_libsh_env_init "$@"
-			;;
 		unload|none|clean)
 			_libsh_env_unload
 			export LIBSH_MODE="none"
 			_libsh_env_save_mode "$LIBSH_MODE"
 			;;
-		load)
-			_libsh_env_load "$@"
-			;;
+		init) _libsh_env_init "$@" ;;
+		load) _libsh_env_load "$@" ;;
+		upgrade|reload) _libsh_env_upgrade "$@" ;;
 		status)
 			printf 'libsh-env:     %s\n' "$LIBSH_ENV_VERSION"
 			local saved_mode="" mode_note=""
@@ -594,7 +678,7 @@ __libsh_env_complete() {
 	local cword=$COMP_CWORD
 
 	if [[ $cword -eq 1 ]]; then
-		mapfile -t COMPREPLY < <(compgen -W "load init unload none status env version --version -V help --help -h -q --quiet auto dev local opt usr dir" -- "$cur")
+		mapfile -t COMPREPLY < <(compgen -W "load init upgrade reload unload none status env version --version -V help --help -h -q --quiet auto dev local opt usr dir" -- "$cur")
 		compopt -o dirnames 2>/dev/null || true
 		return 0
 	fi
@@ -605,6 +689,13 @@ __libsh_env_complete() {
 		if [[ $cword -eq 2 || ( $cword -eq 3 && ( "$prev" == "-q" || "$prev" == "--quiet" ) ) ]]; then
 			local opts="auto dev local opt usr dir none help"
 			[[ $cword -eq 2 ]] && opts="-q --quiet $opts"
+			mapfile -t COMPREPLY < <(compgen -W "$opts" -- "$cur")
+			compopt -o dirnames 2>/dev/null || true
+			return 0
+		fi
+	elif [[ "$first" == "upgrade" || "$first" == "reload" ]]; then
+		if [[ $cword -eq 2 || ( $cword -eq 3 && ( "$prev" == "-f" || "$prev" == "--force" || "$prev" == "-q" || "$prev" == "--quiet" ) ) ]]; then
+			local opts="-f --force -q --quiet auto dev local opt usr dir help"
 			mapfile -t COMPREPLY < <(compgen -W "$opts" -- "$cur")
 			compopt -o dirnames 2>/dev/null || true
 			return 0
