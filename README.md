@@ -99,8 +99,10 @@ if [[ -z "${LIBSH_NO_AUTO:-}" && -r "$LIBSH_INSTALL" ]]; then
 	. "$LIBSH_INSTALL"
 fi
 
-# Replace current shell with a clean shell with no preloaded LibSH
-alias cleanshell='exec env -u LIBSH_HOME -u LIBSH_PATH LIBSH_NO_AUTO=1 bash'
+# Open a fresh, completely clean sub-shell with no preloaded LibSH (without altering saved state):
+alias cleanshell='env -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY LIBSH_MODE=none bash'
+# Replace the current shell process with a clean shell:
+alias cleanshell-replace='exec env -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY LIBSH_MODE=none bash'
 ```
 
 See `{libsh_dir}/etc/libsh.bashrc-verbose` for alternative versions with some explanations.
@@ -116,7 +118,7 @@ libsh_env_post_load() {
 }
 ```
 
-* **Developing on LibSH itself?** See the [Developer Guide (`docs/developers.md`)](docs/developers.md) for switching between your local install, Git checkout, and clean shells (`cleanshell` / `libsh-env`).
+* **Developing on LibSH itself?** See the [Developer Guide (`docs/developers.md`)](docs/developers.md) for switching between your local install, Git checkout, and clean shells (`cleanshell` alias and `libsh-env none`).
 
 ---
 

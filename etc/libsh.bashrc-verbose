@@ -128,11 +128,15 @@
 #    fi
 #    unset _libsh_env_bin
 #
-#    # Open a fresh, completely clean shell with no preloaded LibSH (without altering saved state)
-#    alias cleanshell='exec env -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY LIBSH_MODE=none bash'
+#    NOTE: For developers, see also the `cleanshell` alias below.
 
 
 # G. Aliases:
+#
+#    # Open a fresh, completely clean sub-shell with no preloaded LibSH (without altering saved state):
+#    alias cleanshell='env -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY LIBSH_MODE=none bash'
+#    # Replace the current shell process with a clean shell:
+#    alias cleanshell-replace='exec env -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY LIBSH_MODE=none bash'
 #
 #    #git clone https://github.com/cykerway/complete-alias.git ~/setups/complete-alias
 #    source ~/setups/complete-alias/complete_alias

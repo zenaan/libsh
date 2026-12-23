@@ -14,7 +14,7 @@ This guide covers developer shell workflows, repository-only CLI tools, testing,
 When developing LibSH itself while also using a local user installation (`~/.local/share/libsh`) day-to-day, you need an effortless way to switch between:
 1. **Normal interactive shells/terminals (daily use shells):** Load your installed `~/.local/share/libsh`.
 2. **Development shells:** Load your active Git checkout (`git rev-parse --show-toplevel`) — new shells including terminal tabs (`<Ctrl+Shift+T>`), D-Bus terminal servers (`gnome-terminal`, `kgx`), `xterm`, and Linux VTs.
-3. **Clean shells/terms:** Start a pristine Bash session with no LibSH variables or functions loaded (`cleanshell`, or `libsh-env none` then open a new shell).
+3. **Clean shells/terms:** Start a pristine shell with no LibSH variables or functions loaded (`cleanshell` alias, or `libsh-env none` then open a new shell).
 
 ### Option: Recommended `libsh-env` Setup (Multi-Tab & XDG State Persistence)
 Source `~/.local/share/libsh/etc/libsh.bashrc` (or `~/dev/libsh/etc/libsh.bashrc`, optionally passing a preferred default mode such as `local` or `dev`), or copy the snippet from `etc/libsh.bashrc` or `etc/libsh.bashrc-verbose` into `~/.bashrc`:
@@ -38,7 +38,7 @@ if [[ -r "$HOME/.local/bin/libsh-env" ]]; then
 fi
 
 # Open a fresh, completely clean shell with no preloaded LibSH (without altering saved state)
-alias cleanshell='exec env -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY LIBSH_MODE=none bash'
+alias cleanshell='env -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY LIBSH_MODE=none bash'
 ```
 
  > NOTE: There is a corresponding `libsh_env_pre_load()`, which runs (if defined) when LibSH is about to load (skipped for `none`) - allows overriding `LIBSH_HOME` and `LIBSH_PATH` prior to LibSH being loaded, which is generally not useful — use `libsh_env_post_load()` instead to modify `LIBSH_PATH`!
@@ -59,10 +59,10 @@ alias cleanshell='exec env -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY LIBSH_MODE
 * **Working inside a LibSH checkout (`dev` or `auto`):** Detects `git rev-parse --show-toplevel` and loads your dev checkout automatically.
 * **Directory-tracking mode (`libsh-env dir`):** Walks upward from `$PWD` to find a LibSH root (`libsh.bash` + `lib/`), normalizing `LIBSH_MODE` to `dev`, `local`, `opt`, or `usr` if it matches a standard location, or `dir` otherwise.
 * **Cozy shorthand syntax & path pinning (`load` is optional):** You can run `libsh-env dev`, `libsh-env local`, `libsh-env .` (pins the resolved canonical LibSH root for `$PWD`), `libsh-env /opt` (resolves FHS prefixes), `libsh-env ../other-libsh`, or `libsh-env -q dev` directly without typing `load`.
-* **Cross-shell persistence:** `libsh-env` persists the active mode to `${XDG_STATE_HOME:-$HOME/.local/state}/libsh/mode` so new `<Ctrl+Shift+T>` tabs opened via D-Bus terminal daemons inherit the active mode, while per-shell environment overrides (`cleanshell` or `LIBSH_MODE=opt bash`) take precedence without clobbering saved state.
+* **Cross-shell persistence:** `libsh-env` persists the active mode to `${XDG_STATE_HOME:-$HOME/.local/state}/libsh/mode` so new `<Ctrl+Shift+T>` tabs opened via D-Bus terminal daemons inherit the active mode, while per-shell environment overrides (the `cleanshell` and `cleanshell-replace` aliases, or `LIBSH_MODE=opt bash`) take precedence without clobbering saved state.
 * **Option: Pure-shell clean startup:** See section `E.` in `etc/libsh.bashrc-verbose` if you want `LIBSH_MODE=none` to skip sourcing `bin/libsh-env` entirely on shell startup.
 
-> **Note on `LIBSH_DIRTY=1`:** Unloading or hot-swapping LibSH in-place via `libsh-env` sets `LIBSH_DIRTY=1` because Bash cannot automatically unset arbitrary functions or `readonly` globals created by previously sourced libraries. `bin/check-libsh` fails fast when `LIBSH_DIRTY=1` — open a new shell/terminal, or subshell e.g run `cleanshell`, before running tests or committing.
+> **Note on `LIBSH_DIRTY=1`:** Unloading or hot-swapping LibSH in-place via `libsh-env` sets `LIBSH_DIRTY=1` because Bash cannot automatically unset arbitrary functions or `readonly` globals created by previously sourced libraries. `bin/check-libsh` fails fast when `LIBSH_DIRTY=1` — open a new shell/terminal, or subshell with `cleanshell`, or replace the current shell process in-place with `cleanshell-replace, before running tests or committing.
 
 ### Option: Minimal Manual `.bashrc` Guard (Without `libsh-env`)
 If you prefer managing `LIBSH_NO_AUTO` directly in `~/.bashrc`:
@@ -74,8 +74,10 @@ if [[ -z "${LIBSH_NO_AUTO:-}" && -r "$LIBSH_INSTALL" ]]; then
 	. "$LIBSH_INSTALL"
 fi
 
-# Replace current shell with a clean shell with no preloaded LibSH
-alias cleanshell='exec env -u LIBSH_HOME -u LIBSH_PATH LIBSH_NO_AUTO=1 bash'
+# Open a fresh, completely clean sub-shell with no preloaded LibSH (without altering saved state):
+alias cleanshell='env -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY LIBSH_MODE=none bash'
+# Replace the current shell process with a clean shell:
+alias cleanshell-replace='exec env -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY LIBSH_MODE=none bash'
 ```
 
 In a dev workflow with the Minimal Manual option:

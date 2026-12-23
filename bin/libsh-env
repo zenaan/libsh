@@ -38,8 +38,10 @@
 #      # Do not use libsh_env_pre_load unless you know libsh_env_post_load does not suffice:
 #      #libsh_env_pre_load() { export LIBSH_PATH="$HOME/dev/my/my-bash-libs:$2/lib"; }
 #
-#      # Open a fresh, completely clean shell with no preloaded LibSH (without altering saved state)
-#      alias cleanshell='exec env -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY LIBSH_MODE=none bash'
+#      # Open a fresh, completely clean sub-shell with no preloaded LibSH (without altering saved state):
+#      alias cleanshell='env -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY LIBSH_MODE=none bash'
+#      # Replace the current shell process with a clean shell:
+#      alias cleanshell-replace='exec env -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY LIBSH_MODE=none bash'
 #      ```
 #
 #      (When sourced, `bin/libsh-env` defines the `libsh-env` shell function in the
@@ -164,8 +166,10 @@ To enable LibSH environment management, add one of these to ~/.bashrc:
   	libsh-env init -q "$@"              # load current LibSH mode
   fi
 
-  # Open a fresh, completely clean shell with no preloaded LibSH, without altering saved mode
-  alias cleanshell='exec env -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY LIBSH_MODE=none bash'
+  # Open a fresh, completely clean sub-shell with no preloaded LibSH (without altering saved state):
+  alias cleanshell='env -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY LIBSH_MODE=none bash'
+  # Replace the current shell process with a clean shell:
+  alias cleanshell-replace='exec env -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY LIBSH_MODE=none bash'
 
 Then manage your environment anytime (inherited by <Ctrl+Shift+T> tabs) using the
 `libsh-env()` shell function:

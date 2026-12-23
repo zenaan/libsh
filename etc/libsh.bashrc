@@ -44,3 +44,6 @@ if [[ -n "$_libsh_env_bin" ]]; then
 	libsh-env init -q "$@"              # load current persisted LibSH mode or `auto` (optional default: $1)
 fi
 unset _libsh_env_bin
+
+# Optional cleanshell helper:
+#alias cleanshell='env -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY LIBSH_MODE=none bash'
