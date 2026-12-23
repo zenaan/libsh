@@ -15,7 +15,7 @@ _SELF_DIR="${_SELF%/*}/.."
 PROJECT_ROOT="$(unset CDPATH; builtin cd -P "$_SELF_DIR" >/dev/null 2>&1 && printf '%s' "$PWD")"
 unset _SELF _SELF_DIR
 
-EXPECTED_LIBSH_VERSION="0.4.3"
+EXPECTED_LIBSH_VERSION="0.4.4"
 
 PASS_COUNT=0
 FAIL_COUNT=0
