@@ -19,7 +19,7 @@ if [[ ! -r "$LIBSH_ENV_SCRIPT" ]]; then
 	exit 1
 fi
 
-EXPECTED_LIBSH_ENV_VERSION="0.6.4"
+EXPECTED_LIBSH_ENV_VERSION="0.6.5"
 
 PASS_COUNT=0
 FAIL_COUNT=0
@@ -686,6 +686,24 @@ EOF
 assert_eq "$out_force" "INFO:  libsh-env: upgraded in-place (libsh-env ${EXPECTED_LIBSH_ENV_VERSION} -> 0.0.1) from $DOWNGRADE_TREE/bin/libsh-env
 0.0.1" \
 	"libsh-env upgrade -f allows forced downgrade"
+
+# ---------------------------------------------------------------------------
+# 17. Bash tab-completion (`__libsh_env_complete`) for modes and `<dir>` paths
+# ---------------------------------------------------------------------------
+out="$(run_env_subshell "$FAKE_HOME" "$CUSTOM_TREE" <<'EOF'
+	COMP_WORDS=(libsh-env load sub)
+	COMP_CWORD=2
+	__libsh_env_complete
+	printf "c2=%s|" "${COMPREPLY[*]:-empty}"
+
+	COMP_WORDS=(libsh-env upgrade -f -q sub)
+	COMP_CWORD=4
+	__libsh_env_complete
+	printf "c4=%s" "${COMPREPLY[*]:-empty}"
+EOF
+)"
+assert_eq "$out" "c2=empty|c4=empty" \
+	"__libsh_env_complete delegates directory completion to readline dirnames/filenames at cword 2 and 4"
 
 printf 'Summary: %d passed, %d failed\n\n' "$PASS_COUNT" "$FAIL_COUNT"
 (( FAIL_COUNT == 0 ))

@@ -97,7 +97,7 @@
 #        to load (skipped for `none`). WARNING: Normally not needed, use
 #        `libsh_env_post_load()` to customize LIBSH_PATH!
 
-LIBSH_ENV_VERSION="0.6.4"
+LIBSH_ENV_VERSION="0.6.5"
 
 _libsh_env_usage() {
 	cat >&2 <<'EOF'
@@ -679,7 +679,7 @@ __libsh_env_complete() {
 
 	if [[ $cword -eq 1 ]]; then
 		mapfile -t COMPREPLY < <(compgen -W "load init upgrade reload unload none status env version --version -V help --help -h -q --quiet auto dev local opt usr dir" -- "$cur")
-		compopt -o dirnames 2>/dev/null || true
+		compopt -o dirnames -o filenames 2>/dev/null || true
 		return 0
 	fi
 
@@ -690,27 +690,29 @@ __libsh_env_complete() {
 			local opts="auto dev local opt usr dir none help"
 			[[ $cword -eq 2 ]] && opts="-q --quiet $opts"
 			mapfile -t COMPREPLY < <(compgen -W "$opts" -- "$cur")
-			compopt -o dirnames 2>/dev/null || true
-			return 0
 		fi
+		compopt -o dirnames -o filenames 2>/dev/null || true
+		return 0
 	elif [[ "$first" == "upgrade" || "$first" == "reload" ]]; then
 		if [[ $cword -eq 2 || ( $cword -eq 3 && ( "$prev" == "-f" || "$prev" == "--force" || "$prev" == "-q" || "$prev" == "--quiet" ) ) ]]; then
 			local opts="-f --force -q --quiet auto dev local opt usr dir help"
 			mapfile -t COMPREPLY < <(compgen -W "$opts" -- "$cur")
-			compopt -o dirnames 2>/dev/null || true
-			return 0
 		fi
+		compopt -o dirnames -o filenames 2>/dev/null || true
+		return 0
 	elif [[ "$first" == "init" ]]; then
 		if [[ $cword -eq 2 || ( $cword -eq 3 && ( "$prev" == "-q" || "$prev" == "--quiet" ) ) ]]; then
 			local opts="auto dev local opt usr dir none help"
 			[[ $cword -eq 2 ]] && opts="-q --quiet $opts"
 			mapfile -t COMPREPLY < <(compgen -W "$opts" -- "$cur")
-			compopt -o dirnames 2>/dev/null || true
-			return 0
 		fi
-	elif [[ ( "$first" == "-q" || "$first" == "--quiet" ) && $cword -eq 2 ]]; then
-		mapfile -t COMPREPLY < <(compgen -W "auto dev local opt usr dir none help" -- "$cur")
-		compopt -o dirnames 2>/dev/null || true
+		compopt -o dirnames -o filenames 2>/dev/null || true
+		return 0
+	elif [[ "$first" == "-q" || "$first" == "--quiet" ]]; then
+		if [[ $cword -eq 2 ]]; then
+			mapfile -t COMPREPLY < <(compgen -W "auto dev local opt usr dir none help" -- "$cur")
+		fi
+		compopt -o dirnames -o filenames 2>/dev/null || true
 		return 0
 	fi
 }
