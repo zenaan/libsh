@@ -251,7 +251,7 @@ check_reuse() {
 
 		msg_info "Checking SPDX license headers on" "${#staged_files[@]} staged file(s)..."
 		local reuse_out=""
-		if reuse_out="$(unset CDPATH; cd "$root_dir" && reuse lint-file "${staged_files[@]}" 2>&1)"; then
+		if reuse_out="$(unset CDPATH; builtin cd -P "$root_dir" && reuse lint-file "${staged_files[@]}" 2>&1)"; then
 			msg_info "REUSE check passed" "(staged files compliant)"
 		else
 			printf '%s\n' "$reuse_out" >&2

@@ -97,7 +97,7 @@
 #        to load (skipped for `none`). WARNING: Normally not needed, use
 #        `libsh_env_post_load()` to customize LIBSH_PATH!
 
-LIBSH_ENV_VERSION="0.6.5"
+LIBSH_ENV_VERSION="0.6.6"
 
 _libsh_env_usage() {
 	cat >&2 <<'EOF'
@@ -239,7 +239,7 @@ _libsh_env_unload() {
 	for var in $(compgen -v _LIBSH_); do
 		unset "$var" 2>/dev/null || true
 	done
-	unset LIBSH_HOME LIBSH_PATH LIBSH_VERSION 2>/dev/null || true
+	unset LIBSH_HOME LIBSH_PATH LIBSH_VERSION 2>/dev/null || true LIBSH_VERSION _LIBSH_CORE_LOADED
 	unset -f libsh , 2>/dev/null || true
 
 	for fn in $(compgen -A function _libsh_); do

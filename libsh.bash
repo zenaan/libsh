@@ -26,7 +26,7 @@ fi
 # Guard against double sourcing
 [[ -n "${_LIBSH_CORE_LOADED:-}" ]] && return 0
 _LIBSH_CORE_LOADED=1
-LIBSH_VERSION="0.4.5"
+LIBSH_VERSION="0.4.6"
 
 # Resolve the canonical physical file path (directory + filename) into a nameref variable.
 # Usage: _libsh_resolve_path <out_var_name> <file_path>
@@ -51,7 +51,7 @@ _libsh_resolve_path() {
 	# Canonicalise intermediate directory symlinks and relative segments (.. / .)
 	if [[ "$dir" != /* || "$dir" == *..* || "$dir" == *./* || -L "$dir" ]]; then
         [[ "$dir" == -* ]] && dir="./$dir"
-		dir="$(unset CDPATH; cd -P "$dir" 2>/dev/null && printf '%s' "$PWD")" || return 1
+		dir="$(unset CDPATH; builtin cd -P "$dir" 2>/dev/null && printf '%s' "$PWD")" || return 1
 	fi
 
 	_libsh_resolve_path_out="${dir}/${base}"
@@ -508,7 +508,7 @@ _libsh_find_module_dir() {
 		candidate="${search_dir%/}/${req}"
 		if [[ -d "$candidate" ]]; then
             [[ "$candidate" == -* ]] && candidate="./$candidate"
-			_libsh_find_module_dir_out="$(unset CDPATH; cd -P "$candidate" 2>/dev/null && printf '%s' "$PWD")" || return 1
+			_libsh_find_module_dir_out="$(unset CDPATH; builtin cd -P "$candidate" 2>/dev/null && printf '%s' "$PWD")" || return 1
 			return 0
 		fi
 	done
