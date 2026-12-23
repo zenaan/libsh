@@ -97,13 +97,13 @@ The following scripts in `bin/` are repository development and CI utilities (not
 | [`bin/shellcheck`](../bin/shellcheck) | LibSH-aware `shellcheck` wrapper that expands `libsh source` / `, .` imports into a unified shadow tree with 1:1 line numbers. |
 | [`bin/gen-docs-libsh`](../bin/gen-docs-libsh) | Generates and verifies `docs/reference.md` and `docs/cli-apps.md` from `shdoc` annotations (supports `--staged` and `--check`). |
 
-# Run the hostile-shell & interactive PTY REPL suite (supports -v|--verbose for some transcript details):
-./tests/test_interactive.bash -v
-
 ### `bin/check-libsh` — Unified Verification & Staged Pre-Commit Runner
 `bin/check-libsh` automatically unsets any inherited `LIBSH_HOME` and `LIBSH_PATH` at startup so it always tests its own repository checkout:
 
 ```bash
+# Run the hostile-shell & interactive PTY REPL suite (supports -v|--verbose for some transcript details):
+./tests/test_interactive.bash -v
+
 # Run all checks (unit/integration tests, doc freshness, ShellCheck, SPDX REUSE)
 ./bin/check-libsh
 
@@ -166,7 +166,6 @@ git config core.hooksPath etc/git-hooks
 * **Shell compatibility (`cd` and `CDPATH`):** Avoid `cd --` (unsupported in Bash < 5.3); normalize leading-dash paths (`[[ "$dir" == -* ]] && dir="./$dir"`) and `unset CDPATH` inside subshells that capture `cd` output.
 * **Reload-friendly guards:** Use `libsh guard && return 0` at the top of modules and guard `readonly` constants with `[[ -v VAR ]] || readonly VAR=...` so `libsh reload` works cleanly.
 * **On-demand completions without sourcing `libsh.bash`:** If you do not load `libsh.bash` in `~/.bashrc` but still want `bash-completion` to autoload completions on `<Tab>`:
-* **Test suite naming (`tests/`):** Name library test suites `tests/test_<module>-<library>.bash` to match `lib/<module>/<library>.bash` (e.g., `tests/test_core-msg.bash`, `tests/test_shm-state.bash`), and top-level tool/feature suites `tests/test_<name>.bash` (e.g., `tests/test_libsh-env.bash`, `tests/test_interactive.bash`).
 
 ```bash
 DIR="${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion/completions"
@@ -174,3 +173,6 @@ mkdir -p "$DIR"
 ln -s "$HOME/.local/share/libsh/etc/libsh.bash-completions" "$DIR/libsh"
 ln -s libsh "$DIR/,"
 ```
+
+* **Test suite naming (`tests/`):** Name library test suites `tests/test_<module>-<library>.bash` to match `lib/<module>/<library>.bash` (e.g., `tests/test_core-msg.bash`, `tests/test_shm-state.bash`), and top-level tool/feature suites `tests/test_<name>.bash` (e.g., `tests/test_libsh-env.bash`, `tests/test_interactive.bash`).
+* **Interactive shell hardening (`builtin` & `command`):** Prefix `cd` with `builtin cd -P` (normalizing leading-dash paths via `[[ "$dir" == -* ]] && dir="./$dir"` and `unset CDPATH` instead of `cd --`, which requires Bash 5.3+) and prefix external utilities (`find`, `sort`, `readlink`, `sed`, `head`, `install`, `rm`, `rmdir`) with `command` (plus `LC_ALL=C` on `sort`) in sourced libraries so user functions and aliases cannot hijack them.
