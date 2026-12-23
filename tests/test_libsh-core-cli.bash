@@ -41,41 +41,41 @@ assert_contains() {
 # ---------------------------------------------------------------------------
 env_out="$(libsh env)"
 env_lines="$(printf '%s\n' "$env_out" | wc -l | tr -d ' ')"
-assert_eq "$env_lines" "4" "libsh env outputs 4 lines"
-assert_contains "$env_out" "LIBSH_VERSION=$LIBSH_VERSION" "libsh env reports LIBSH_VERSION"
-assert_contains "$env_out" "LIBSH_HOME=$LIBSH_HOME" "libsh env reports LIBSH_HOME"
-assert_contains "$env_out" "LIBSH_PATH=$LIBSH_PATH" "libsh env reports LIBSH_PATH"
-assert_contains "$env_out" "LIBSH_DIRTY=0" "libsh env reports LIBSH_DIRTY=0"
+assert_eq "$env_lines" "4" "1a. libsh env outputs 4 lines"
+assert_contains "$env_out" "LIBSH_VERSION=$LIBSH_VERSION" "1b. libsh env reports LIBSH_VERSION"
+assert_contains "$env_out" "LIBSH_HOME=$LIBSH_HOME" "1c. libsh env reports LIBSH_HOME"
+assert_contains "$env_out" "LIBSH_PATH=$LIBSH_PATH" "1d. libsh env reports LIBSH_PATH"
+assert_contains "$env_out" "LIBSH_DIRTY=0" "1e. libsh env reports LIBSH_DIRTY=0"
 
 # ---------------------------------------------------------------------------
 # 2. `libsh status` prints runtime summary, module counts, and `libsh-env` hint
 # ---------------------------------------------------------------------------
 libsh source core/msg
 status_out="$(libsh status)"
-assert_contains "$status_out" "LIBSH_VERSION:  $LIBSH_VERSION" "libsh status shows version"
-assert_contains "$status_out" "LIBSH_HOME:     $LIBSH_HOME" "libsh status shows LIBSH_HOME"
-assert_contains "$status_out" "Loaded modules: 1" "libsh status shows loaded module count"
-assert_contains "$status_out" "libsh-env status" "libsh status includes libsh-env status hint"
+assert_contains "$status_out" "LIBSH_VERSION:  $LIBSH_VERSION" "2a. libsh status shows version"
+assert_contains "$status_out" "LIBSH_HOME:     $LIBSH_HOME" "2b. libsh status shows LIBSH_HOME"
+assert_contains "$status_out" "Loaded modules: 1" "2c. libsh status shows loaded module count"
+assert_contains "$status_out" "libsh-env status" "2d. libsh status includes libsh-env status hint"
 
 # ---------------------------------------------------------------------------
 # 3. `libsh load|unload|init` fails with a helpful `libsh-env` redirect warning
 # ---------------------------------------------------------------------------
 err_load=""
 if err_load="$(libsh load dev 2>&1 >/dev/null)"; then
-	printf '  [FAIL]: libsh load should exit non-zero\n' >&2
+	printf '  [FAIL]: 3a. libsh load should exit non-zero\n' >&2
 	((FAIL_COUNT += 1))
 else
 	assert_contains "$err_load" "WARN:  libsh: 'load' is managed by 'libsh-env' (did you mean 'libsh-env load dev'?)" \
-		"libsh load dev prints libsh-env redirect warning"
+		"3a. libsh load dev prints libsh-env redirect warning"
 fi
 
 err_unload=""
 if err_unload="$(libsh unload 2>&1 >/dev/null)"; then
-	printf '  [FAIL]: libsh unload should exit non-zero\n' >&2
+	printf '  [FAIL]: 3b. libsh unload should exit non-zero\n' >&2
 	((FAIL_COUNT += 1))
 else
 	assert_contains "$err_unload" "WARN:  libsh: 'unload' is managed by 'libsh-env' (did you mean 'libsh-env unload'?)" \
-		"libsh unload prints libsh-env redirect warning without trailing space"
+		"3b. libsh unload prints libsh-env redirect warning without trailing space"
 fi
 
 # ---------------------------------------------------------------------------

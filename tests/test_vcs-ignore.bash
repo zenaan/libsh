@@ -59,9 +59,18 @@ EOF
 # 1. Absolute paths under repo root
 # ---------------------------------------------------------------------------
 out="$(
-	printf '%s\0' 		"$REPO_DIR/lib/core/msg.bash" 		"$REPO_DIR/lib/core/.msg.bash.swp" 		"$REPO_DIR/lib/core/msg.bash~" 		"$REPO_DIR/old/legacy.bash" 		"$REPO_DIR/libsh.bash" 		| vcs_filter_ignored "$REPO_DIR" 		| collect_nul
+	printf '%s\0' \
+		"$REPO_DIR/lib/core/msg.bash" \
+		"$REPO_DIR/lib/core/.msg.bash.swp" \
+		"$REPO_DIR/lib/core/msg.bash~" \
+		"$REPO_DIR/old/legacy.bash" \
+		"$REPO_DIR/libsh.bash" \
+		| vcs_filter_ignored "$REPO_DIR" \
+		| collect_nul
 )"
-assert_eq "$out" 	"$REPO_DIR/lib/core/msg.bash,$REPO_DIR/libsh.bash" 	"filters ignored absolute paths under repo root"
+assert_eq "$out" \
+	"$REPO_DIR/lib/core/msg.bash,$REPO_DIR/libsh.bash" \
+	"1. filters ignored absolute paths under repo root"
 
 # ---------------------------------------------------------------------------
 # 2. Absolute paths under an exported/staged directory prefix ($2 != $1)
@@ -70,31 +79,54 @@ STAGED_DIR="$TMP_SANDBOX/staged-export"
 mkdir -p "$STAGED_DIR/lib/core" "$STAGED_DIR/old"
 
 out="$(
-	printf '%s\0' 		"$STAGED_DIR/lib/core/msg.bash" 		"$STAGED_DIR/lib/core/.msg.bash.swp" 		"$STAGED_DIR/old/legacy.bash" 		| vcs_filter_ignored "$REPO_DIR" "$STAGED_DIR" 		| collect_nul
+	printf '%s\0' \
+		"$STAGED_DIR/lib/core/msg.bash" \
+		"$STAGED_DIR/lib/core/.msg.bash.swp" \
+		"$STAGED_DIR/old/legacy.bash" \
+		| vcs_filter_ignored "$REPO_DIR" "$STAGED_DIR" \
+		| collect_nul
 )"
-assert_eq "$out" 	"$STAGED_DIR/lib/core/msg.bash" 	"filters ignored paths under separate staged base_dir"
+assert_eq "$out" \
+	"$STAGED_DIR/lib/core/msg.bash" \
+	"2. filters ignored paths under separate staged base_dir"
 
 # ---------------------------------------------------------------------------
 # 3. Relative paths without leading './' (e.g. lib/...)
 # ---------------------------------------------------------------------------
 out="$(
-	printf '%s\0' 		"lib/core/msg.bash" 		"lib/core/.msg.bash.swp" 		"old/legacy.bash" 		"bin/check-libsh" 		| vcs_filter_ignored "$REPO_DIR" 		| collect_nul
+	printf '%s\0' \
+		"lib/core/msg.bash" \
+		"lib/core/.msg.bash.swp" \
+		"old/legacy.bash" \
+		"bin/check-libsh" \
+		| vcs_filter_ignored "$REPO_DIR" \
+		| collect_nul
 )"
-assert_eq "$out" 	"lib/core/msg.bash,bin/check-libsh" 	"filters ignored relative paths without leading ./ and preserves format"
+assert_eq "$out" \
+	"lib/core/msg.bash,bin/check-libsh" \
+	"3. filters ignored relative paths without leading ./ and preserves format"
 
 # ---------------------------------------------------------------------------
 # 4. Relative paths with leading './' (e.g. ./lib/...)
 # ---------------------------------------------------------------------------
 out="$(
-	printf '%s\0' 		"./lib/core/msg.bash" 		"./lib/core/msg.bash~" 		"./old/legacy.bash" 		"./bin/check-libsh" 		| vcs_filter_ignored "$REPO_DIR" "." 		| collect_nul
+	printf '%s\0' \
+		"./lib/core/msg.bash" \
+		"./lib/core/msg.bash~" \
+		"./old/legacy.bash" \
+		"./bin/check-libsh" \
+		| vcs_filter_ignored "$REPO_DIR" "." \
+		| collect_nul
 )"
-assert_eq "$out" 	"./lib/core/msg.bash,./bin/check-libsh" 	"filters ignored relative paths with leading ./ and preserves format"
+assert_eq "$out" \
+	"./lib/core/msg.bash,./bin/check-libsh" \
+	"4. filters ignored relative paths with leading ./ and preserves format"
 
 # ---------------------------------------------------------------------------
 # 5. Empty stdin returns 0 with empty output
 # ---------------------------------------------------------------------------
 out="$(printf '' | vcs_filter_ignored "$REPO_DIR" | collect_nul)"
-assert_eq "$out" "" "empty stdin succeeds with empty stdout"
+assert_eq "$out" "" "5. empty stdin succeeds with empty stdout"
 
 # ---------------------------------------------------------------------------
 # 6. Non-VCS directory passes all paths through unchanged
@@ -103,9 +135,16 @@ PLAIN_DIR="$TMP_SANDBOX/not-a-repo"
 mkdir -p "$PLAIN_DIR/old"
 
 out="$(
-	printf '%s\0' 		"$PLAIN_DIR/lib/core/msg.bash" 		"$PLAIN_DIR/lib/core/.msg.bash.swp" 		"$PLAIN_DIR/old/legacy.bash" 		| vcs_filter_ignored "$PLAIN_DIR" 		| collect_nul
+	printf '%s\0' \
+		"$PLAIN_DIR/lib/core/msg.bash" \
+		"$PLAIN_DIR/lib/core/.msg.bash.swp" \
+		"$PLAIN_DIR/old/legacy.bash" \
+		| vcs_filter_ignored "$PLAIN_DIR" \
+		| collect_nul
 )"
-assert_eq "$out" 	"$PLAIN_DIR/lib/core/msg.bash,$PLAIN_DIR/lib/core/.msg.bash.swp,$PLAIN_DIR/old/legacy.bash" 	"non-VCS directory passes stream through unchanged"
+assert_eq "$out" \
+	"$PLAIN_DIR/lib/core/msg.bash,$PLAIN_DIR/lib/core/.msg.bash.swp,$PLAIN_DIR/old/legacy.bash" \
+	"6. non-VCS directory passes stream through unchanged"
 
 # ---------------------------------------------------------------------------
 # Summary

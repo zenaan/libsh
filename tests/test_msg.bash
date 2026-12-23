@@ -16,10 +16,10 @@ FAIL_COUNT=0
 assert_eq() {
 	local desc="$1" expected="$2" actual="$3"
 	if [[ "$expected" == "$actual" ]]; then
-		printf '  [PASS] %s\n' "$desc"
+		printf '  [PASS]: %s\n' "$desc"
 		((PASS_COUNT += 1))
 	else
-		printf '  [FAIL] %s\n         expected: %q\n         actual:   %q\n' \
+		printf '  [FAIL]: %s\n         expected: %q\n         actual:   %q\n' \
 			"$desc" "$expected" "$actual" >&2
 		((FAIL_COUNT += 1))
 	fi
@@ -28,10 +28,10 @@ assert_eq() {
 assert_contains() {
 	local desc="$1" needle="$2" haystack="$3"
 	if [[ "$haystack" == *"$needle"* ]]; then
-		printf '  [PASS] %s\n' "$desc"
+		printf '  [PASS]: %s\n' "$desc"
 		((PASS_COUNT += 1))
 	else
-		printf '  [FAIL] %s\n         missing substring: %q\n         actual output:\n%s\n' \
+		printf '  [FAIL]: %s\n         missing substring: %q\n         actual output:\n%s\n' \
 			"$desc" "$needle" "$haystack" >&2
 		((FAIL_COUNT += 1))
 	fi
