@@ -393,7 +393,7 @@ chmod +x "$SANDBOX/proj/bin/libsh-env" "$SANDBOX/proj/bin/zudio" "$SANDBOX/proj/
 
 # 19a. Dry-run does not create files
 out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh install --dry-run --prefix "'"$SANDBOX"'/prefix" core' 2>&1)"
-assert_contains "19a. install --dry-run previews file installation" "[dry-run] install -Dm0644" "$out"
+assert_contains "19a. install --dry-run previews file installation" "[dry-run] install -p -Dm0644" "$out"
 assert_eq "19b. install --dry-run leaves target directory uncreated" "missing" "$([[ -e "$SANDBOX/prefix" ]] && echo exists || echo missing)"
 
 # 19c. Component install (`zudio` installs core + zudio, omits fob) with DESTDIR staging
@@ -404,6 +404,9 @@ assert_contains "19c-msg. Fresh install message includes libsh-env, LibSH versio
 assert_eq "19c. DESTDIR+PREFIX installs zudio executable" "yes" "$([[ -x "$SANDBOX/stage/opt/libsh/bin/zudio" ]] && echo yes || echo no)"
 assert_eq "19d. Component filter omits unselected fob binary" "no" "$([[ -e "$SANDBOX/stage/opt/libsh/bin/fob" ]] && echo yes || echo no)"
 assert_eq "19e. Core library installed under share/libsh" "yes" "$([[ -r "$SANDBOX/stage/opt/libsh/share/libsh/libsh.bash" ]] && echo yes || echo no)"
+src_mtime="$(date -u -r "$SANDBOX/proj/libsh.bash" +%s)"
+dst_mtime="$(date -u -r "$SANDBOX/stage/opt/libsh/share/libsh/libsh.bash" +%s)"
+assert_eq "19e-mtime. Installed files preserve source modification timestamps" "$src_mtime" "$dst_mtime" 
 
 # 19f. Manifest records libsh-env header, version header, components header, and target paths without DESTDIR prefix
 manifest_content="$(<"$SANDBOX/stage/opt/libsh/share/libsh/.libsh-manifest")"

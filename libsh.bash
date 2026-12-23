@@ -715,13 +715,13 @@ _libsh_install() {
 		status_prefix="Reinstalling (${env_transition}, ${libsh_transition} [${comp_transition}])."
 	fi
 
-	_inst_file() {
+    _inst_file() {
 		local mode="$1" src="$2" dst="$3"
 		[[ -r "$src" ]] || { printf 'FATAL: missing source file: %s\n' "$src" >&2; return 1; }
 		if (( dry_run )); then
-			printf '[dry-run] install -Dm%s %s -> %s\n' "$mode" "$src" "$dst"
+			printf '[dry-run] install -p -Dm%s %s -> %s\n' "$mode" "$src" "$dst"
 		else
-			install -Dm"$mode" -- "$src" "$dst" || return 1
+			install -p -Dm"$mode" -- "$src" "$dst" || return 1
 		fi
 		# Record path without DESTDIR prefix so manifest reflects target system paths
 		installed_paths+=("${dst#"$destdir"}")
