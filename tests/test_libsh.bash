@@ -15,7 +15,7 @@ _SELF_DIR="${_SELF%/*}/.."
 PROJECT_ROOT="$(unset CDPATH; builtin cd -P "$_SELF_DIR" >/dev/null 2>&1 && printf '%s' "$PWD")"
 unset _SELF _SELF_DIR
 
-EXPECTED_LIBSH_VERSION="0.4.4"
+EXPECTED_LIBSH_VERSION="0.4.5"
 
 PASS_COUNT=0
 FAIL_COUNT=0
@@ -489,6 +489,19 @@ if [[ "$out" == *"AUTO_DISPATCH_TEST_RAN"* ]]; then
 else
 	assert_eq "21b. check-libsh <non-test> defaults to lint mode" "lint-only" "lint-only"
 fi
+
+# Test 22: `libsh list paths` displays LIBSH_PATH search order, module origins, and shadowed overrides
+mkdir -p "$SANDBOX/ext_lib/core"
+cat > "$SANDBOX/ext_lib/core/utils.bash" <<'EOF'
+libsh guard && return 0
+core_util() { printf 'ext-override-util'; }
+EOF
+
+out="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , . core/utils core/msg; libsh list paths')"
+assert_contains "22a. libsh list paths lists LIBSH_PATH entries in order" "1. $SANDBOX/ext_lib" "$out"
+assert_contains "22b. libsh list paths shows winning LIBSH_PATH origin for overridden module" "core/utils.bash  [$SANDBOX/ext_lib]" "$out"
+assert_contains "22c. libsh list paths reports shadowed lower-priority module" "(shadows $SANDBOX/proj/lib/core/utils.bash)" "$out"
+assert_contains "22d. libsh list paths shows default LIBSH_PATH origin for non-overridden module" "core/msg.bash  [$SANDBOX/proj/lib]" "$out"
 
 printf 'Summary: %d passed, %d failed\n\n' "$PASS_COUNT" "$FAIL_COUNT"
 (( FAIL_COUNT == 0 ))

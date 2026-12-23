@@ -64,7 +64,7 @@ Subcommand highlights:
 - `locate`: Resolve an asset or module path across `LIBSH_PATH` (or `--rel` to caller).
 - `guard`: Zero-fork include guard (`libsh guard && return 0`).
 - `reload`: Evict cache/guard and hot-reload `<lib>` or `--all` (sets `LIBSH_DIRTY=1`).
-- `list` (`ls`): Print loaded files in load order (`.`|`sourced`) or dependency edges (`tree`).
+- `list` (`ls`): Print loaded files in load order (`.`|`sourced`), dependency edges (`tree`), or `LIBSH_PATH` origins and shadowed overrides (`paths`).
 - `install` / `uninstall`: Install or remove components (`all`, `core`, `zudio`, `fob`)
 under `--prefix` (default `~/.local`) and `--destdir`, tracking `# libsh-env:`,
 `# version:`, and `# components:` in `.libsh-manifest` and requiring `-f|--force` on downgrades.

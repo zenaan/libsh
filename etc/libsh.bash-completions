@@ -93,7 +93,7 @@ __libsh_complete() {
 			if [[ "$cur" == -* ]]; then
 				mapfile -t COMPREPLY < <(compgen -W "--help -h --version -V" -- "$cur")
 			elif [[ $cword -eq 2 ]]; then
-				mapfile -t COMPREPLY < <(compgen -W ". sourced source loaded tree help" -- "$cur")
+				mapfile -t COMPREPLY < <(compgen -W ". sourced source loaded tree paths help" -- "$cur")
 			fi
 			return 0
 			;;

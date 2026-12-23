@@ -26,7 +26,7 @@ fi
 # Guard against double sourcing
 [[ -n "${_LIBSH_CORE_LOADED:-}" ]] && return 0
 _LIBSH_CORE_LOADED=1
-LIBSH_VERSION="0.4.4"
+LIBSH_VERSION="0.4.5"
 
 # Resolve the canonical physical file path (directory + filename) into a nameref variable.
 # Usage: _libsh_resolve_path <out_var_name> <file_path>
@@ -558,9 +558,75 @@ _libsh_list_tree() {
 	done
 }
 
+# Print LIBSH_PATH search roots in priority order and show which root satisfied each loaded library
+_libsh_list_paths() {
+	local -a search_dirs=()
+	local dir="" canon_dir=""
+	if [[ -n "${LIBSH_PATH:-}" ]]; then
+		IFS=':' read -ra search_dirs <<< "$LIBSH_PATH"
+	fi
+
+	printf 'LIBSH_PATH entries (%d):\n' "${#search_dirs[@]}"
+	local i=0
+	for dir in "${search_dirs[@]}"; do
+		(( ++i ))
+		[[ -z "$dir" ]] && continue
+		dir="${dir%/}"
+		if [[ -d "$dir" ]]; then
+			canon_dir=""
+			_libsh_resolve_path canon_dir "$dir" 2>/dev/null || canon_dir="$dir"
+			if [[ "$canon_dir" != "$dir" ]]; then
+				printf '  %d. %s -> %s\n' "$i" "$dir" "$canon_dir"
+			else
+				printf '  %d. %s\n' "$i" "$dir"
+			fi
+		else
+			printf '  %d. %s [missing]\n' "$i" "$dir"
+		fi
+	done
+
+	printf 'Loaded library origins (%d):\n' "${#_LIBSH_LOAD_ORDER[@]}"
+	local mod="" origin="" rel="" other_dir="" shadow=""
+	for mod in "${_LIBSH_LOAD_ORDER[@]}"; do
+		origin="<outside LIBSH_PATH>"
+		rel=""
+		for dir in "${search_dirs[@]}"; do
+			[[ -z "$dir" ]] && continue
+			dir="${dir%/}"
+			canon_dir=""
+			_libsh_resolve_path canon_dir "$dir" 2>/dev/null || canon_dir="$dir"
+			if [[ "$mod" == "${canon_dir}/"* ]]; then
+				origin="$dir"
+				rel="${mod#"${canon_dir}/"}"
+				break
+			fi
+		done
+
+		if [[ -n "$rel" ]]; then
+			printf '  - %s  [%s]\n' "$rel" "$origin"
+			# Report any lower-priority LIBSH_PATH entries shadowed by this loaded library
+			local past_owner=0
+			for other_dir in "${search_dirs[@]}"; do
+				[[ -z "$other_dir" ]] && continue
+				other_dir="${other_dir%/}"
+				if [[ "$other_dir" == "$origin" ]]; then
+					past_owner=1
+					continue
+				fi
+				if (( past_owner )) && [[ -r "${other_dir}/${rel}" ]]; then
+					shadow="${other_dir}/${rel}"
+					printf '      (shadows %s)\n' "$shadow"
+				fi
+			done
+		else
+			printf '  - %s  [%s]\n' "$mod" "$origin"
+		fi
+	done
+}
+
 _libsh_list() {
 	if [[ $# -eq 0 ]]; then
-		printf 'Usage: libsh list <.|sourced|tree>  # "loaded" and "." are alias for "sourced"\n' >&2
+		printf 'Usage: libsh list <.|sourced|tree|paths>  # "loaded" and "." are alias for "sourced"\n' >&2
 		return 1
 	fi
     local subcmd="${1:-}"
@@ -568,7 +634,8 @@ _libsh_list() {
 
     case "$subcmd" in
         .|sourced|loaded|source) _libsh_list_loaded "$@" ;;
-        tree) _libsh_list_tree "$@" ;;
+        tree)  _libsh_list_tree "$@" ;;
+        paths) _libsh_list_paths "$@" ;;
         *) [[ -z "$subcmd" ]] || printf 'libsh list: unknown sub-command: %s\n' "$subcmd" >&2; return 1 ;;
     esac
 }
@@ -878,7 +945,7 @@ _libsh_usage() {
 #   - `locate`: Resolve an asset or module path across `LIBSH_PATH` (or `--rel` to caller).
 #   - `guard`: Zero-fork include guard (`libsh guard && return 0`).
 #   - `reload`: Evict cache/guard and hot-reload `<lib>` or `--all` (sets `LIBSH_DIRTY=1`).
-#   - `list` (`ls`): Print loaded files in load order (`.`|`sourced`) or dependency edges (`tree`).
+#   - `list` (`ls`): Print loaded files in load order (`.`|`sourced`), dependency edges (`tree`), or `LIBSH_PATH` origins and shadowed overrides (`paths`).
 #   - `install` / `uninstall`: Install or remove components (`all`, `core`, `zudio`, `fob`)
 #     under `--prefix` (default `~/.local`) and `--destdir`, tracking `# libsh-env:`,
 #     `# version:`, and `# components:` in `.libsh-manifest` and requiring `-f|--force` on downgrades.
