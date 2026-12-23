@@ -26,7 +26,7 @@ fi
 # Guard against double sourcing
 [[ -n "${_LIBSH_CORE_LOADED:-}" ]] && return 0
 _LIBSH_CORE_LOADED=1
-LIBSH_VERSION="0.4.1"
+LIBSH_VERSION="0.4.2"
 
 # Resolve the canonical physical file path (directory + filename) into a nameref variable.
 # Usage: _libsh_resolve_path <out_var_name> <file_path>
@@ -649,16 +649,28 @@ _libsh_install() {
 	local manifest="${share_dir}/.libsh-manifest"
 	local -a installed_paths=()
 
+	local env_version="unknown"
+	if [[ -r "${LIBSH_HOME}/bin/libsh-env" ]]; then
+		env_version="$(sed -n 's/^LIBSH_ENV_VERSION="\([^"]*\)"/\1/p' "${LIBSH_HOME}/bin/libsh-env" | head -n1)"
+		: "${env_version:=unknown}"
+	fi
+
     # Read existing manifest metadata before any cleanup or modification
-	local old_version="" old_components="" line=""
+	local old_env_version="" old_version="" old_components="" line=""
 	if [[ -r "$manifest" ]]; then
 		while IFS= read -r line; do
 			[[ "$line" != \#* ]] && break
 			case "$line" in
+				"# libsh-env: "*)  old_env_version="${line#\# libsh-env: }" ;;
 				"# version: "*)    old_version="${line#\# version: }" ;;
 				"# components: "*) old_components="${line#\# components: }" ;;
 			esac
 		done < "$manifest"
+	fi
+
+	local env_transition="libsh-env ${env_version}"
+	if [[ -n "$old_env_version" && "$old_env_version" != "unknown" && "$env_version" != "unknown" && "$old_env_version" != "$env_version" ]]; then
+		env_transition="libsh-env ${old_env_version} -> ${env_version}"
 	fi
 
 	local comp_transition="$comp_list"
@@ -669,18 +681,18 @@ _libsh_install() {
 	# Determine install transition and enforce --force on downgrades
 	local status_prefix=""
 	if [[ -z "$old_version" ]]; then
-		status_prefix="New install (${LIBSH_VERSION} [${comp_transition}])."
+		status_prefix="New install (${env_transition}, LibSH ${LIBSH_VERSION} [${comp_transition}])."
 	elif [[ "$old_version" == "$LIBSH_VERSION" ]]; then
-		status_prefix="Reinstalling version ${LIBSH_VERSION} [${comp_transition}]."
+		status_prefix="Reinstalling (${env_transition}, LibSH ${LIBSH_VERSION} [${comp_transition}])."
 	elif _libsh_ver_lt "$LIBSH_VERSION" "$old_version"; then
 		if (( ! force )); then
-			printf 'FATAL: libsh install: refusing to downgrade %s to %s (use -f|--force to override)\n' \
+			printf 'FATAL: libsh install: refusing to downgrade LibSH %s to %s (use -f|--force to override)\n' \
 				"$old_version" "$LIBSH_VERSION" >&2
 			return 1
 		fi
-		status_prefix="Downgrading version ${old_version} to ${LIBSH_VERSION} [${comp_transition}]."
+		status_prefix="Downgrading (${env_transition}, LibSH ${old_version} -> ${LIBSH_VERSION} [${comp_transition}])."
 	else
-		status_prefix="Upgrading version ${old_version} to ${LIBSH_VERSION} [${comp_transition}]."
+		status_prefix="Upgrading (${env_transition}, LibSH ${old_version} -> ${LIBSH_VERSION} [${comp_transition}])."
 	fi
 
 	_inst_file() {
@@ -743,6 +755,7 @@ _libsh_install() {
 	else
 		installed_paths+=("${manifest#"$destdir"}")
 		{
+			printf '# libsh-env: %s\n' "$env_version"
 			printf '# version: %s\n' "$LIBSH_VERSION"
 			printf '# components: %s\n' "$comp_list"
 			printf '%s\n' "${installed_paths[@]}" | LC_ALL=C sort -u
@@ -847,8 +860,8 @@ _libsh_usage() {
 #   - `reload`: Evict cache/guard and hot-reload `<lib>` or `--all` (sets `LIBSH_DIRTY=1`).
 #   - `list` (`ls`): Print loaded files in load order (`.`|`sourced`) or dependency edges (`tree`).
 #   - `install` / `uninstall`: Install or remove components (`all`, `core`, `zudio`, `fob`)
-#     under `--prefix` (default `~/.local`) and `--destdir`, tracking `# version:` and
-#     `# components:` in `.libsh-manifest` and requiring `-f|--force` on downgrades.
+#     under `--prefix` (default `~/.local`) and `--destdir`, tracking `# libsh-env:`,
+#     `# version:`, and `# components:` in `.libsh-manifest` and requiring `-f|--force` on downgrades.
 #   - `env` / `status`: Print `LIBSH_*` environment variables or runtime summary.
 #
 # @example

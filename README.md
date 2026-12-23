@@ -60,7 +60,7 @@ libsh install core
 libsh install all
 ```
 
-*(Supports `--prefix /opt/libsh`, `--destdir`, `-f|--force`, `-n|--dry-run`, and `libsh uninstall`. The install manifest tracks `# version:` and `# components:` headers to report fresh installs, upgrades, and component changes, and requires `-f|--force` before downgrading; see [docs/reference.md](docs/reference.md) for full options).*
+*(Supports `--prefix /opt/libsh`, `--destdir`, `-f|--force`, `-n|--dry-run`, and `libsh uninstall`. The install manifest tracks # libsh-env:, `# version:` and `# components:` headers to report fresh installs, upgrades, and component changes, and requires `-f|--force` before downgrading; see [docs/reference.md](docs/reference.md) for full options).*
 
 ---
 

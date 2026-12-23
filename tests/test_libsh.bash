@@ -15,6 +15,8 @@ _SELF_DIR="${_SELF%/*}/.."
 PROJECT_ROOT="$(unset CDPATH; builtin cd -P "$_SELF_DIR" >/dev/null 2>&1 && printf '%s' "$PWD")"
 unset _SELF _SELF_DIR
 
+EXPECTED_LIBSH_VERSION="0.4.2"
+
 PASS_COUNT=0
 FAIL_COUNT=0
 
@@ -384,7 +386,7 @@ mkdir -p "$SANDBOX/proj/docs" "$SANDBOX/proj/LICENSES" "$SANDBOX/proj/etc"
 printf '# doc\n' > "$SANDBOX/proj/docs/README.md"
 printf 'MIT\n'   > "$SANDBOX/proj/LICENSES/MIT.txt"
 printf '# comp\n'> "$SANDBOX/proj/etc/libsh.bash-completions"
-printf '#!/usr/bin/env bash\necho libsh-env-installed-ok\n' > "$SANDBOX/proj/bin/libsh-env"
+printf '#!/usr/bin/env bash\nLIBSH_ENV_VERSION="0.6.1"\necho libsh-env-installed-ok\n' > "$SANDBOX/proj/bin/libsh-env"
 printf '#!/usr/bin/env bash\necho zudio-installed-ok\n' > "$SANDBOX/proj/bin/zudio"
 printf '#!/usr/bin/env bash\necho fob-installed-ok\n'   > "$SANDBOX/proj/bin/fob"
 chmod +x "$SANDBOX/proj/bin/libsh-env" "$SANDBOX/proj/bin/zudio" "$SANDBOX/proj/bin/fob"
@@ -397,14 +399,15 @@ assert_eq "19b. install --dry-run leaves target directory uncreated" "missing" "
 # 19c. Component install (`zudio` installs core + zudio, omits fob) with DESTDIR staging
 install_out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh install --prefix /opt/libsh --destdir "'"$SANDBOX"'/stage" zudio')"
 cur_ver="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; printf "%s" "$LIBSH_VERSION"')"
-assert_contains "19c-msg. Fresh install message includes version, components, and file count" \
-	"New install (${cur_ver} [core zudio]). Installed " "$install_out"
+assert_contains "19c-msg. Fresh install message includes libsh-env, LibSH version, components, and file count" \
+	"New install (libsh-env 0.6.1, LibSH ${cur_ver} [core zudio]). Installed " "$install_out"
 assert_eq "19c. DESTDIR+PREFIX installs zudio executable" "yes" "$([[ -x "$SANDBOX/stage/opt/libsh/bin/zudio" ]] && echo yes || echo no)"
 assert_eq "19d. Component filter omits unselected fob binary" "no" "$([[ -e "$SANDBOX/stage/opt/libsh/bin/fob" ]] && echo yes || echo no)"
 assert_eq "19e. Core library installed under share/libsh" "yes" "$([[ -r "$SANDBOX/stage/opt/libsh/share/libsh/libsh.bash" ]] && echo yes || echo no)"
 
-# 19f. Manifest records version header, components header, and target paths without DESTDIR prefix
+# 19f. Manifest records libsh-env header, version header, components header, and target paths without DESTDIR prefix
 manifest_content="$(<"$SANDBOX/stage/opt/libsh/share/libsh/.libsh-manifest")"
+assert_contains "19f-env. Manifest records libsh-env version header" "# libsh-env: 0.6.1" "$manifest_content"
 assert_contains "19f-ver. Manifest records version header" "# version: ${cur_ver}" "$manifest_content"
 assert_contains "19f-comp. Manifest records components header" "# components: core zudio" "$manifest_content"
 assert_contains "19f. Manifest records target path without DESTDIR" "/opt/libsh/bin/zudio" "$manifest_content"
@@ -416,21 +419,23 @@ assert_eq "19g. Installed binary runs with LIBSH_HOME and LIBSH_PATH unset" "zud
 # 19h. Reinstall, upgrade, downgrade rejection, and --force downgrade
 reinstall_out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh install --prefix /opt/libsh --destdir "'"$SANDBOX"'/stage" zudio')"
 assert_contains "19h-reinstall. Reinstalling same version reports reinstall message" \
-	"Reinstalling version ${cur_ver} [core zudio]. Installed " "$reinstall_out"
+	"Reinstalling (libsh-env 0.6.1, LibSH ${cur_ver} [core zudio]). Installed " "$reinstall_out"
 
+printf '#!/usr/bin/env bash\nLIBSH_ENV_VERSION="0.7.0"\necho libsh-env-installed-ok\n' > "$SANDBOX/proj/bin/libsh-env"
 upgrade_out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; LIBSH_VERSION="99.0.0"; libsh install --prefix /opt/libsh --destdir "'"$SANDBOX"'/stage" all')"
-assert_contains "19h-upgrade. Upgrading reports old -> new version and component transition" \
-	"Upgrading version ${cur_ver} to 99.0.0 [core zudio -> core zudio fob]. Installed " "$upgrade_out"
+assert_contains "19h-upgrade. Upgrading reports old -> new versions and component transition" \
+	"Upgrading (libsh-env 0.6.1 -> 0.7.0, LibSH ${cur_ver} -> 99.0.0 [core zudio -> core zudio fob]). Installed " "$upgrade_out"
 
 rc=0
 downgrade_err="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh install --prefix /opt/libsh --destdir "'"$SANDBOX"'/stage" core' 2>&1)" || rc=$?
 assert_eq "19h-downgrade-fail. Downgrade without --force exits non-zero" "1" "$rc"
 assert_contains "19h-downgrade-msg. Downgrade error instructs using -f|--force" \
-	"refusing to downgrade 99.0.0 to ${cur_ver} (use -f|--force to override)" "$downgrade_err"
+	"refusing to downgrade LibSH 99.0.0 to ${cur_ver} (use -f|--force to override)" "$downgrade_err"
 
+printf '#!/usr/bin/env bash\nLIBSH_ENV_VERSION="0.6.1"\necho libsh-env-installed-ok\n' > "$SANDBOX/proj/bin/libsh-env"
 downgrade_ok="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh install --force --prefix /opt/libsh --destdir "'"$SANDBOX"'/stage" core')"
 assert_contains "19h-downgrade-force. Downgrade with --force succeeds and reports transition" \
-	"Downgrading version 99.0.0 to ${cur_ver} [core zudio fob -> core]. Installed " "$downgrade_ok"
+	"Downgrading (libsh-env 0.7.0 -> 0.6.1, LibSH 99.0.0 -> ${cur_ver} [core zudio fob -> core]). Installed " "$downgrade_ok"
 assert_eq "19h-downgrade-prune. Downgrading to core removes stale zudio and fob binaries" "no" \
 	"$([[ -e "$SANDBOX/stage/opt/libsh/bin/zudio" || -e "$SANDBOX/stage/opt/libsh/bin/fob" ]] && echo yes || echo no)"
 
@@ -444,7 +449,7 @@ out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh source --help; , . core/
 assert_contains "20a. libsh source --help prints core usage" "Usage: libsh <.|source|" "$out"
 
 out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh status --version' 2>&1)"
-assert_eq "20b. libsh status --version prints version string" "0.4.1" "$out"
+assert_eq "20b. libsh status --version prints version string" "$EXPECTED_LIBSH_VERSION" "$out"
 
 out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh install --help' 2>&1)"
 assert_contains "20c. libsh install --help preserves subcommand-specific usage" "Usage: libsh install [--prefix DIR]" "$out"
