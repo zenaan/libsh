@@ -28,6 +28,7 @@ Motivated by yearnings (and prior years' test implementations) of and for Bash m
 * **Zero-subshell circular dependency detection:** Tracks in-flight imports via an active load stack (`_LIBSH_LOADING` & `_LIBSH_LOAD_STACK`) separate from completed loads, aborting immediately with the exact import chain (e.g., `alpha.bash -> beta.bash -> alpha.bash`) and cleaning up stack state on failure.
 * **Dependency introspection & live hot-reloading:** Inspect exact chronological load order (`libsh list loaded`), view parent-to-child import trees (`libsh list tree`), audit `LIBSH_PATH` search priority and shadowed module overrides (`libsh list paths`), or reload modified modules live during development (`libsh reload`).
 * **POSIX `.sh` support:** Defaults to `.bash` module load and falls back cleanly to `.sh`.
+* **Hostile-shell & interactive REPL hardened:** Verified against custom interactive `cd()` wrappers, `CDPATH` collisions, active aliases (`expand_aliases`), custom `IFS`/`shopt` settings, and live `bash -i` PTY sessions (`tests/test_interactive.bash`).
 * **GPLv3 / LGPLv3 / MIT triple licensed:** Our intention is clear, our conscience knows good from evil, and we choose to do good, and not evil.
 
 ---

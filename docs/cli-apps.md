@@ -25,7 +25,7 @@ Unified test, documentation, ShellCheck, and SPDX REUSE compliance runner for Li
 ### Overview
 
 Runs the LibSH verification pipeline across four stages:
-1. **Unit & Integration Tests (`test`):** Executes `tests/test_*.bash` suites.
+1. **Unit, Integration & Interactive Tests (`test`):** Executes `tests/test_*.bash` suites (including hostile-shell and interactive PTY REPL checks in `tests/test_interactive.bash`).
 2. **Documentation Freshness (`docs`):** Verifies `docs/reference.md` and `docs/cli-apps.md` match `shdoc` output via `bin/gen-docs-libsh check`.
 3. **Static Analysis (`lint`):** Lints shell scripts via `bin/shellcheck` with automatic `libsh source` import resolution.
 4. **SPDX License Compliance (`reuse`):** Validates copyright and license headers via `reuse lint`.

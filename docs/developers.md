@@ -97,6 +97,9 @@ The following scripts in `bin/` are repository development and CI utilities (not
 | [`bin/shellcheck`](../bin/shellcheck) | LibSH-aware `shellcheck` wrapper that expands `libsh source` / `, .` imports into a unified shadow tree with 1:1 line numbers. |
 | [`bin/gen-docs-libsh`](../bin/gen-docs-libsh) | Generates and verifies `docs/reference.md` and `docs/cli-apps.md` from `shdoc` annotations (supports `--staged` and `--check`). |
 
+# Run the hostile-shell & interactive PTY REPL suite (supports -v|--verbose for some transcript details):
+./tests/test_interactive.bash -v
+
 ### `bin/check-libsh` — Unified Verification & Staged Pre-Commit Runner
 `bin/check-libsh` automatically unsets any inherited `LIBSH_HOME` and `LIBSH_PATH` at startup so it always tests its own repository checkout:
 

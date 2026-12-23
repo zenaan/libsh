@@ -239,7 +239,7 @@ _libsh_env_unload() {
 	for var in $(compgen -v _LIBSH_); do
 		unset "$var" 2>/dev/null || true
 	done
-	unset LIBSH_HOME LIBSH_PATH LIBSH_VERSION 2>/dev/null || true LIBSH_VERSION _LIBSH_CORE_LOADED
+	unset LIBSH_HOME LIBSH_PATH LIBSH_VERSION 2>/dev/null || true
 	unset -f libsh , 2>/dev/null || true
 
 	for fn in $(compgen -A function _libsh_); do
