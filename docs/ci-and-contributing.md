@@ -22,7 +22,7 @@ Before committing or pushing changes, run `./bin/check-libsh` from the repositor
 ```
 
 ### Optional: Run Individual Stages Only
-* **Unit & integration tests only:** `./bin/check-libsh test` (or `./bin/check-libsh test test_libsh-env.bash`)
+* **Unit & integration tests only:** `./bin/check-libsh test` (or pass test targets directly: `./bin/check-libsh tests/test_libsh-env.bash` / `./bin/check-libsh test_libsh-env.bash`)
 * **Documentation freshness only:** `./bin/check-libsh docs`
 * **Static lint only:** `./bin/check-libsh lint` (or `./bin/check-libsh lint bin/fob lib/core/msg.bash`)
 * **SPDX license audit only:** `./bin/check-libsh reuse`
@@ -70,7 +70,7 @@ LibSH maintains **two independent annotated tag streams** so the core loader and
 * **Environment Manager (`bin/libsh-env`):** Tagged as `libsh-env-vX.Y.Z` (e.g., `libsh-env-v0.4.0`).
 
 ### Tagging a Core LibSH Release (`vX.Y.Z`)
-1. Update `LIBSH_VERSION="X.Y.Z"` near the top of `libsh.bash`.
+1. Update `LIBSH_VERSION="X.Y.Z"` near the top of `libsh.bash` and `EXPECTED_LIBSH_VERSION="X.Y.Z"` in `tests/test_libsh.bash`.
 2. Regenerate docs if needed (`./bin/gen-docs-libsh`) and verify `./bin/check-libsh --staged --strict`.
 3. Commit and create an annotated tag:
    ```bash
@@ -81,7 +81,7 @@ LibSH maintains **two independent annotated tag streams** so the core loader and
    ```
 
 ### Tagging a `libsh-env` Release (`libsh-env-vX.Y.Z`)
-1. Bump `LIBSH_ENV_VERSION="X.Y.Z"` in `bin/libsh-env` (enables automatic in-place self-upgrading for existing user installs).
+1. Bump `LIBSH_ENV_VERSION="X.Y.Z"` in `bin/libsh-env` (enables automatic in-place self-upgrading for existing user installs) and `EXPECTED_LIBSH_ENV_VERSION="X.Y.Z"` in `tests/test_libsh-env.bash`.
 2. Regenerate CLI docs (`./bin/gen-docs-libsh`) and verify `./bin/check-libsh --staged --strict`.
 3. Tag the final commit of the release/housekeeping series and push:
    ```bash
