@@ -6,7 +6,7 @@
 # @brief LibSH environment manager for users and developers.
 # @description
 #   Manages loading, switching, inspecting, and unloading LibSH across interactive
-#   shells and new terminal tabs (`Ctrl+Shift+T`) without editing `~/.bashrc` each
+#   shells/new terminal tabs (`Ctrl+Shift+T`) without editing `~/.bashrc` each
 #   time you change the LibSH mode.
 #
 #   Supports automatic Git-checkout detection (`auto`/`dev`), standard installation
@@ -46,7 +46,7 @@
 #
 #   2. **Tab Inheritance (`Ctrl+Shift+T`):**
 #      `libsh-env` exports `LIBSH_MODE` into the active shell's environment. When you
-#      open a new terminal tab or window from that shell, the terminal emulator passes
+#      open a new shell/terminal or window from that shell, the terminal emulator passes
 #      both `$PWD` and exported environment variables (`LIBSH_MODE`) to the new shell:
 #      - After `libsh-env none`: `LIBSH_MODE=none` is exported, so every `Ctrl+Shift+T`
 #        tab starts completely clean with zero LibSH variables, functions, or dirty state.
@@ -70,7 +70,7 @@
 #      and prints a warning. Project-local tools (`bin/check-libsh`,
 #      `bin/gen-docs-libsh`), and if needed then additional tooling in e.g.
 #      `pre-commit` hooks, can check `[[ "${LIBSH_DIRTY:-0}" == "1" ]]` and abort
-#      with a clear prompt to open a fresh terminal tab (`Ctrl+Shift+T`) for a
+#      with a clear prompt to open a fresh shell/terminal for a
 #      guaranteed clean test run.
 #
 #   4. **Subprocess vs. Sourced Execution:**
@@ -107,7 +107,7 @@ Usage:
   libsh-env version   Show libsh-env version
   libsh-env help      Show this help
 
-Modes: (mode is persisted so new shells and terminal tabs start with the chosen mode)
+Modes: (mode is persisted so new shells/terminal tabs start with the chosen mode)
   auto     Load LibSH from current Git repo if inside one, else local -> opt -> usr; (`load` default)
   dev      Load LibSH from current Git repo (via git rev-parse --show-toplevel)
   local    Load LibSH from ~/.local/share/libsh (default `libsh install` target)
@@ -244,7 +244,7 @@ _libsh_env_unload() {
 		export LIBSH_DIRTY=1
 		printf 'WARN:  libsh-env: LibSH unloaded, but declarations from previously loaded libraries will\n' >&2
 		printf '       not be cleared, LIBSH_DIRTY=1 is exported.\n' >&2
-		printf '       Open a new terminal tab (Ctrl+Shift+T) if you need a guaranteed clean environment.\n' >&2
+		printf '       Open a new shell/terminal tab (Ctrl+Shift+T) if you need a guaranteed clean environment.\n' >&2
 		# Run post unload hook function if defined (if LibSH was previously loaded)
 		if declare -F libsh_env_post_unload >/dev/null; then
 			libsh_env_post_unload "${LIBSH_MODE:-}"

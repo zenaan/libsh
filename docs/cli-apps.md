@@ -136,7 +136,7 @@ LibSH environment manager for users and developers.
 ### Overview
 
 Manages loading, switching, inspecting, and unloading LibSH across interactive
-shells and new terminal tabs (`Ctrl+Shift+T`) without editing `~/.bashrc` each
+shells/new terminal tabs (`Ctrl+Shift+T`) without editing `~/.bashrc` each
 time you change the LibSH mode.
 
 Supports automatic Git-checkout detection (`auto`/`dev`), standard installation
@@ -176,7 +176,7 @@ current shell environment and registers interactive tab-completion for
 
 2. **Tab Inheritance (`Ctrl+Shift+T`):**
 `libsh-env` exports `LIBSH_MODE` into the active shell's environment. When you
-open a new terminal tab or window from that shell, the terminal emulator passes
+open a new shell/terminal or window from that shell, the terminal emulator passes
 both `$PWD` and exported environment variables (`LIBSH_MODE`) to the new shell:
 - After `libsh-env none`: `LIBSH_MODE=none` is exported, so every `Ctrl+Shift+T`
 tab starts completely clean with zero LibSH variables, functions, or dirty state.
@@ -200,7 +200,7 @@ hot-swapping an active LibSH session in the same shell marks `LIBSH_DIRTY=1`
 and prints a warning. Project-local tools (`bin/check-libsh`,
 `bin/gen-docs-libsh`), and if needed then additional tooling in e.g.
 `pre-commit` hooks, can check `[[ "${LIBSH_DIRTY:-0}" == "1" ]]` and abort
-with a clear prompt to open a fresh terminal tab (`Ctrl+Shift+T`) for a
+with a clear prompt to open a fresh shell/terminal for a
 guaranteed clean test run.
 
 4. **Subprocess vs. Sourced Execution:**

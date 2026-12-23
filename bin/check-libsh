@@ -51,7 +51,7 @@
 
 if [[ "${LIBSH_DIRTY:-0}" == "1" ]]; then
 	printf 'FATAL: LIBSH_DIRTY=1 (stale declarations from an unloaded/reloaded LibSH session exist).\n' >&2
-	printf '       Open a new terminal tab (Ctrl+Shift+T) for a clean environment.\n' >&2
+	printf '       Open a new shell/terminal tab (Ctrl+Shift+T) for a clean environment.\n' >&2
 	exit 1
 fi
 

@@ -19,7 +19,7 @@ Motivated by yearnings (and prior years' test implementations) of and for Bash m
 
 * **Zero-dependency, strict-mode core:** `libsh.bash` requires no external binaries and runs cleanly under fail-fast strict mode (`set -euo pipefail`) by default.
 * **Cozy environment:** Build your `LIBSH_PATH` library hierarchy; defaults to `$LIBSH_HOME/lib` with `LIBSH_HOME` auto-detected on load.
-* **Cozy ergonomics, git-style routing & zero-friction environment switching:** Source `libsh.bash` (or let `libsh-env` manage it automatically across terminal tabs) and import modules via the `libsh` dispatcher or the cozy `,` shorthand (`source` or `.` idiom), e.g. `, . core/msg audio/pw` — complete with tab-completion and zero global namespace pollution.
+* **Cozy ergonomics, git-style routing & zero-friction environment switching:** Source `libsh.bash` (or let `libsh-env` manage it automatically across shells/terminal tabs) and import modules via the `libsh` dispatcher or the cozy `,` shorthand (`source` or `.` idiom), e.g. `, . core/msg audio/pw` — complete with tab-completion and zero global namespace pollution.
 * **Lean & performance-first:** Only actively used modules included, new modules on a "being used, is safe and performant" basis —elegance is welcome where performance is never sacrificed.
 * **Zero-fork runtime & near-zero startup overhead:** `libsh.bash` resolves `LIBSH_HOME` automatically via pure-Bash parameter expansion (using at most **one subshell** only when resolving symlinks or relative `..` segments), while include guards (`libsh guard && return 0`) and cached imports execute 100% in-process with zero forks.
 * **Multi-key zero-fork caching (`_LIBSH_REQ_TARGET` & `_LIBSH_LOADED`):** The first `libsh source` caches the request key, canonical path, and logical stem so every subsequent import anywhere in the dependency graph resolves immediately with **zero subshells, zero loops, and zero disk stats**.
@@ -141,7 +141,7 @@ msg_warn "Cache miss" "falling back to upstream"
 # Locate a bundled asset or module path across LIBSH_PATH
 , locate audio/fob-out.py
 
-# Inspect or switch your active LibSH environment across terminal tabs
+# Inspect or switch your active LibSH environment across shells/terms
 libsh-env status
 ```
 
@@ -252,7 +252,7 @@ In addition to the core `libsh.bash` loader and `lib/` modules, LibSH ships user
 ### Environment Manager
 | Script | Description |
 | :--- | :--- |
-| [`bin/libsh-env`](bin/libsh-env) | Interactive LibSH environment manager for users and developers — switch between `auto`, `dev`, `local`, `opt`, `usr`, `dir`, `none`, or any `<dir>` (including `.`) across terminal tabs, inspect status, and guard against dirty shell states. |
+| [`bin/libsh-env`](bin/libsh-env) | Interactive LibSH environment manager for users and developers — switch between `auto`, `dev`, `local`, `opt`, `usr`, `dir`, `none`, or any `<dir>` (including `.`) across interactive shells/terminals, inspect status, and guard against dirty shell states. |
 
 ### Audio & Hardware Utilities
 | Script | Description |
