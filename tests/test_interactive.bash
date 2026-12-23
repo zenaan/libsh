@@ -192,6 +192,56 @@ log_verbose_output "Test 5" "$out"
 assert_contains "5. Sourcing libsh does not leak set -e or set -u into caller shell" \
 	"SURVIVED_FALSE_AND_UNSET=safe" "$out"
 
+# Test 6: Hostile shell functions shadowing external utilities (`find`, `sort`, `readlink`, `sed`, `head`, `rm`, `rmdir`, `install`)
+log_verbose "Test 6: Defining hostile shell functions for find, sort, readlink, sed, head, install, rm, rmdir"
+rc=0
+out="$(bash -c '
+	find()     { echo "HIJACKED_FIND" >&2; return 1; }
+	sort()     { echo "HIJACKED_SORT" >&2; return 1; }
+	readlink() { echo "HIJACKED_READLINK" >&2; return 1; }
+	sed()      { echo "HIJACKED_SED" >&2; return 1; }
+	head()     { echo "HIJACKED_HEAD" >&2; return 1; }
+	install()  { echo "HIJACKED_INSTALL" >&2; return 1; }
+	rm()       { echo "HIJACKED_RM_PROMPT" >&2; return 1; }
+	rmdir()    { echo "HIJACKED_RMDIR" >&2; return 1; }
+
+	. "'"$SANDBOX"'/proj/libsh.bash"
+	libsh source core
+	libsh install --prefix /opt/libsh --destdir "'"$SANDBOX"'/hostile-stage" core >/dev/null
+	libsh uninstall --prefix /opt/libsh --destdir "'"$SANDBOX"'/hostile-stage" >/dev/null
+	printf "HOSTILE_CMDS_OK=%s\n" "$(core_util)"
+' 2>&1)" || rc=$?
+log_verbose_output "Test 6 (rc=$rc)" "$out"
+assert_eq "6a. Hostile external command functions do not break libsh" "0" "$rc"
+assert_contains "6b. Module load, install, and uninstall succeed despite shadowed tools" \
+	"HOSTILE_CMDS_OK=core-util-ok" "$out"
+assert_not_contains "6c. No hijacked external command wrapper executed" \
+	"HIJACKED_" "$out"
+
+# Test 7: Non-whitespace IFS (`IFS=:`) during `libsh-env none` unload (mapfile + builtin compgen safety)
+if [[ -x "$SANDBOX/proj/bin/libsh-env" ]]; then
+	log_verbose "Test 7: Testing libsh-env unload with IFS=: (colon) active"
+	rc=0
+	out="$(XDG_STATE_HOME="$SANDBOX/state" bash -c '
+		. "'"$SANDBOX"'/proj/bin/libsh-env"
+		libsh-env -q "'"$SANDBOX"'/proj"
+		, . core
+		IFS=:
+		libsh-env none >/dev/null 2>&1
+		printf "UNLOADED=%s|%s|%s|%s\n" \
+			"${_LIBSH_CORE_LOADED:-unset}" \
+			"$(declare -F libsh || echo unset)" \
+			"$(declare -F , || echo unset)" \
+			"${LIBSH_DIRTY:-0}"
+	' 2>&1)" || rc=$?
+	log_verbose_output "Test 7 (rc=$rc)" "$out"
+	assert_eq "7a. libsh-env unload with IFS=: exits cleanly" "0" "$rc"
+	assert_contains "7b. All _LIBSH_* vars and libsh/, functions are unset under IFS=:" \
+		"UNLOADED=unset|unset|unset|1" "$out"
+else
+	printf '  [SKIP]: 7. libsh-env IFS=: unload test skipped (bin/libsh-env unavailable)\n'
+fi
+
 # ==============================================================================
 # PART 2: True Interactive PTY REPL Session (bash --norc -i)
 # ==============================================================================
@@ -301,14 +351,14 @@ for label, content in [
 PYEOF
 )"
 	log_verbose_output "Test 6 (PTY transcript)" "$pty_out"
-	assert_contains '6a. PTY REPL: libsh-env load + ", . core" works with interactive cd() hook' \
+	assert_contains '8a. PTY REPL: libsh-env load + ", . core" works with interactive cd() hook' \
 		"PTY_UTIL=core-util-ok" "$pty_out"
-	assert_contains "6b. PTY REPL: Interactive shell survives non-zero exit (no leaked set -e)" \
+	assert_contains "8b. PTY REPL: Interactive shell survives non-zero exit (no leaked set -e)" \
 		"PTY_ALIVE=1" "$pty_out"
-	assert_contains "6c. PTY REPL: libsh-env none unloads cleanly and sets LIBSH_DIRTY=1" \
+	assert_contains "8c. PTY REPL: libsh-env none unloads cleanly and sets LIBSH_DIRTY=1" \
 		"PTY_DIRTY=1" "$pty_out"
 else
-	printf '  [SKIP] 6. PTY REPL tests skipped (python3 or bin/libsh-env unavailable)\n'
+	printf '  [SKIP] 8. PTY REPL tests skipped (python3 or bin/libsh-env unavailable)\n'
 fi
 
 printf 'Summary: %d passed, %d failed\n\n' "$PASS_COUNT" "$FAIL_COUNT"
