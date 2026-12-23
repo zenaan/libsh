@@ -36,7 +36,7 @@ _libsh_resolve_path() {
 
 	# If the file itself is a symlink, resolve its final physical target first
 	if [[ -L "$src" ]]; then
-		src="$(readlink -f -- "$src")" || return 1
+		src="$(command readlink -f -- "$src")" || return 1
 	fi
 
 	if [[ "$src" == */* ]]; then
@@ -145,7 +145,7 @@ _libsh_guard() {
 	[[ -n "${!guard_var:-}" ]] && return 0
 
 	# Otherwise mark as included and return 1 ("proceed with loading file")
-	printf -v "$guard_var" '1'
+	builtin printf -v "$guard_var" '1'
 	return 1
 }
 
@@ -236,7 +236,7 @@ _libsh_locate() {
 		_libsh_find_lib target "$req" 1 || return 1
 	fi
 
-	printf '%s\n' "$target"
+	builtin printf '%s\n' "$target"
 }
 
 # Internal helper: check physical/stem cache, warn on cross-extension collision, and source
@@ -526,11 +526,11 @@ _libsh_source_dir() {
 	(( recurse )) && find_opts=()
 
 	local -a files=()
-	mapfile -d '' -t files < <(
-		find -L "$dir_path" "${find_opts[@]}" -type f \
-			! -name '.*' ! -name '_*' \
-			\( -name '*.bash' -o -name '*.sh' \) -print0 | sort -z
-	)
+    mapfile -d '' -t files < <(
+	command find -L "$dir_path" "${find_opts[@]}" -type f \
+		! -name '.*' ! -name '_*' \
+		\( -name '*.bash' -o -name '*.sh' \) -print0 | LC_ALL=C command sort -z
+    )
 
 	local file=""
 	for file in "${files[@]}"; do
@@ -649,7 +649,7 @@ _libsh_install_usage() {
 
 # Return 0 if $1 < $2 (semver / version sort), 1 otherwise
 _libsh_ver_lt() {
-	[[ "$1" != "$2" ]] && [[ "$(printf '%s\n%s\n' "$1" "$2" | LC_ALL=C sort -V | head -n1)" == "$1" ]]
+	[[ "$1" != "$2" ]] && [[ "$(builtin printf '%s\n%s\n' "$1" "$2" | LC_ALL=C command sort -V | command head -n1)" == "$1" ]]
 }
 
 _libsh_install() {
@@ -718,7 +718,7 @@ _libsh_install() {
 
 	local env_version="unknown"
 	if [[ -r "${LIBSH_HOME}/bin/libsh-env" ]]; then
-		env_version="$(sed -n 's/^LIBSH_ENV_VERSION="\([^"]*\)"/\1/p' "${LIBSH_HOME}/bin/libsh-env" | head -n1)"
+		env_version="$(command sed -n 's/^LIBSH_ENV_VERSION="\([^"]*\)"/\1/p' "${LIBSH_HOME}/bin/libsh-env" | command head -n1)"
 		: "${env_version:=unknown}"
 	fi
 
@@ -788,7 +788,7 @@ _libsh_install() {
 		if (( dry_run )); then
 			printf '[dry-run] install -p -Dm%s %s -> %s\n' "$mode" "$src" "$dst"
 		else
-			install -p -Dm"$mode" -- "$src" "$dst" || return 1
+			command install -p -Dm"$mode" -- "$src" "$dst" || return 1
 		fi
 		# Record path without DESTDIR prefix so manifest reflects target system paths
 		installed_paths+=("${dst#"$destdir"}")
@@ -798,7 +798,7 @@ _libsh_install() {
 		local mode="$1" src_dir="$2" dst_dir="$3"
 		[[ -d "$src_dir" ]] || return 0
 		local -a files=()
-		mapfile -d '' -t files < <(find "$src_dir" -type f ! -name '.*' -print0 | sort -z)
+		mapfile -d '' -t files < <(command find "$src_dir" -type f ! -name '.*' -print0 | LC_ALL=C command sort -z)
 		local f="" rel=""
 		for f in "${files[@]}"; do
 			rel="${f#"$src_dir"/}"
@@ -845,7 +845,7 @@ _libsh_install() {
 			printf '# libsh-env: %s\n' "$env_version"
 			printf '# version: %s\n' "$LIBSH_VERSION"
 			printf '# components: %s\n' "$comp_list"
-			printf '%s\n' "${installed_paths[@]}" | LC_ALL=C sort -u
+			builtin printf '%s\n' "${installed_paths[@]}" | LC_ALL=C command sort -u
 		} > "$manifest"
 		printf '%s Installed %d files to %s (manifest: %s)\n' \
 			"$status_prefix" "${#installed_paths[@]}" "$stage_root" "$manifest"
@@ -890,20 +890,20 @@ _libsh_uninstall() {
 	fi
 
 	local -a entries=()
-	mapfile -t entries < <(LC_ALL=C sort -r "$manifest")
+	mapfile -t entries < <(LC_ALL=C command sort -r "$manifest")
 
 	local entry="" target="" dir="" removed=0
 	for entry in "${entries[@]}"; do
 		[[ -z "$entry" || "$entry" == \#* ]] && continue
 		target="${destdir}${entry}"
 		if [[ -e "$target" || -L "$target" ]]; then
-			rm -f -- "$target"
+			command rm -f -- "$target"
 			(( ++removed ))
 		fi
 		# Prune empty parent directories up to share/libsh or bin
 		dir="${target%/*}"
 		while [[ "$dir" == "${destdir}${prefix}/share/libsh"* && "$dir" != "${destdir}${prefix}/share" ]]; do
-			rmdir -- "$dir" 2>/dev/null || break
+			command rmdir -- "$dir" 2>/dev/null || break
 			dir="${dir%/*}"
 		done
 	done

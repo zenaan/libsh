@@ -232,6 +232,7 @@ check_docs() {
 #  - LICENSES/ and REUSE.toml: Exporting tracked LICENSES/ and REUSE.toml ensures reuse lint-file resolves custom license texts and REUSE.toml annotations cleanly without touching your working tree.
 check_reuse() {
 	local strict="${1:-0}" staged="${2:-0}" root_dir="${3:-$LIBSH_HOME}"
+	[[ "$root_dir" == -* ]] && root_dir="./$root_dir"
 
 	if ! command -v reuse >/dev/null 2>&1; then
 		if (( strict )); then
@@ -260,7 +261,7 @@ check_reuse() {
 	else
 		msg_info "Checking SPDX license headers" "(reuse lint)..."
 		local reuse_out=""
-		if reuse_out="$(unset CDPATH; builtin cd "$root_dir" && reuse lint 2>&1)"; then
+		if reuse_out="$(unset CDPATH; builtin cd -P "$root_dir" && reuse lint 2>&1)"; then
 			msg_info "REUSE check passed" "(all files compliant)"
 		else
 			printf '%s\n' "$reuse_out" >&2
