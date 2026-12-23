@@ -55,7 +55,7 @@ Every push to `main` and every pull request automatically triggers `.github/work
   * Start with the two `# SPDX-*` comment lines, `shdoc` annotations (`# @file`, `# @brief`, `# @description`), and `libsh guard && return 0`.
   * Keep the module strict-mode (`set -euo pipefail`) and `libsh reload` friendly (guard `readonly` variables with `[[ -v VAR ]] || readonly VAR=...`).
 * **New test suites (`tests/test_<name>.bash`):**
-  * Make the file executable (`chmod +x tests/test_<name>.bash`).
+  * Name library suites `tests/test_<module>-<library>.bash` (matching `lib/<module>/<library>.bash`) and make the file executable (`chmod +x tests/test_<name>.bash`).
   * `./bin/check-libsh` automatically discovers and executes any `tests/test_*.bash` file.
 * **New dotfiles or non-code assets:**
   * Add inline `# SPDX-*` headers where supported, or register the path in `REUSE.toml`.

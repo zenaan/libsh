@@ -25,10 +25,10 @@
 # @example
 #   bin/check-libsh
 #   bin/check-libsh --staged --strict
-#   bin/check-libsh test_state.bash
+#   bin/check-libsh test_shm-state.bash
 #   bin/check-libsh tests/test_libsh-env.bash
 #   bin/check-libsh bin/fob lib/core/msg.bash
-#   bin/check-libsh test test_state.bash
+#   bin/check-libsh test test_shm-state.bash
 #   bin/check-libsh lint bin/fob
 #   bin/check-libsh docs
 #   bin/check-libsh reuse

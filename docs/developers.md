@@ -112,7 +112,7 @@ The following scripts in `bin/` are repository development and CI utilities (not
 
 # Run individual stages (test paths auto-select `test` mode)
 ./bin/check-libsh test
-./bin/check-libsh test_libsh-env.bash
+./bin/check-libsh test_shm-state.bash
 ./bin/check-libsh tests/test_libsh-env.bash
 ./bin/check-libsh lint bin/fob lib/core/msg.bash
 ./bin/check-libsh docs
@@ -166,6 +166,7 @@ git config core.hooksPath etc/git-hooks
 * **Shell compatibility (`cd` and `CDPATH`):** Avoid `cd --` (unsupported in Bash < 5.3); normalize leading-dash paths (`[[ "$dir" == -* ]] && dir="./$dir"`) and `unset CDPATH` inside subshells that capture `cd` output.
 * **Reload-friendly guards:** Use `libsh guard && return 0` at the top of modules and guard `readonly` constants with `[[ -v VAR ]] || readonly VAR=...` so `libsh reload` works cleanly.
 * **On-demand completions without sourcing `libsh.bash`:** If you do not load `libsh.bash` in `~/.bashrc` but still want `bash-completion` to autoload completions on `<Tab>`:
+* **Test suite naming (`tests/`):** Name library test suites `tests/test_<module>-<library>.bash` to match `lib/<module>/<library>.bash` (e.g., `tests/test_core-msg.bash`, `tests/test_shm-state.bash`), and top-level tool/feature suites `tests/test_<name>.bash` (e.g., `tests/test_libsh-env.bash`, `tests/test_interactive.bash`).
 
 ```bash
 DIR="${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion/completions"
