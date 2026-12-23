@@ -95,7 +95,7 @@
 #        to load (skipped for `none`). WARNING: Normally not needed, use
 #        `libsh_env_post_load()` to customize LIBSH_PATH!
 
-LIBSH_ENV_VERSION="0.6.2"
+LIBSH_ENV_VERSION="0.6.3"
 
 _libsh_env_usage() {
 	cat >&2 <<'EOF'
@@ -556,7 +556,15 @@ libsh-env() {
 			;;
 		status)
 			printf 'libsh-env:     %s\n' "$LIBSH_ENV_VERSION"
-			printf 'LIBSH_MODE:    %s\n' "${LIBSH_MODE:-<unset> (saved: $(_libsh_env_default_mode))}"
+			local saved_mode="" mode_note=""
+			local state_file="${XDG_STATE_HOME:-$HOME/.local/state}/libsh/mode"
+			[[ -r "$state_file" ]] && IFS= read -r saved_mode < "$state_file"
+			if [[ -z "${LIBSH_MODE:-}" ]]; then
+				mode_note=" (saved: ${saved_mode:-auto})"
+			elif [[ -n "$saved_mode" && "$saved_mode" != "$LIBSH_MODE" ]]; then
+				mode_note=" (persisted: ${saved_mode})"
+			fi
+			printf 'LIBSH_MODE:    %s%s\n' "${LIBSH_MODE:-<unset>}" "$mode_note"
 			printf 'LIBSH_VERSION: %s\n' "${LIBSH_VERSION:-<not loaded>}"
 			printf 'LIBSH_HOME:    %s\n' "${LIBSH_HOME:-<not loaded>}"
 			printf 'LIBSH_PATH:    %s\n' "${LIBSH_PATH:-<not loaded>}"

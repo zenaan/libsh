@@ -20,7 +20,7 @@ if [[ ! -r "$LIBSH_ENV_SCRIPT" ]]; then
 	exit 1
 fi
 
-EXPECTED_LIBSH_ENV_VERSION="0.6.2"
+EXPECTED_LIBSH_ENV_VERSION="0.6.3"
 
 PASS_COUNT=0
 FAIL_COUNT=0
@@ -371,6 +371,16 @@ EOF
 )"
 assert_eq "$out" "none|<unset>|0" "LIBSH_MODE=none env override skips loading LibSH"
 assert_eq "$(cat "$STATE_FILE")" "dir" "LIBSH_MODE=none env override preserves saved XDG state"
+
+status_override="$(LIBSH_MODE=none run_env_subshell "$STATE_HOME" "$CUSTOM_TREE/sub" <<'EOF'
+	export LIBSH_MODE="none"
+	libsh-env init -q
+	libsh-env status
+EOF
+)"
+assert_eq "$(printf '%s\n' "$status_override" | sed -n 's/^LIBSH_MODE:[[:space:]]*//p')" \
+	"none (persisted: dir)" \
+	"status displays persisted XDG state when LIBSH_MODE env overrides it"
 
 # 13d. `libsh-env none` persists `none` so subsequent D-Bus tabs start clean with no warnings via `init -q`
 err_none="$(run_env_subshell "$STATE_HOME" "$CUSTOM_TREE/sub" 2>&1 >/dev/null <<'EOF'
