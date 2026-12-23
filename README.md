@@ -252,7 +252,7 @@ In addition to the core `libsh.bash` loader and `lib/` modules, LibSH ships user
 ### Environment Manager
 | Script | Description |
 | :--- | :--- |
-| [`bin/libsh-env`](bin/libsh-env) | Interactive LibSH environment manager for users and developers — switch between `auto`, `dev`, `local`, `opt`, `usr`, `dir`, `.`, `none` and a `/named/dir` across terminal tabs, inspect status, and guard against dirty shell states. |
+| [`bin/libsh-env`](bin/libsh-env) | Interactive LibSH environment manager for users and developers — switch between `auto`, `dev`, `local`, `opt`, `usr`, `dir`, `none`, or any `<dir>` (including `.`) across terminal tabs, inspect status, and guard against dirty shell states. |
 
 ### Audio & Hardware Utilities
 | Script | Description |

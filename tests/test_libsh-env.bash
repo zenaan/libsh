@@ -103,14 +103,14 @@ EOF
 assert_eq "$out" "dir|$CUSTOM_TREE" "load dir walks up to LibSH root and sets LIBSH_MODE=dir"
 
 # ---------------------------------------------------------------------------
-# 2. Alias `.` behaves identically to `dir`
+# 2. `.` walks up to LibSH root and pins LIBSH_MODE to canonical path
 # ---------------------------------------------------------------------------
 out="$(run_env_subshell "$FAKE_HOME" "$CUSTOM_TREE/sub" <<'EOF'
 	libsh-env load -q .
 	printf "%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}"
 EOF
 )"
-assert_eq "$out" "dir|$CUSTOM_TREE" "load . behaves identically to load dir"
+assert_eq "$out" "$CUSTOM_TREE|$CUSTOM_TREE" "load . walks up to LibSH root and pins canonical LIBSH_MODE"
 
 # ---------------------------------------------------------------------------
 # 3. `dir` inside `~/.local/share/libsh` subdir normalizes to `local`
@@ -123,7 +123,7 @@ EOF
 assert_eq "$out" "local|$LOCAL_TREE" "load dir inside local subdir normalizes LIBSH_MODE=local"
 
 # ---------------------------------------------------------------------------
-# 4. `.` inside a Git repo subdir normalizes to `dev`
+# 4. `dir` inside a Git repo subdir normalizes to `dev`, while `.` pins canonical path
 # ---------------------------------------------------------------------------
 GIT_TREE="$TMP_SANDBOX/git-libsh"
 make_mock_libsh "$GIT_TREE" "9.9.3-git"
@@ -131,11 +131,18 @@ mkdir -p "$GIT_TREE/sub/dir"
 git -C "$GIT_TREE" init -q
 
 out="$(run_env_subshell "$FAKE_HOME" "$GIT_TREE/sub/dir" <<'EOF'
+	libsh-env load -q dir
+	printf "%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}"
+EOF
+)"
+assert_eq "$out" "dev|$GIT_TREE" "load dir inside git repo subdir normalizes LIBSH_MODE=dev"
+
+out="$(run_env_subshell "$FAKE_HOME" "$GIT_TREE/sub/dir" <<'EOF'
 	libsh-env load -q .
 	printf "%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}"
 EOF
 )"
-assert_eq "$out" "dev|$GIT_TREE" "load . inside git repo subdir normalizes LIBSH_MODE=dev"
+assert_eq "$out" "$GIT_TREE|$GIT_TREE" "load . inside git repo subdir pins canonical LIBSH_MODE"
 
 # ---------------------------------------------------------------------------
 # 5. False-positive rejection (`libsh.bash` without `lib/` directory)
@@ -280,7 +287,7 @@ out="$(run_env_subshell "$FAKE_HOME" "$CUSTOM_TREE/sub" <<'EOF'
 	printf "%s|%s|%s" "$status_ver" "${exported_ver:-none}" "$env_lines"
 EOF
 )"
-assert_eq "$out" "0.5.2|none|4" \
+assert_eq "$out" "0.6.0|none|4" \
 	"status reports libsh-env version unexported and env outputs 4 separate lines"
 
 # ---------------------------------------------------------------------------
@@ -407,13 +414,35 @@ assert_eq "$err_init_none" \
 # ---------------------------------------------------------------------------
 # 14. Top-level shorthand `libsh-env <mode|.|dir>` (without explicit `load`)
 # ---------------------------------------------------------------------------
-# 14a. `libsh-env .` walks up and sets LIBSH_MODE=dir
+# 14a. `libsh-env .` walks up and pins LIBSH_MODE to canonical path
 out="$(run_env_subshell "$FAKE_HOME" "$CUSTOM_TREE/sub" <<'EOF'
 	libsh-env . >/dev/null 2>&1
 	printf "%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}"
 EOF
 )"
-assert_eq "$out" "dir|$CUSTOM_TREE" "top-level 'libsh-env .' loads dir mode"
+assert_eq "$out" "$CUSTOM_TREE|$CUSTOM_TREE" "top-level 'libsh-env .' pins canonical LibSH root"
+
+# 14a2. FHS prefix directories (<prefix>/share/libsh and <prefix>/libsh) resolve to canonical root
+PREFIX_USR="$TMP_SANDBOX/prefix-usr"
+PREFIX_OPT="$TMP_SANDBOX/prefix-opt"
+make_mock_libsh "$PREFIX_USR/share/libsh" "9.9.9-usr"
+make_mock_libsh "$PREFIX_OPT/libsh" "9.9.9-opt"
+
+out="$(run_env_subshell "$FAKE_HOME" "$FAKE_HOME" "$PREFIX_USR" <<'EOF'
+	libsh-env -q "$1"
+	printf "%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}"
+EOF
+)"
+assert_eq "$out" "$PREFIX_USR/share/libsh|$PREFIX_USR/share/libsh" \
+	"prefix path resolves <prefix>/share/libsh to canonical LIBSH_MODE"
+
+out="$(run_env_subshell "$FAKE_HOME" "$FAKE_HOME" "$PREFIX_OPT" <<'EOF'
+	libsh-env -q "$1"
+	printf "%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}"
+EOF
+)"
+assert_eq "$out" "$PREFIX_OPT/libsh|$PREFIX_OPT/libsh" \
+	"prefix path resolves <prefix>/libsh to canonical LIBSH_MODE"
 
 # 14b. `libsh-env dev` inside Git repo loads dev mode
 out="$(run_env_subshell "$FAKE_HOME" "$GIT_TREE/sub/dir" <<'EOF'

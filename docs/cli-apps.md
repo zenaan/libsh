@@ -140,8 +140,8 @@ shells and new terminal tabs (`Ctrl+Shift+T`) without editing `~/.bashrc` each
 time you change the LibSH mode.
 
 Supports automatic Git-checkout detection (`auto`/`dev`), standard installation
-prefixes (`local`, `opt`, `usr`), directory-aware mode detection (`dir`/`.`),
-custom paths (`../my/libsh`), dirty-shell tracking (`LIBSH_DIRTY`), in-place
+prefixes (`local`, `opt`, `usr`), directory-aware mode detection (`dir`),
+custom paths (`.`, `../my/libsh`), dirty-shell tracking (`LIBSH_DIRTY`), in-place
 self-upgrading (of `libsh-env()`) when switching to a newer LibSH tree, and safe
 subprocess inspection via `libsh-env env`.
 
@@ -185,12 +185,13 @@ repo root or any subdirectory resolve `git rev-parse --show-toplevel` and load
 that checkout automatically.
 - After `libsh-env load local`: new tabs force `~/.local/share/libsh` even when
 opened inside a development repository.
-- After `libsh-env load dir` (or `.`): walks up from `$PWD` to find a LibSH root;
+- After `libsh-env load dir`: walks up from `$PWD` to find a LibSH root;
 if it matches a standard mode (`dev`, `local`, `opt`, `usr`), sets `LIBSH_MODE`
 to that mode, otherwise sets `LIBSH_MODE=dir`.
-- After `libsh-env load <dir>`: canonicalizes `<dir>` to an absolute physical path
-and exports it as `LIBSH_MODE`, so new tabs `libsh-env load` that
-exact directory regardless of their starting `$PWD`.
+- After `libsh-env load <dir>` (including `.` or a prefix like `/opt`): resolves
+`<dir>` (checking `<dir>/share/libsh`, `<dir>/libsh`, or walking up to a LibSH
+root) to an absolute physical path and exports it as `LIBSH_MODE`, so new tabs
+load that exact directory regardless of their starting `$PWD`.
 
 3. **In-Place Switching & `LIBSH_DIRTY` Safety:**
 Because Bash cannot automatically track and unset arbitrary functions, aliases,
@@ -234,10 +235,10 @@ Interactive LibSH environment loader, switcher, and inspector.
 ```bash
 libsh-env load
 libsh-env load --quiet auto
+libsh-env [load] local                # Use ~/.local/share/libsh
 libsh-env load dev
-libsh-env load .
-libsh-env .
-libsh-env load dir
+libsh-env load dir                    # dynamic walk up from $PWD, determine mode
+libsh-env load .                      # pin LibSH tree containing $PWD (canonical path)
 libsh-env load ~/test/libsh-scratch
 libsh-env ~/test/libsh-scratch
 libsh-env unload
@@ -248,7 +249,7 @@ libsh-env env
 ##### Arguments
 
 * **$1** (string): Subcommand: `init`, `load`, `unload` (`none`), `status`, `env`, `version`, or `help`.
-* **$2** (string): Optional `-q` | `--quiet` flag (for `load`), or mode (for `load`, or default for `init`): `auto`, `dev`, `local`, `opt`, `usr`, `dir` (`.`), or `<dir>`. Note: `load` may be omitted.
+* **$2** (string): Optional `-q` | `--quiet` flag (for `load`), or mode (for `load`, or default for `init`): `auto`, `dev`, `local`, `opt`, `usr`, `dir`, or `<dir>`. Note: `load` may be omitted.
 * **$3** (string): Optional mode when `$2` is `-q` | `--quiet`.
 
 ##### Exit codes
