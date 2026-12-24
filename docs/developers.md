@@ -176,6 +176,7 @@ ln -s "$HOME/.local/share/libsh/etc/libsh.bash-completions" "$DIR/libsh"
 ln -s libsh "$DIR/,"
 ```
 
+* **Optional imports (`-o` | `--optional` | `--if-exists`):** Use `libsh source -o <lib_or_dir>` (or `--rel -o _helper`) for optional site hooks or platform-specific modules. Missing targets are skipped with exit status `0`, whereas files that exist on disk still fail fast on syntax, circular-dependency, or runtime load errors.
 * **Test suite naming (`tests/`):** Name library test suites `tests/test_<module>-<library>.bash` to match `lib/<module>/<library>.bash` (e.g., `tests/test_core-msg.bash`, `tests/test_shm-state.bash`), and top-level tool/feature suites `tests/test_<name>.bash` (e.g., `tests/test_libsh-env.bash`, `tests/test_interactive.bash`).
 * **Interactive shell hardening (`builtin` & `command`):** Prefix `cd` with `builtin cd -P` (normalizing leading-dash paths via `[[ "$dir" == -* ]] && dir="./$dir"` and `unset CDPATH` instead of `cd --`, which requires Bash 5.3+) and prefix external utilities (`find`, `sort`, `readlink`, `sed`, `head`, `install`, `rm`, `rmdir`) with `command` (plus `LC_ALL=C` on `sort`) in sourced libraries so user functions and aliases cannot hijack them.
 * **App bootstrap conventions (`bin/` & `etc/templates/app-script-template.bash`):**

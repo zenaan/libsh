@@ -219,11 +219,19 @@ set -euo pipefail
 _self="\${BASH_SOURCE[0]}"
 [[ -L "\(_self" ]] && _self="\)(command readlink -f -- "\$_self")"
 [[ "\(_self" != */* ]] && _self="./\)_self"
-_libsh_boot="\${_self%/*}/../libsh.bash"
-[[ -r "\(_libsh_boot" ]] \vert{}\vert{} _libsh_boot="\){_self%/*}/../share/libsh/libsh.bash"
-. "\$_libsh_boot" && unset _self _libsh_boot
+if [[ -r "\${_self%/*}/../libsh.bash" ]]; then
+	. "\${_self%/*}/../libsh.bash"
+elif [[ -r "\${_self%/*}/../share/libsh/libsh.bash" ]]; then
+	# shellcheck source=/dev/null
+	. "\${_self%/*}/../share/libsh/libsh.bash"
+else
+	printf 'FATAL: unable to locate libsh.bash\n' >&2
+	exit 1
+fi
+unset _self
 
 , . core/msg core/trap
+```
 
 ---
 
@@ -268,6 +276,8 @@ audio_convert() {
 
 audio_convert "$DING"
 ```
+
+* **Optional site/platform overrides (`-o` | `--optional` | `--if-exists`):** Use `, . -o site/local_overrides` (or `, . --rel -o _platform_hook`) to skip missing files cleanly without aborting—while still failing fast if an existing file has a syntax error, circular dependency, or non-zero exit during sourcing.
 
 #### Module Variable Scoping (`declare -g`)
 Because `libsh source` runs inside a shell function, always pass `-g` for module-level arrays and associative arrays (`declare -ga my_list=(...)`, `declare -gA my_map=(...)`). Plain assignments (`FOO=1`, `readonly BAR=2`) bind globally automatically.
