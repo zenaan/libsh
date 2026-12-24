@@ -321,6 +321,31 @@ assert_contains "12. Extensionless source prefers .bash over .sh and preserves i
 out="$(TEST_RELOAD=1 "$SANDBOX/proj/bin/app.bash" 2>&1)" || true
 assert_contains "13. libsh reload hot-reloads updated function and sets LIBSH_DIRTY=1" "RELOAD=v1->v2 DIRTY=1" "$out"
 
+# Test 13b & 13c: `libsh reload --core` / `libsh` and `libsh reload --all` preserve registries and reload core + modules
+cp -r "$SANDBOX/proj" "$SANDBOX/reload_proj"
+out="$(LIBSH_HOME="$SANDBOX/reload_proj" bash -c '
+	set -euo pipefail
+	. "'"$SANDBOX"'/reload_proj/libsh.bash"
+	, . core/utils
+	# Bump LIBSH_VERSION inside isolated copy to verify core reload picks up changes
+	sed -i "s/^LIBSH_VERSION=\"[^\"]*\"/LIBSH_VERSION=\"99.9.9-core\"/" "'"$SANDBOX"'/reload_proj/libsh.bash"
+	libsh reload libsh 2>&1
+	printf "CORE_RELOAD=%s|COUNT=%d|DIRTY=%s\n" "$LIBSH_VERSION" "${#_LIBSH_LOAD_ORDER[@]}" "${LIBSH_DIRTY:-0}"
+
+	# Modify core/utils.bash on disk and run `libsh reload --all` (must reload core AND loaded modules)
+	sed -i "s/^LIBSH_VERSION=\"[^\"]*\"/LIBSH_VERSION=\"99.9.10-all\"/" "'"$SANDBOX"'/reload_proj/libsh.bash"
+	cat > "'"$SANDBOX"'/reload_proj/lib/core/utils.bash" <<'\''MODEOF'\''
+libsh guard && return 0
+core_util() { printf "core-util-v2"; }
+MODEOF
+	libsh reload --all 2>&1
+	printf "ALL_RELOAD=%s|%s|COUNT=%d\n" "$LIBSH_VERSION" "$(core_util)" "${#_LIBSH_LOAD_ORDER[@]}"
+')"
+assert_contains "13b. libsh reload libsh reloads libsh.bash in-place, sets LIBSH_DIRTY=1, and preserves load order" \
+	"CORE_RELOAD=99.9.9-core|COUNT=1|DIRTY=1" "$out"
+assert_contains "13c. libsh reload --all reloads both libsh.bash core and all loaded modules" \
+	"ALL_RELOAD=99.9.10-all|core-util-v2|COUNT=1" "$out"
+
 # Test 14 & 15: Same-basename modules across different folders get distinct hierarchical guards
 out="$(TEST_SAME_BASENAME=1 "$SANDBOX/proj/bin/app.bash" 2>&1)" || true
 assert_contains "14. Same-basename modules in different folders both load" "UTILS=core-util+audio-util" "$out"

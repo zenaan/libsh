@@ -26,7 +26,7 @@ __libsh_complete() {
 			fi
 
 			if [[ "$subcmd" == "reload" && "$cur" == -* ]]; then
-				mapfile -t COMPREPLY < <(compgen -W "--all --help -h --version -V" -- "$cur")
+				mapfile -t COMPREPLY < <(compgen -W "--core libsh --all --help -h --version -V" -- "$cur")
 				return 0
 			fi
 

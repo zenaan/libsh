@@ -27,6 +27,7 @@ fi
 [[ -n "${_LIBSH_CORE_LOADED:-}" ]] && return 0
 _LIBSH_CORE_LOADED=1
 LIBSH_VERSION="0.4.7"
+_LIBSH_CORE_MTIME="$(command date -u -r "${BASH_SOURCE[0]}" +%s 2>/dev/null || builtin printf '0')"
 
 # Resolve the canonical physical file path (directory + filename) into a nameref variable.
 # Usage: _libsh_resolve_path <out_var_name> <file_path>
@@ -74,13 +75,13 @@ export LIBSH_PATH
 #   - Physical path key -> 1
 #   - Logical stem key (path without .bash/.sh) -> actual loaded physical path
 #   - Request alias key -> 1
-declare -gA _LIBSH_LOADED=()
-declare -gA _LIBSH_REQ_TARGET=()   # Maps request key (e.g. "core/msg") -> canonical target path
-declare -gA _LIBSH_DEP_SEEN=()     # Deduplicates "caller|target" edges
-declare -ga _LIBSH_LOAD_ORDER=()
-declare -ga _LIBSH_DEPS=()
-declare -gA _LIBSH_LOADING=()      # Maps canonical path -> 1 while actively sourcing
-declare -ga _LIBSH_LOAD_STACK=()   # Ordered active import chain for cycle diagnostics
+[[ -v _LIBSH_LOADED ]]     || declare -gA _LIBSH_LOADED=()
+[[ -v _LIBSH_REQ_TARGET ]] || declare -gA _LIBSH_REQ_TARGET=()   # Maps request key (e.g. "core/msg") -> canonical target path
+[[ -v _LIBSH_DEP_SEEN ]]   || declare -gA _LIBSH_DEP_SEEN=()     # Deduplicates "caller|target" edges
+[[ -v _LIBSH_LOAD_ORDER ]] || declare -ga _LIBSH_LOAD_ORDER=()
+[[ -v _LIBSH_DEPS ]]       || declare -ga _LIBSH_DEPS=()
+[[ -v _LIBSH_LOADING ]]    || declare -gA _LIBSH_LOADING=()      # Maps canonical path -> 1 while actively sourcing
+[[ -v _LIBSH_LOAD_STACK ]] || declare -ga _LIBSH_LOAD_STACK=()   # Ordered active import chain for cycle diagnostics
 
 _libsh_record_edge() {
 	local caller="$1" target="$2"
@@ -422,18 +423,41 @@ _libsh_source_rel() {
 	_libsh_commit_and_source "$canonical_target" "$base" "$bash_source"
 }
 
-# Reload a specific library (by request name or path) or '--all' for interactive debugging.
+# Reload libsh.bash core (`--core` | `libsh`), a specific library, or `--all` (core + all loaded libraries).
 # Note: Only works cleanly for libraries whose include guards and variables are not 'readonly'.
 _libsh_reload() {
 	local req="${1:-}"
 
 	if [[ -z "$req" ]]; then
-		printf 'Usage: libsh reload <lib_name_or_path | --all>\n' >&2
+		builtin printf 'Usage: libsh reload <--core | libsh | <lib_name_or_path> | --all>\n' >&2
 		return 1
 	fi
 
-	# Reload every currently loaded library in exact load order
+	# Reload libsh.bash core itself in-place (and completions if interactive)
+	if [[ "$req" == "--core" || "$req" == "libsh" ]]; then
+		local core_file="${LIBSH_HOME}/libsh.bash"
+		if [[ ! -r "$core_file" ]]; then
+			builtin printf 'FATAL: libsh reload: cannot locate "%s"\n' "$core_file" >&2
+			return 1
+		fi
+		local prev_ver="${LIBSH_VERSION:-unknown}"
+		export LIBSH_DIRTY=1
+		unset _LIBSH_CORE_LOADED
+		# shellcheck source=/dev/null
+		. "$core_file" || return 1
+		if [[ "$prev_ver" != "${LIBSH_VERSION:-unknown}" ]]; then
+			builtin printf 'INFO:  Reloaded core "%s" (%s -> %s, LIBSH_DIRTY=1)\n' \
+				"$core_file" "$prev_ver" "$LIBSH_VERSION" >&2
+		else
+			builtin printf 'INFO:  Reloaded core "%s" (%s, LIBSH_DIRTY=1)\n' \
+				"$core_file" "$LIBSH_VERSION" >&2
+		fi
+		return 0
+	fi
+
+	# Reload core first, then every currently loaded library in exact load order
 	if [[ "$req" == "--all" ]]; then
+		_libsh_reload --core || return 1
 		local -a snapshot=("${_LIBSH_LOAD_ORDER[@]}")
 		local mod=""
 		for mod in "${snapshot[@]}"; do

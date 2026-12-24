@@ -24,6 +24,8 @@ trap 'rm -rf -- "$SANDBOX"' EXIT
 mkdir -p "$SANDBOX/proj/bin" "$SANDBOX/proj/lib/core" "$SANDBOX/proj/lib/audio" "$SANDBOX/state"
 cp "$PROJECT_ROOT/libsh.bash"        "$SANDBOX/proj/"
 cp "$PROJECT_ROOT/lib/core/msg.bash" "$SANDBOX/proj/lib/core/"
+mkdir -p "$SANDBOX/proj/etc"
+[[ -r "$PROJECT_ROOT/etc/libsh.bash-completions" ]] && cp "$PROJECT_ROOT/etc/libsh.bash-completions" "$SANDBOX/proj/etc/"
 [[ -x "$PROJECT_ROOT/bin/libsh-env" ]] && cp "$PROJECT_ROOT/bin/libsh-env" "$SANDBOX/proj/bin/"
 
 cat > "$SANDBOX/proj/lib/core/utils.bash" <<'EOF'
@@ -254,6 +256,9 @@ try:
     # 3. Load whole directory module `core` and verify function works
     out_load = run_step(', . core && printf "PTY_UTIL=%s\\n" "$(core_util)"')
 
+	# 3b. Reload core in-place inside interactive REPL and verify completions & LIBSH_DIRTY=1
+    out_reload = run_step(', reload libsh && printf "PTY_CORE_RELOAD=%s|%s\\n" "${LIBSH_DIRTY:-0}" "$(complete -p libsh 2>/dev/null || echo missing)"')
+
     # 4. Trigger a failing command to prove REPL session does not abort (no leaked set -e)
     out_survive = run_step('false; printf "PTY_ALIVE=%d\\n" "$?"')
 
@@ -273,6 +278,7 @@ finally:
 for label, content in [
     ("step_env", out_env),
     ("step_load", out_load),
+    ("step_reload", out_reload),
     ("step_survive", out_survive),
     ("step_unload", out_unload),
 ]:
@@ -283,9 +289,11 @@ PYEOF
 	log_verbose_output "Test 8 (PTY transcript)" "$pty_out"
 	assert_contains '8a. PTY REPL: libsh-env load + ", . core" works with interactive cd() hook' \
 		"PTY_UTIL=core-util-ok" "$pty_out"
-	assert_contains "8b. PTY REPL: Interactive shell survives non-zero exit (no leaked set -e)" \
+	assert_contains "8b. PTY REPL: ', reload libsh' refreshes completions and sets LIBSH_DIRTY=1" \
+		"PTY_CORE_RELOAD=1|complete -F __libsh_complete libsh" "$pty_out"
+	assert_contains "8c. PTY REPL: Interactive shell survives non-zero exit (no leaked set -e)" \
 		"PTY_ALIVE=1" "$pty_out"
-	assert_contains "8c. PTY REPL: libsh-env none unloads cleanly and sets LIBSH_DIRTY=1" \
+	assert_contains "8d. PTY REPL: libsh-env none unloads cleanly and sets LIBSH_DIRTY=1" \
 		"PTY_DIRTY=1" "$pty_out"
 else
 	printf '  [SKIP]: 8. PTY REPL tests skipped (python3 or bin/libsh-env unavailable)\n'

@@ -586,6 +586,27 @@ _libsh_env_upgrade() {
 			printf 'INFO:  libsh-env: already up to date (libsh-env %s) at %s\n' \
 				"$cand_ver" "$candidate_env" >&2
 		fi
+
+		# Hint if target tree has a newer libsh.bash (by version or on-disk mtime vs loaded mtime)
+		if [[ -n "${LIBSH_HOME:-}" && -n "${LIBSH_VERSION:-}" && -r "$target_dir/libsh.bash" ]]; then
+			local cand_libsh_ver="" disk_mtime=0 loaded_mtime="${_LIBSH_CORE_MTIME:-0}"
+			cand_libsh_ver="$(command sed -n 's/^[[:space:]]*\(export[[:space:]]*\)\{0,1\}LIBSH_VERSION="\([^"]*\)"/\2/p' "$target_dir/libsh.bash" | command head -n1)"
+			: "${cand_libsh_ver:=0.0.0}"
+			disk_mtime="$(command date -u -r "$target_dir/libsh.bash" +%s 2>/dev/null || builtin printf '0')"
+			local cur_libsh_ver="${LIBSH_VERSION:-0.0.0}"
+
+			if _libsh_env_ver_gt "$cand_libsh_ver" "$cur_libsh_ver" || (( loaded_mtime > 0 && disk_mtime > loaded_mtime )); then
+				local ver_note="$cand_libsh_ver"
+				[[ "$cur_libsh_ver" != "$cand_libsh_ver" ]] && ver_note="${cur_libsh_ver} -> ${cand_libsh_ver}"
+				if [[ "$(_libsh_env_canon "$target_dir")" == "$(_libsh_env_canon "$LIBSH_HOME")" ]]; then
+					builtin printf 'INFO:  libsh-env: newer libsh.bash (%s) on disk in %s (run: libsh reload libsh)\n' \
+						"$ver_note" "$target_dir" >&2
+				else
+					builtin printf 'INFO:  libsh-env: newer libsh.bash (%s) in %s (run: libsh-env %s, or %s/bin/libsh install)\n' \
+						"$ver_note" "$target_dir" "${target_mode:-$target_dir}" "$target_dir" >&2
+				fi
+			fi
+		fi
 	fi
 }
 

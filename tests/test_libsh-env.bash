@@ -678,6 +678,49 @@ assert_eq "16c-3. libsh-env upgrade -f allows forced downgrade" \
 0.0.1" \
 	"$out_force"
 
+# 16d. `libsh-env reload` hints when target `libsh.bash` is newer by mtime or version
+MTIME_TREE="$TMP_SANDBOX/mtime-libsh"
+mkdir -p "$MTIME_TREE/bin" "$MTIME_TREE/lib"
+cp "$REPO_ROOT/libsh.bash" "$MTIME_TREE/libsh.bash"
+cp "$LIBSH_ENV_SCRIPT" "$MTIME_TREE/bin/libsh-env"
+touch -d "2020-01-01 00:00:00" "$MTIME_TREE/libsh.bash"
+
+# 16d-1. Same tree loaded in memory, then `libsh.bash` touched on disk -> suggests `libsh reload libsh`
+out_mtime_same="$(run_env_subshell "$FAKE_HOME" "$MTIME_TREE" "$MTIME_TREE" 2>&1 <<'EOF'
+	libsh-env load -q "$1"
+	touch -d "2030-01-01 00:00:00" "$1/libsh.bash"
+	libsh-env reload
+EOF
+)"
+assert_eq "16d-1. libsh-env reload hints 'libsh reload libsh' when active libsh.bash is modified on disk" \
+	"INFO:  libsh-env: already up to date (libsh-env ${EXPECTED_LIBSH_ENV_VERSION}) at $MTIME_TREE/bin/libsh-env
+INFO:  libsh-env: newer libsh.bash ($(sed -n 's/^LIBSH_VERSION="\([^"]*\)"/\1/p' "$MTIME_TREE/libsh.bash" | head -n1)) on disk in $MTIME_TREE (run: libsh reload libsh)" \
+	"$out_mtime_same"
+
+# 16d-2. After `libsh reload libsh` refreshes `_LIBSH_CORE_MTIME`, subsequent `libsh-env reload` is quiet
+out_mtime_clean="$(run_env_subshell "$FAKE_HOME" "$MTIME_TREE" "$MTIME_TREE" 2>&1 <<'EOF'
+	libsh-env load -q "$1"
+	touch -d "2030-01-01 00:00:00" "$1/libsh.bash"
+	libsh reload libsh >/dev/null 2>&1
+	libsh-env reload
+EOF
+)"
+assert_eq "16d-2. libsh-env reload emits no libsh.bash hint after libsh reload libsh" \
+	"INFO:  libsh-env: already up to date (libsh-env ${EXPECTED_LIBSH_ENV_VERSION}) at $MTIME_TREE/bin/libsh-env" \
+	"$out_mtime_clean"
+
+# 16d-3. Active `local` install vs newer target tree -> suggests switching or installing
+sed -i 's/^LIBSH_VERSION="[^"]*"/LIBSH_VERSION="99.0.0"/' "$MTIME_TREE/libsh.bash"
+out_mtime_other="$(run_env_subshell "$FAKE_HOME" "$FAKE_HOME" "$MTIME_TREE" 2>&1 <<'EOF'
+	libsh-env load -q local
+	libsh-env reload "$1"
+EOF
+)"
+assert_eq "16d-3. libsh-env reload <other_dir> hints switching or running install when target is newer" \
+	"INFO:  libsh-env: already up to date (libsh-env ${EXPECTED_LIBSH_ENV_VERSION}) at $MTIME_TREE/bin/libsh-env
+INFO:  libsh-env: newer libsh.bash (9.9.1-local -> 99.0.0) in $MTIME_TREE (run: libsh-env $MTIME_TREE, or $MTIME_TREE/bin/libsh install)" \
+	"$out_mtime_other"
+
 # ---------------------------------------------------------------------------
 # 17. Bash tab-completion (`__libsh_env_complete`) for modes and `<dir>` paths
 # ---------------------------------------------------------------------------
