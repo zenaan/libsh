@@ -129,6 +129,10 @@ mkdir -p "$SHADOW_DIR/lib"
 if [[ -r "$LIBSH_HOME/libsh.bash" ]]; then
 	cp -p -- "$LIBSH_HOME/libsh.bash" "$SHADOW_DIR/libsh.bash"
 fi
+if [[ -r "$LIBSH_HOME/tests/_test_helpers.bash" ]]; then
+	mkdir -p "$SHADOW_DIR/tests"
+	cp -p -- "$LIBSH_HOME/tests/_test_helpers.bash" "$SHADOW_DIR/tests/_test_helpers.bash"
+fi
 
 IFS=':' read -ra _lib_dirs <<< "$LIBSH_PATH"
 
