@@ -231,10 +231,11 @@ _libsh_locate() {
 		elif [[ "${req##*/}" != *.* && -r "${base}.sh" ]]; then
 			_libsh_resolve_path target "${base}.sh" || return 1
 		else
-			return 1
+			# Not-found paths (return exitcode 2)
+			return 2
 		fi
 	else
-		_libsh_find_lib target "$req" 1 || return 1
+		_libsh_find_lib target "$req" 1 || return 2  # Not-found paths (return exitcode 2)
 	fi
 
 	builtin printf '%s\n' "$target"
@@ -257,7 +258,8 @@ _libsh_commit_and_source() {
 		done
 		builtin printf 'FATAL: Circular dependency detected: %s -> %s\n' \
 			"$chain" "$target" >&2
-		return 1
+		# Circular dependency (return exitcode 3)
+		return 3
 	fi
 
 	# 2. Exact same physical file already fully loaded -> silent fast return
@@ -282,11 +284,14 @@ _libsh_commit_and_source() {
 	_LIBSH_LOADING["$target"]=1
 	_LIBSH_LOAD_STACK+=("$target")
 
+	local src_rc=0
 	# shellcheck source=/dev/null
-	if ! . "$target"; then
+	. "$target" || src_rc=$?
+	if (( src_rc != 0 )); then
 		builtin unset '_LIBSH_LOADING[$target]'
 		builtin unset '_LIBSH_LOAD_STACK[-1]'
-		return 1
+		(( src_rc == 2 || src_rc == 3 )) && return "$src_rc"
+		return 4
 	fi
 
 	# 5. Pop active load stack and commit caches only after clean load
@@ -351,7 +356,7 @@ _libsh_source() {
 			builtin printf 'FATAL: libsh source --rel cannot be used from an interactive shell.\n' >&2
 			return 1
 		fi
-		_libsh_resolve_path caller_file "$bash_source" || return 1
+		_libsh_resolve_path caller_file "$bash_source" || return
 	fi
 
 	local req="" target="" mod_dir=""
@@ -360,17 +365,18 @@ _libsh_source() {
 			if ! _libsh_find_module_dir mod_dir "$req" "$caller_file"; then
 				(( optional )) && continue
 				builtin printf 'FATAL: libsh source -r|--recurse requires a module directory, not found: "%s"\n' "$req" >&2
-				return 1
+				# Not-found paths (return exitcode 2)
+				return 2
 			fi
-			_libsh_source_dir "$mod_dir" 1 "$bash_source" || return 1
+			_libsh_source_dir "$mod_dir" 1 "$bash_source" || return
 			continue
 		fi
 
 		if (( rel )); then
 			if _libsh_find_module_dir mod_dir "$req" "$caller_file"; then
-				_libsh_source_dir "$mod_dir" 0 "$bash_source" || return 1
+				_libsh_source_dir "$mod_dir" 0 "$bash_source" || return
 			else
-				_libsh_source_rel "$req" "$caller_file" "$bash_source" "$optional" || return 1
+				_libsh_source_rel "$req" "$caller_file" "$bash_source" "$optional" || return
 			fi
 			continue
 		fi
@@ -383,14 +389,15 @@ _libsh_source() {
 		fi
 
 		if _libsh_find_lib target "$req"; then
-			_libsh_commit_and_source "$target" "$req" "$bash_source" || return 1
+			_libsh_commit_and_source "$target" "$req" "$bash_source" || return
 		elif _libsh_find_module_dir mod_dir "$req"; then
-			_libsh_source_dir "$mod_dir" 0 "$bash_source" || return 1
+			_libsh_source_dir "$mod_dir" 0 "$bash_source" || return
 		else
 			(( optional )) && continue
 			builtin printf 'FATAL: libsh source (.) cannot locate "%s" (LIBSH_PATH=%s)\n' \
 				"$req" "${LIBSH_PATH:-<unset>}" >&2
-			return 1
+			# Not-found paths (return exitcode 2)
+			return 2
 		fi
 	done
 }
@@ -418,11 +425,12 @@ _libsh_source_rel() {
 	if [[ -z "$target" ]]; then
 		(( optional )) && return 0
 		builtin printf 'FATAL: libsh source --rel cannot read "%s" (.bash/.sh)\n' "$base" >&2
-		return 1
+		# Not-found paths (return exitcode 2)
+		return 2
 	fi
 
 	local canonical_target=""
-	_libsh_resolve_path canonical_target "$target" || return 1
+	_libsh_resolve_path canonical_target "$target" || return
 
 	_libsh_commit_and_source "$canonical_target" "$base" "$bash_source"
 }
@@ -442,13 +450,14 @@ _libsh_reload() {
 		local core_file="${LIBSH_HOME}/libsh.bash"
 		if [[ ! -r "$core_file" ]]; then
 			builtin printf 'FATAL: libsh reload: cannot locate "%s"\n' "$core_file" >&2
-			return 1
+			# Not-found paths (return exitcode 2)
+			return 2
 		fi
 		local prev_ver="${LIBSH_VERSION:-unknown}"
 		export LIBSH_DIRTY=1
 		builtin unset _LIBSH_CORE_LOADED
 		# shellcheck source=/dev/null
-		. "$core_file" || return 1
+		. "$core_file" || return
 		if [[ "$prev_ver" != "${LIBSH_VERSION:-unknown}" ]]; then
 			builtin printf 'INFO:  Reloaded core "%s" (%s -> %s, LIBSH_DIRTY=1)\n' \
 				"$core_file" "$prev_ver" "$LIBSH_VERSION" >&2
@@ -461,11 +470,11 @@ _libsh_reload() {
 
 	# Reload core first, then every currently loaded library in exact load order
 	if [[ "$req" == "--all" ]]; then
-		_libsh_reload --core || return 1
+		_libsh_reload --core || return
 		local -a snapshot=("${_LIBSH_LOAD_ORDER[@]}")
 		local mod=""
 		for mod in "${snapshot[@]}"; do
-			_libsh_reload "$mod" || return 1
+			_libsh_reload "$mod" || return
 		done
 		return 0
 	fi
@@ -474,7 +483,8 @@ _libsh_reload() {
 	local target=""
 	if ! _libsh_find_lib target "$req"; then
 		builtin printf 'FATAL: libsh reload cannot locate "%s"\n' "$req" >&2
-		return 1
+		# Not-found paths (return exitcode 2)
+		return 2
 	fi
 
 	local stem="${target%.*}"
@@ -562,7 +572,7 @@ _libsh_source_dir() {
 
 	local file=""
 	for file in "${files[@]}"; do
-		_libsh_commit_and_source "$file" "$file" "$bash_source" || return 1
+		_libsh_commit_and_source "$file" "$file" "$bash_source" || return
 	done
 }
 
@@ -891,7 +901,11 @@ _libsh_install() {
 
 	_inst_file() {
 		local mode="$1" src="$2" dst="$3"
-		[[ -r "$src" ]] || { builtin printf 'FATAL: missing source file: %s\n' "$src" >&2; return 1; }
+		if [[ ! -r "$src" ]]; then
+			builtin printf 'FATAL: missing source file: %s\n' "$src" >&2
+			# Not-found paths (return exitcode 2)
+			return 2
+		fi
 		if (( dry_run )); then
 			builtin printf '[dry-run] install -p -Dm%s %s -> %s\n' "$mode" "$src" "$dst"
 		else
@@ -909,7 +923,7 @@ _libsh_install() {
 		local f="" rel=""
 		for f in "${files[@]}"; do
 			rel="${f#"$src_dir"/}"
-			_inst_file "$mode" "$f" "${dst_dir}/${rel}" || return 1
+			_inst_file "$mode" "$f" "${dst_dir}/${rel}" || return
 		done
 	}
 
@@ -919,29 +933,29 @@ _libsh_install() {
 	fi
 
 	if (( want_core )); then
-		_inst_file 0644 "${LIBSH_HOME}/libsh.bash" "${share_dir}/libsh.bash"       || return 1
-		_inst_file 0755 "${LIBSH_HOME}/bin/libsh-env" "${bin_dir}/libsh-env"       || return 1
-		_inst_tree 0644 "${LIBSH_HOME}/lib"      "${share_dir}/lib"                || return 1
-		_inst_tree 0644 "${LIBSH_HOME}/LICENSES" "${share_dir}/LICENSES"           || return 1
-		_inst_tree 0644 "${LIBSH_HOME}/docs"     "${share_dir}/docs"               || return 1
-		_inst_tree 0644 "${LIBSH_HOME}/etc/templates" "${share_dir}/etc/templates" || return 1
+		_inst_file 0644 "${LIBSH_HOME}/libsh.bash" "${share_dir}/libsh.bash"       || return
+		_inst_file 0755 "${LIBSH_HOME}/bin/libsh-env" "${bin_dir}/libsh-env"       || return
+		_inst_tree 0644 "${LIBSH_HOME}/lib"      "${share_dir}/lib"                || return
+		_inst_tree 0644 "${LIBSH_HOME}/LICENSES" "${share_dir}/LICENSES"           || return
+		_inst_tree 0644 "${LIBSH_HOME}/docs"     "${share_dir}/docs"               || return
+		_inst_tree 0644 "${LIBSH_HOME}/etc/templates" "${share_dir}/etc/templates" || return
 		if [[ -r "${LIBSH_HOME}/etc/libsh.bash-completions" ]]; then
-			_inst_file 0644 "${LIBSH_HOME}/etc/libsh.bash-completions" "${share_dir}/etc/libsh.bash-completions" || return 1
+			_inst_file 0644 "${LIBSH_HOME}/etc/libsh.bash-completions" "${share_dir}/etc/libsh.bash-completions" || return
 		fi
 		if [[ -r "${LIBSH_HOME}/etc/libsh.bashrc" ]]; then
-			_inst_file 0644 "${LIBSH_HOME}/etc/libsh.bashrc" "${share_dir}/etc/libsh.bashrc" || return 1
+			_inst_file 0644 "${LIBSH_HOME}/etc/libsh.bashrc" "${share_dir}/etc/libsh.bashrc" || return
 		fi
 		if [[ -r "${LIBSH_HOME}/etc/libsh.bashrc-verbose" ]]; then
-			_inst_file 0644 "${LIBSH_HOME}/etc/libsh.bashrc-verbose" "${share_dir}/etc/libsh.bashrc-verbose" || return 1
+			_inst_file 0644 "${LIBSH_HOME}/etc/libsh.bashrc-verbose" "${share_dir}/etc/libsh.bashrc-verbose" || return
 		fi
 	fi
 
 	if (( want_zudio )); then
-		_inst_file 0755 "${LIBSH_HOME}/bin/zudio" "${bin_dir}/zudio" || return 1
+		_inst_file 0755 "${LIBSH_HOME}/bin/zudio" "${bin_dir}/zudio" || return
 	fi
 
 	if (( want_fob )); then
-		_inst_file 0755 "${LIBSH_HOME}/bin/fob" "${bin_dir}/fob" || return 1
+		_inst_file 0755 "${LIBSH_HOME}/bin/fob" "${bin_dir}/fob" || return
 	fi
 
 	if (( dry_run )); then
@@ -994,7 +1008,8 @@ _libsh_uninstall() {
 
 	if [[ ! -f "$manifest" ]]; then
 		builtin printf 'FATAL: libsh uninstall: manifest not found: %s\n' "$manifest" >&2
-		return 1
+		# Not-found paths (return exitcode 2)
+		return 2
 	fi
 
 	local -a entries=()
@@ -1083,6 +1098,12 @@ _libsh_usage() {
 #
 # @stdout Canonical file path for `locate`, version string for `version`, dependency output for `list`, runtime summary for `status`, `KEY=VALUE` pairs for `env`, or install/uninstall summary.
 # @stderr Usage hints, missing-module diagnostics, downgrade refusal errors, `libsh-env` redirect warnings, or circular dependency chains on error.
+#
+# @exitcode 0 Command succeeded (including `help`, `version`, and `-o` skipped targets).
+# @exitcode 1 Invalid usage, unknown subcommand/option, interactive `--rel`, or downgrade refusal.
+# @exitcode 2 Requested library, module directory, asset, core file, or manifest not found.
+# @exitcode 3 Circular dependency detected while sourcing modules.
+# @exitcode 4 Sourced library exited or returned non-zero during load.
 libsh() {
 	if [[ $# -eq 0 ]]; then
 		_libsh_usage

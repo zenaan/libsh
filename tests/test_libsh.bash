@@ -409,7 +409,7 @@ EOF
 
 rc=0
 out="$(bash -c 'set -euo pipefail; . "'"$SANDBOX"'/proj/libsh.bash"; libsh source alpha' 2>&1)" || rc=$?
-assert_eq "18a. Circular dependency exits with status 1" "1" "$rc"
+assert_eq "18a. Circular dependency exits with status 3" "3" "$rc"
 assert_contains "18b. Reports circular dependency chain" \
 	"alpha.bash -> $SANDBOX/proj/lib/beta.bash -> $SANDBOX/proj/lib/alpha.bash" "$out"
 
@@ -585,6 +585,19 @@ bash -c '
 	. "'"$SANDBOX"'/proj/libsh.bash"
 	, . -o core/broken_opt
 ' >/dev/null 2>&1 || rc=$?
-assert_eq "23d. libsh source -o still fails when an existing optional file errors on source" "1" "$rc"
+assert_eq "23d. libsh source -o still fails with code 4 when an existing optional file errors on source" "4" "$rc"
+
+# Test 24: Structured exit codes (1=usage/args, 2=not found, 3=circular dep, 4=source crash)
+rc=0; bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh --unknown-flag' >/dev/null 2>&1 || rc=$?
+assert_eq "24a. Invalid CLI option exits with code 1" "1" "$rc"
+
+rc=0; bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh source no/such/module' >/dev/null 2>&1 || rc=$?
+assert_eq "24b. Missing library on source exits with code 2" "2" "$rc"
+
+rc=0; bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh locate no/such/asset.txt' >/dev/null 2>&1 || rc=$?
+assert_eq "24c. Missing asset on locate exits with code 2" "2" "$rc"
+
+rc=0; bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh reload no/such/module' >/dev/null 2>&1 || rc=$?
+assert_eq "24d. Missing module on reload exits with code 2" "2" "$rc"
 
 test_summary

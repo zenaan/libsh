@@ -97,6 +97,14 @@ worker_py="$(libsh locate audio/fob-out.py)"
 * **$1** (string): Subcommand: `source` (`.`), `locate`, `guard`, `reload`, `list` (`ls`), `install`, `uninstall`, `env`, `status`, `help`, or `version` (`--version`, `-V`).
 * **...** (any): Subcommand flags (`-r|--recurse`, `--rel`, `-o|--optional|--if-exists`, `--all`, `--prefix`, `--destdir`, `-f|--force`, `-n|--dry-run`, `-q|--quiet`, `--help`, `--version`) and target arguments.
 
+##### Exit codes
+
+* **0**: Command succeeded (including `help`, `version`, and `-o` skipped targets).
+* **1**: Invalid usage, unknown subcommand/option, interactive `--rel`, or downgrade refusal.
+* **2**: Requested library, module directory, asset, core file, or manifest not found.
+* **3**: Circular dependency detected while sourcing modules.
+* **4**: Sourced library exited or returned non-zero during load.
+
 ##### Output on stdout
 
 * Canonical file path for `locate`, version string for `version`, dependency output for `list`, runtime summary for `status`, `KEY=VALUE` pairs for `env`, or install/uninstall summary.
