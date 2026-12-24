@@ -717,7 +717,12 @@ libsh-env() {
 		load) _libsh_env_load "$@" ;;
 		upgrade|reload) _libsh_env_upgrade "$@" ;;
 		status)
-			builtin printf 'libsh-env:     %s\n' "$LIBSH_ENV_VERSION"
+			local env_suffix="" libsh_suffix=""
+			if [[ -n "${LIBSH_HOME:-}" ]]; then
+				env_suffix="$(_libsh_env_git_suffix "$LIBSH_HOME" "libsh-env-v*")"
+				libsh_suffix="$(_libsh_env_git_suffix "$LIBSH_HOME" "v*")"
+			fi
+			builtin printf 'libsh-env:     %s%s\n' "$LIBSH_ENV_VERSION" "$env_suffix"
 			local saved_mode="" mode_note=""
 			local state_file="${XDG_STATE_HOME:-$HOME/.local/state}/libsh/mode"
 			[[ -r "$state_file" ]] && IFS= builtin read -r saved_mode < "$state_file"
@@ -727,7 +732,7 @@ libsh-env() {
 				mode_note=" (persisted: ${saved_mode})"
 			fi
 			builtin printf 'LIBSH_MODE:    %s%s\n' "${LIBSH_MODE:-<unset>}" "$mode_note"
-			builtin printf 'LIBSH_VERSION: %s\n' "${LIBSH_VERSION:-<not loaded>}"
+			builtin printf 'LIBSH_VERSION: %s%s\n' "${LIBSH_VERSION:-<not loaded>}" "${LIBSH_VERSION:+$libsh_suffix}"
 			builtin printf 'LIBSH_HOME:    %s\n' "${LIBSH_HOME:-<not loaded>}"
 			builtin printf 'LIBSH_PATH:    %s\n' "${LIBSH_PATH:-<not loaded>}"
 			builtin printf 'LIBSH_DIRTY:   %s\n' "${LIBSH_DIRTY:-0}"
