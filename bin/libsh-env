@@ -97,7 +97,7 @@
 #        to load (skipped for `none`). WARNING: Normally not needed, use
 #        `libsh_env_post_load()` to customize LIBSH_PATH!
 
-LIBSH_ENV_VERSION="0.6.6"
+LIBSH_ENV_VERSION="0.6.7"
 
 _libsh_env_usage() {
 	cat >&2 <<'EOF'
