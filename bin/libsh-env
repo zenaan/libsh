@@ -607,6 +607,20 @@ _libsh_env_upgrade() {
 				fi
 			fi
 		fi
+		# If no explicit target was given, check if $PWD is inside a different LibSH tree
+		if [[ -z "$target_mode" ]]; then
+			local cwd_dir="" canon_target="" canon_cwd=""
+			if cwd_dir="$(_libsh_env_resolve_dir dir 2>/dev/null)"; then
+				canon_target="$(_libsh_env_canon "$target_dir")"
+				canon_cwd="$(_libsh_env_canon "$cwd_dir")"
+				if [[ -n "$canon_cwd" && "$canon_cwd" != "$canon_target" ]]; then
+					local cwd_mode=""
+					cwd_mode="$(_libsh_env_detect_dir_mode "$cwd_dir")"
+					builtin printf 'INFO:  libsh-env: PWD is inside a different LibSH tree at %s (did you mean '\''libsh-env %s'\'' or '\''libsh-env upgrade %s'\''?)\n' \
+						"$cwd_dir" "$cwd_mode" "$cwd_mode" >&2
+				fi
+			fi
+		fi
 	fi
 }
 

@@ -721,6 +721,22 @@ assert_eq "16d-3. libsh-env reload <other_dir> hints switching or running instal
 INFO:  libsh-env: newer libsh.bash (9.9.1-local -> 99.0.0) in $MTIME_TREE (run: libsh-env $MTIME_TREE, or $MTIME_TREE/bin/libsh install)" \
 	"$out_mtime_other"
 
+# 16e. `libsh-env upgrade` with no args hints when $PWD is inside a different LibSH tree
+FHS_UPGRADE_HOME="$TMP_SANDBOX/fhs-upgrade-home"
+mkdir -p "$FHS_UPGRADE_HOME/.local/bin" "$FHS_UPGRADE_HOME/.local/share/libsh/lib"
+cp "$REPO_ROOT/libsh.bash" "$FHS_UPGRADE_HOME/.local/share/libsh/libsh.bash"
+cp "$LIBSH_ENV_SCRIPT" "$FHS_UPGRADE_HOME/.local/bin/libsh-env"
+
+out_cwd_hint="$(run_env_subshell "$FHS_UPGRADE_HOME" "$GIT_TREE/sub/dir" 2>&1 <<'EOF'
+	libsh-env load -q local
+	libsh-env upgrade
+EOF
+)"
+assert_eq "16e. libsh-env upgrade hints when PWD is inside a different LibSH tree" \
+	"INFO:  libsh-env: already up to date (libsh-env ${EXPECTED_LIBSH_ENV_VERSION}) at $FHS_UPGRADE_HOME/.local/bin/libsh-env
+INFO:  libsh-env: PWD is inside a different LibSH tree at $GIT_TREE (did you mean 'libsh-env dev' or 'libsh-env upgrade dev'?)" \
+	"$out_cwd_hint"
+
 # ---------------------------------------------------------------------------
 # 17. Bash tab-completion (`__libsh_env_complete`) for modes and `<dir>` paths
 # ---------------------------------------------------------------------------
