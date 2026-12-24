@@ -64,13 +64,15 @@ default, recursive with `-r|--recurse`, caller-relative with `--rel`, optional (
 if not found, failure if load error) with `-o|--optional|--if-exists`).
 - `locate`: Resolve an asset or module path across `LIBSH_PATH` (or `--rel` to caller); with
 `-f`|`--fuzzy` prints substring-matching non-hidden paths across LIBSH_PATH, one per line,
-respecting shadow precedence (add `-i`|`--ignore-case` for case-insensitive matching).
+respecting shadow precedence (add `-i`|`--ignore-case` for case-insensitive matching);
+use `-0|--null` for null-terminated output compatible with `xargs -0`.
 - `guard`: Zero-fork include guard (`libsh guard && return 0`).
 - `reload`: Hot-reload core (`--core`|`libsh`), a single library (`<lib>`), or core
 followed by all loaded libraries (`--all`), setting `LIBSH_DIRTY=1`.
 - `list` (`ls`): Print loaded files in load order (`.`|`sourced`), dependency edges (`tree`),
 or `LIBSH_PATH` origins and shadowed overrides (`paths`); accepts multiple subcommands
-or `all` plus optional module/library prefixes; flat by default, recursive with `-r|--recurse`.
+or `all` plus optional module/library prefixes; flat by default, recursive with `-r|--recurse`;
+use `-0|--null` for null-terminated output compatible with `xargs -0`.
 - `install` / `uninstall`: Install or remove components (`all`, `core`, `zudio`, `fob`)
 under `--prefix` (default `~/.local`) and `--destdir`, tracking `# libsh-env:`,
 `# version:`, and `# components:` in `.libsh-manifest` and requiring `-f|--force` on downgrades.
@@ -97,7 +99,7 @@ worker_py="$(libsh locate audio/fob-out.py)"
 ##### Arguments
 
 * **$1** (string): Subcommand: `source` (`.`), `locate`, `guard`, `reload`, `list` (`ls`), `install`, `uninstall`, `env`, `status`, `help`, or `version` (`--version`, `-V`).
-* **...** (any): Subcommand flags (`-r|--recurse`, `--rel`, `-o|--optional|--if-exists`, `-f|--fuzzy`, `-i|--ignore-case`, `--all`, `--prefix`, `--destdir`, `-f|--force`, `-n|--dry-run`, `-q|--quiet`, `--help`, `--version`) and target arguments.
+* **...** (any): Subcommand flags (`-r|--recurse`, `--rel`, `-o|--optional|--if-exists`, `-f|--fuzzy`, `-i|--ignore-case`, `-0|--null`, `--all`, `--prefix`, `--destdir`, `-f|--force`, `-n|--dry-run`, `-q|--quiet`, `--help`, `--version`) and target arguments.
 
 ##### Exit codes
 

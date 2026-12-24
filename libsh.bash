@@ -202,13 +202,14 @@ _libsh_find_lib() {
 # Locate an asset or module across LIBSH_PATH (or relative to caller with --rel,
 # or substring search across LIBSH_PATH with -f|--fuzzy).
 _libsh_locate() {
-	local rel=0 fuzzy=0 ignore_case=0
+	local rel=0 fuzzy=0 ignore_case=0 null_sep=0
 	while (( $# > 0 )); do
 		case "$1" in
-			--rel)           rel=1; shift ;;
-			-f|--fuzzy)      fuzzy=1; shift ;;
+			--rel)            rel=1; shift ;;
+			-f|--fuzzy)       fuzzy=1; shift ;;
 			-i|--ignore-case) ignore_case=1; shift ;;
-			--)              shift; break ;;
+			-0|--null)        null_sep=1; shift ;;
+			--)               shift; break ;;
 			-*)
 				builtin printf 'FATAL: libsh locate: unknown option "%s"\n' "$1" >&2
 				return 1
@@ -218,7 +219,7 @@ _libsh_locate() {
 	done
 
 	if [[ $# -ne 1 || -z "${1:-}" ]]; then
-		builtin printf 'Usage: libsh locate [--rel] [-f|--fuzzy] [-i|--ignore-case] <asset_or_module>\n' >&2
+		builtin printf 'Usage: libsh locate [--rel] [-f|--fuzzy] [-i|--ignore-case] [-0|--null] <asset_or_module>\n' >&2
 		return 1
 	fi
 
@@ -254,10 +255,14 @@ _libsh_locate() {
 				fi
 				if (( matched )); then
 					seen_rel["$rel_path"]=1
-					if _libsh_resolve_path canon "$file"; then
-						builtin printf '%s\n' "$canon"
-						found=1
-					fi
+                    if _libsh_resolve_path canon "$file"; then
+                        if (( null_sep )); then
+                            builtin printf '%s\0' "$canon"
+                        else
+                            builtin printf '%s\n' "$canon"
+                        fi
+                        found=1
+                    fi
 				fi
 			done < <(command find -L "$search_dir" -type f ! -name '.*' -print0 | LC_ALL=C command sort -z)
 		done
@@ -289,7 +294,11 @@ _libsh_locate() {
 		_libsh_find_lib target "$req" 1 || return 2
 	fi
 
-	builtin printf '%s\n' "$target"
+    if (( null_sep )); then
+        builtin printf '%s\0' "$target"
+    else
+        builtin printf '%s\n' "$target"
+    fi
 }
 
 # Internal helper: check physical/stem cache, warn on cross-extension collision, and source
@@ -674,13 +683,21 @@ _libsh_list_is_visible() {
 
 # Print all loaded libraries in exact chronological load order
 _libsh_list_loaded() {
-	local recurse="${1:-0}"; shift || true
+	local recurse="${1:-0}" null_sep="${2:-0}"
+	shift 2 || true
 	local target=""
 	local -a visible=()
 	for target in "${_LIBSH_LOAD_ORDER[@]}"; do
 		_libsh_list_is_visible "$target" "$recurse" "$@" || continue
 		visible+=("$target")
 	done
+
+	if (( null_sep )); then
+		for target in "${visible[@]}"; do
+			builtin printf '%s\0' "$target"
+		done
+		return 0
+	fi
 
 	builtin printf 'Loaded libraries (%d):\n' "${#visible[@]}"
 	for target in "${visible[@]}"; do
@@ -761,10 +778,11 @@ _libsh_list_paths() {
 }
 
 _libsh_list() {
-	local recurse=0
+	local recurse=0 null_sep=0
 	while (( $# > 0 )); do
 		case "$1" in
 			-r|--recurse) recurse=1; shift ;;
+			-0|--null)    null_sep=1; shift ;;
 			--)           shift; break ;;
 			-*)
 				builtin printf 'libsh list: unknown option: %s\n' "$1" >&2
@@ -775,7 +793,7 @@ _libsh_list() {
 	done
 
 	if [[ $# -eq 0 ]]; then
-		builtin printf 'Usage: libsh list [-r|--recurse] <.|sourced|loaded|tree|paths|all>... [module_or_prefix...]\n' >&2
+		builtin printf 'Usage: libsh list [-r|--recurse] [-0|--null] <.|sourced|loaded|tree|paths|all>... [module_or_prefix...]\n' >&2
 		return 1
 	fi
 
@@ -796,12 +814,22 @@ _libsh_list() {
 		return 1
 	fi
 
+	if (( null_sep )); then
+		local cmd=""
+		for cmd in "${resolved_cmds[@]}"; do
+			if [[ "$cmd" != "loaded" ]]; then
+				builtin printf 'FATAL: libsh list: -0|--null is only supported with .|sourced|loaded\n' >&2
+				return 1
+			fi
+		done
+	fi
+
 	local first=1 cmd=""
 	for cmd in "${resolved_cmds[@]}"; do
-		(( first )) || builtin printf '\n'
+		(( first || null_sep )) || builtin printf '\n'
 		first=0
 		case "$cmd" in
-			loaded) _libsh_list_loaded "$recurse" "${filters[@]}" ;;
+			loaded) _libsh_list_loaded "$recurse" "$null_sep" "${filters[@]}" ;;
 			tree)   _libsh_list_tree "$recurse" "${filters[@]}" ;;
 			paths)  _libsh_list_paths "$recurse" "${filters[@]}" ;;
 		esac
@@ -1119,13 +1147,15 @@ _libsh_usage() {
 #     if not found, failure if load error) with `-o|--optional|--if-exists`).
 #   - `locate`: Resolve an asset or module path across `LIBSH_PATH` (or `--rel` to caller); with
 #     `-f`|`--fuzzy` prints substring-matching non-hidden paths across LIBSH_PATH, one per line,
-#     respecting shadow precedence (add `-i`|`--ignore-case` for case-insensitive matching).
+#     respecting shadow precedence (add `-i`|`--ignore-case` for case-insensitive matching);
+#     use `-0|--null` for null-terminated output compatible with `xargs -0`.
 #   - `guard`: Zero-fork include guard (`libsh guard && return 0`).
 #   - `reload`: Hot-reload core (`--core`|`libsh`), a single library (`<lib>`), or core
 #     followed by all loaded libraries (`--all`), setting `LIBSH_DIRTY=1`.
 #   - `list` (`ls`): Print loaded files in load order (`.`|`sourced`), dependency edges (`tree`),
 #     or `LIBSH_PATH` origins and shadowed overrides (`paths`); accepts multiple subcommands
-#     or `all` plus optional module/library prefixes; flat by default, recursive with `-r|--recurse`.
+#     or `all` plus optional module/library prefixes; flat by default, recursive with `-r|--recurse`;
+#     use `-0|--null` for null-terminated output compatible with `xargs -0`.
 #   - `install` / `uninstall`: Install or remove components (`all`, `core`, `zudio`, `fob`)
 #     under `--prefix` (default `~/.local`) and `--destdir`, tracking `# libsh-env:`,
 #     `# version:`, and `# components:` in `.libsh-manifest` and requiring `-f|--force` on downgrades.
@@ -1147,7 +1177,7 @@ _libsh_usage() {
 #   , install -f --prefix ~/.local all
 #
 # @arg $1 string Subcommand: `source` (`.`), `locate`, `guard`, `reload`, `list` (`ls`), `install`, `uninstall`, `env`, `status`, `help`, or `version` (`--version`, `-V`).
-# @arg $@ any Subcommand flags (`-r|--recurse`, `--rel`, `-o|--optional|--if-exists`, `-f|--fuzzy`, `-i|--ignore-case`, `--all`, `--prefix`, `--destdir`, `-f|--force`, `-n|--dry-run`, `-q|--quiet`, `--help`, `--version`) and target arguments.
+# @arg $@ any Subcommand flags (`-r|--recurse`, `--rel`, `-o|--optional|--if-exists`, `-f|--fuzzy`, `-i|--ignore-case`, `-0|--null`, `--all`, `--prefix`, `--destdir`, `-f|--force`, `-n|--dry-run`, `-q|--quiet`, `--help`, `--version`) and target arguments.
 #
 # @stdout Canonical file path for `locate`, version string for `version`, dependency output for `list`, runtime summary for `status`, `KEY=VALUE` pairs for `env`, or install/uninstall summary.
 # @stderr Usage hints, missing-module diagnostics, downgrade refusal errors, `libsh-env` redirect warnings, or circular dependency chains on error.

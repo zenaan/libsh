@@ -326,15 +326,29 @@ assert_contains "9f-2. libsh ls . <prefix> includes sibling helpers inside <pref
 if [[ "$out_pfx_exact" == *"core/msg.bash"* ]]; then
 	assert_eq "9f-3. libsh ls . <prefix> excludes libraries outside <prefix>" "filtered" "leaked-core-msg"
 else
-	assert_eq "9f-3. libsh ls . <prefix> excludes libraries outside <prefix>" "filtered" "filtered"
+	assert_eq "9f-4. libsh ls . <prefix> excludes libraries outside <prefix>" "filtered" "filtered"
 fi
 
 out_pfx_shallow="$(LIBSH_HOME="$SANDBOX/proj" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , . core/msg media/audio/dsp/eq; libsh ls . media')"
 if [[ "$out_pfx_shallow" == *"media/audio/dsp/eq.bash"* ]]; then
-	assert_eq "9g. libsh ls . <parent_prefix> omits deeper sub-modules without -r" "shallow-only" "recursed-under-prefix"
+	assert_eq "9g-1. libsh ls . <parent_prefix> omits deeper sub-modules without -r" "shallow-only" "recursed-under-prefix"
 else
-	assert_eq "9g. libsh ls . <parent_prefix> omits deeper sub-modules without -r" "shallow-only" "shallow-only"
+	assert_eq "9g-2. libsh ls . <parent_prefix> omits deeper sub-modules without -r" "shallow-only" "shallow-only"
 fi
+
+# Test 9i & 9j: `libsh list -0|--null` emits raw NUL-delimited paths without headers
+out_ls_nul="$(LIBSH_HOME="$SANDBOX/proj" bash -c '
+	. "'"$SANDBOX"'/proj/libsh.bash"
+	, . core/msg core/utils
+	mapfile -d "" -t items < <(libsh ls -0 loaded)
+	printf "N=%d|0=%s|1=%s\n" "${#items[@]}" "${items[0]##*/}" "${items[1]##*/}"
+')"
+assert_eq "9i. libsh ls -0 loaded emits raw NUL-delimited paths without headers" \
+	"N=2|0=msg.bash|1=utils.bash" "$out_ls_nul"
+
+rc=0
+bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh ls -0 tree' >/dev/null 2>&1 || rc=$?
+assert_eq "9j. libsh ls -0 rejects non-loaded subcommands (tree/paths) with code 1" "1" "$rc"
 
 out_pfx_rec="$(LIBSH_HOME="$SANDBOX/proj" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , . core/msg media/audio/dsp/eq; libsh ls -r . media')"
 assert_contains "9h. libsh ls -r . <parent_prefix> includes nested sub-modules under <parent_prefix>" "media/audio/dsp/eq.bash" "$out_pfx_rec"
@@ -410,6 +424,15 @@ assert_eq "16j. libsh locate -f -i matches case-insensitively" "$SANDBOX/ext_lib
 rc=0
 bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , locate --rel -f fob-out.py' >/dev/null 2>&1 || rc=$?
 assert_eq "16k. libsh locate rejects combining --rel and -f|--fuzzy with code 1" "1" "$rc"
+
+# Test 16l: `libsh locate -0|--null` emits NUL-terminated paths for mapfile -d ""
+out_loc_nul="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '
+	. "'"$SANDBOX"'/proj/libsh.bash"
+	mapfile -d "" -t matches < <(libsh locate -0 --fuzzy utils)
+	printf "N=%d|0=%s|1=%s\n" "${#matches[@]}" "${matches[0]}" "${matches[1]}"
+')"
+assert_eq "16l. libsh locate -0 -f emits NUL-terminated paths for mapfile -d ''" \
+	"N=2|0=$SANDBOX/proj/lib/audio/utils.bash|1=$SANDBOX/proj/lib/core/utils.bash" "$out_loc_nul"
 
 # Test 17: Directory module sourcing (flat & -r|--recurse)
 out="$(TEST_DIR_MOD=1 "$SANDBOX/proj/bin/app.bash" 2>&1)" || true
