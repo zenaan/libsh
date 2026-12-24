@@ -119,6 +119,8 @@ The following scripts in `bin/` are repository development and CI utilities (not
 ./bin/check-libsh reuse
 ```
 
+> **Tip (`-F` | `--fast`):** Pass `-F` (`./bin/check-libsh test -F`) during active local editing to run all test suites in a single shared Bash process with a combined summary. Keep the default isolated-process mode (`./bin/check-libsh --staged --strict`) for pre-commit hooks and CI so each suite runs in a clean shell.
+
 ### `bin/shellcheck` — LibSH-Aware Static Linter Wrapper
 * **Unified Shadow Hierarchy & Exact Line Numbers:** Builds a single shadow directory in `$TMPDIR`, walks `LIBSH_PATH` left-to-right, and expands `libsh` / `,` imports into single-line `. "..."` statements via `awk` so ShellCheck reports exact line numbers across transitive imports (`app -> libA -> libB`).
 * **Editor Integration:** Point your editor's `shellcheck.executablePath` setting to `bin/shellcheck` (supports unsaved buffers via `-` and `-f json1` / `-f gcc`).
