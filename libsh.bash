@@ -812,11 +812,12 @@ _libsh_install() {
 	fi
 
 	if (( want_core )); then
-		_inst_file 0644 "${LIBSH_HOME}/libsh.bash" "${share_dir}/libsh.bash" || return 1
-		_inst_file 0755 "${LIBSH_HOME}/bin/libsh-env" "${bin_dir}/libsh-env" || return 1
-		_inst_tree 0644 "${LIBSH_HOME}/lib"      "${share_dir}/lib"        || return 1
-		_inst_tree 0644 "${LIBSH_HOME}/LICENSES" "${share_dir}/LICENSES"   || return 1
-		_inst_tree 0644 "${LIBSH_HOME}/docs"     "${share_dir}/docs"       || return 1
+		_inst_file 0644 "${LIBSH_HOME}/libsh.bash" "${share_dir}/libsh.bash"       || return 1
+		_inst_file 0755 "${LIBSH_HOME}/bin/libsh-env" "${bin_dir}/libsh-env"       || return 1
+		_inst_tree 0644 "${LIBSH_HOME}/lib"      "${share_dir}/lib"                || return 1
+		_inst_tree 0644 "${LIBSH_HOME}/LICENSES" "${share_dir}/LICENSES"           || return 1
+		_inst_tree 0644 "${LIBSH_HOME}/docs"     "${share_dir}/docs"               || return 1
+        _inst_tree 0644 "${LIBSH_HOME}/etc/templates" "${share_dir}/etc/templates" || return 1
 		if [[ -r "${LIBSH_HOME}/etc/libsh.bash-completions" ]]; then
 			_inst_file 0644 "${LIBSH_HOME}/etc/libsh.bash-completions" "${share_dir}/etc/libsh.bash-completions" || return 1
 		fi

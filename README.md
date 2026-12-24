@@ -45,7 +45,7 @@ LibSH keeps its core deliberately minimal, providing the three essential primiti
 
 ## Quick Install
 
-Clone the repository and install **core** (which installs `libsh.bash`, `lib/`, `docs/`, completions, `etc/libsh.bashrc`, and `libsh-env`) or **all** (which also installs the bundled audio utilities) into `~/.local` by default:
+Clone the repository and install **core** (which installs `libsh.bash`, `lib/`, `docs/`, `etc/templates/`, completions, `etc/libsh.bashrc`, and `libsh-env`) or **all** (which also installs the bundled audio utilities) into `~/.local` by default:
 
 ```bash
 git clone https://github.com/zenaan/libsh

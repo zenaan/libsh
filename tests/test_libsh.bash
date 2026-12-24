@@ -390,6 +390,7 @@ printf '#!/usr/bin/env bash\nLIBSH_ENV_VERSION="0.6.1"\necho libsh-env-installed
 printf '#!/usr/bin/env bash\necho zudio-installed-ok\n' > "$SANDBOX/proj/bin/zudio"
 printf '#!/usr/bin/env bash\necho fob-installed-ok\n'   > "$SANDBOX/proj/bin/fob"
 chmod +x "$SANDBOX/proj/bin/libsh-env" "$SANDBOX/proj/bin/zudio" "$SANDBOX/proj/bin/fob"
+mkdir -p "$SANDBOX/proj/etc/templates" && printf '#!/usr/bin/env bash\n' > "$SANDBOX/proj/etc/templates/app-script-template.bash"
 
 # 19a. Dry-run does not create files
 out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh install --dry-run --prefix "'"$SANDBOX"'/prefix" core' 2>&1)"
@@ -404,6 +405,8 @@ assert_contains "19c-msg. Fresh install message includes libsh-env, LibSH versio
 assert_eq "19c. DESTDIR+PREFIX installs zudio executable" "yes" "$([[ -x "$SANDBOX/stage/opt/libsh/bin/zudio" ]] && echo yes || echo no)"
 assert_eq "19d. Component filter omits unselected fob binary" "no" "$([[ -e "$SANDBOX/stage/opt/libsh/bin/fob" ]] && echo yes || echo no)"
 assert_eq "19e. Core library installed under share/libsh" "yes" "$([[ -r "$SANDBOX/stage/opt/libsh/share/libsh/libsh.bash" ]] && echo yes || echo no)"
+assert_eq "19e-templates. Template(s) installed under share/libsh/etc/templates" "yes" \
+	"$([[ -r "$SANDBOX/stage/opt/libsh/share/libsh/etc/templates/app-script-template.bash" ]] && echo yes || echo no)"
 src_mtime="$(date -u -r "$SANDBOX/proj/libsh.bash" +%s)"
 dst_mtime="$(date -u -r "$SANDBOX/stage/opt/libsh/share/libsh/libsh.bash" +%s)"
 assert_eq "19e-mtime. Installed files preserve source modification timestamps" "$src_mtime" "$dst_mtime" 
@@ -414,6 +417,8 @@ assert_contains "19f-env. Manifest records libsh-env version header" "# libsh-en
 assert_contains "19f-ver. Manifest records version header" "# version: ${cur_ver}" "$manifest_content"
 assert_contains "19f-comp. Manifest records components header" "# components: core zudio" "$manifest_content"
 assert_contains "19f. Manifest records target path without DESTDIR" "/opt/libsh/bin/zudio" "$manifest_content"
+assert_contains "19f-templates. Manifest records installed template path" \
+	"/opt/libsh/share/libsh/etc/templates/app-script-template.bash" "$manifest_content"
 
 # 19g. Installed zudio resolves share/libsh/libsh.bash via relative bootstrap with LIBSH_HOME unset
 out="$(env -u LIBSH_HOME -u LIBSH_PATH "$SANDBOX/stage/opt/libsh/bin/zudio" 2>&1)"
