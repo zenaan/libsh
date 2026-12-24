@@ -10,26 +10,28 @@ set -euo pipefail   # for the spectrum
 # with in-repo bootstrap included as a commented-out block for apps distributed
 # inside a LibSH checkout.
 
-# Bootstrap installed LibSH (checks LIBSH_HOME, XDG_DATA_HOME, /usr/local/share, /opt)
+# Bootstrap installed LibSH (checks LIBSH_HOME, XDG_DATA_HOME, /usr/local/share, /opt, /usr/share)
 # shellcheck source=/dev/null
 . "${LIBSH_HOME:-${XDG_DATA_HOME:-${HOME:+$HOME/.local/share}}/libsh}/libsh.bash" 2>/dev/null \
 	|| . "/usr/local/share/libsh/libsh.bash" 2>/dev/null \
-	|| . "/opt/libsh/libsh.bash" \
+	|| . "/opt/libsh/libsh.bash" 2>/dev/null \
 	|| . "/usr/share/libsh/libsh.bash" 2>/dev/null \
 	|| { printf 'FATAL: unable to locate libsh.bash\n' >&2; exit 1; }
 
 # Alternative: for apps in `bin/` inside a LibSH repo or FHS prefix (`<prefix>/bin` + `<prefix>/share/libsh`):
-# _self="${BASH_SOURCE[0]}"
-# [[ -L "$_self" ]] && _self="$(readlink -f -- "$_self")"
-# [[ "$_self" != */* ]] && _self="./$_self"
-# if [[ -r "${_self%/*}/../libsh.bash" ]]; then
-# 	. "${_self%/*}/../libsh.bash"
-# elif [[ -r "${_self%/*}/../share/libsh/libsh.bash" ]]; then
-# 	. "${_self%/*}/../share/libsh/libsh.bash"
-# else
-# 	printf 'FATAL: unable to locate libsh.bash\n' >&2; exit 1
-# fi
-# unset _self
+#_self="${BASH_SOURCE[0]}"
+#[[ -L "$_self" ]] && _self="$(command readlink -f -- "$_self")"
+#[[ "$_self" != */* ]] && _self="./$_self"
+#if [[ -r "${_self%/*}/../libsh.bash" ]]; then
+#	. "${_self%/*}/../libsh.bash"
+#elif [[ -r "${_self%/*}/../share/libsh/libsh.bash" ]]; then
+#	# shellcheck source=/dev/null
+#	. "${_self%/*}/../share/libsh/libsh.bash"
+#else
+#	printf 'FATAL: unable to locate libsh.bash\n' >&2
+#	exit 1
+#fi
+#unset _self
 
 #, . core/msg core/trap           # idiomatic form
 libsh source core/msg core/trap   # canonical form

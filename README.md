@@ -209,7 +209,25 @@ msg_info "Starting cool encoder" "v1.0"
 
 ---
 
-### 4. Composable Cleanup Traps (`core/trap`)
+### 4. Bundled Repo & FHS Prefix Apps (`bin/`)
+For executables shipped inside a LibSH checkout (`<repo>/bin/<app>`) or installed into an FHS prefix (`<prefix>/bin/<app>` + `<prefix>/share/libsh`), resolve `libsh.bash` relative to `${BASH_SOURCE[0]}` (see [`etc/templates/app-script-template.bash`](etc/templates/app-script-template.bash) for a complete starter template):
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+
+_self="\${BASH_SOURCE[0]}"
+[[ -L "\(_self" ]] && _self="\)(command readlink -f -- "\$_self")"
+[[ "\(_self" != */* ]] && _self="./\)_self"
+_libsh_boot="\${_self%/*}/../libsh.bash"
+[[ -r "\(_libsh_boot" ]] \vert{}\vert{} _libsh_boot="\){_self%/*}/../share/libsh/libsh.bash"
+. "\$_libsh_boot" && unset _self _libsh_boot
+
+, . core/msg core/trap
+
+---
+
+### 5. Composable Cleanup Traps (`core/trap`)
 In Bash, setting `trap 'cleanup_a' EXIT` followed later by `trap 'cleanup_b' EXIT` silently overwrites the first handler. `core/trap` provides a LIFO (last-in, first-out) cleanup stack with automatic `INT`/`TERM` signal forwarding:
 
 ```bash
@@ -229,7 +247,7 @@ msg_error "Well well," "well, how the things," "cool..."
 
 ---
 
-### 5. Writing Your Own Library Modules
+### 6. Writing Your Own Library Modules
 > **Terminology:** In LibSH, a **library** is a single `.bash` or `.sh` file (e.g., `core/msg`), whereas a **module** is a directory of libraries (e.g., `core`, `audio`).
 
 Place `libsh guard && return 0` at the top of every library file so it can never be parsed twice. Use `libsh source` for public cross-folder modules and `libsh source --rel` for private sibling helpers (`_helper.bash`):

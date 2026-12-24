@@ -20,6 +20,7 @@
 
 _libsh_etc_dir="${BASH_SOURCE[0]}"
 [[ "$_libsh_etc_dir" != */* ]] && _libsh_etc_dir="./$_libsh_etc_dir"
+[[ -L "$_libsh_etc_dir" ]] && _libsh_etc_dir="$(command readlink -f -- "$_libsh_etc_dir")"  # handle symlinked .bashrc
 _libsh_etc_dir="${_libsh_etc_dir%/*}"
 [[ "$_libsh_etc_dir" == -* ]] && _libsh_etc_dir="./$_libsh_etc_dir"
 _libsh_etc_dir="$(unset CDPATH; builtin cd -P "$_libsh_etc_dir" >/dev/null 2>&1 && printf '%s\n' "$PWD")"

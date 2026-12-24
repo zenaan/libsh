@@ -56,9 +56,9 @@ if [[ "${LIBSH_DIRTY:-0}" == "1" ]]; then
 fi
 
 set -euo pipefail
-unset LIBSH_HOME LIBSH_PATH  # this script applies only to its own repo
 
 # Bootstrap libsh relative to this executable (supports symlinks and $PATH)
+unset LIBSH_HOME LIBSH_PATH  # this script applies only to its own repo
 _self="${BASH_SOURCE[0]}"
 [[ -L "$_self" ]] && _self="$(readlink -f -- "$_self")"
 [[ "$_self" != */* ]] && _self="./$_self"
@@ -68,7 +68,7 @@ _self="${BASH_SOURCE[0]}"
 
 libsh source core/msg core/trap vcs/ignore
 
-msg_cmd "LIBSH_HOME=$LIBSH_HOME LIBSH_PATH=$LIBSH_PATH"
+msg_info "LIBSH_HOME=$LIBSH_HOME LIBSH_PATH=$LIBSH_PATH"
 
 run_tests() {
 	local root_dir="${1:-$LIBSH_HOME}"

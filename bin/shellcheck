@@ -31,13 +31,13 @@
 set -euo pipefail
 
 # Locate real shellcheck binary (skipping this wrapper)
-_self="$(readlink -f -- "${BASH_SOURCE[0]}")"
+_self="$(command readlink -f -- "${BASH_SOURCE[0]}")"
 LIBSH_HOME="${LIBSH_HOME:-${_self%/*/*}}"
 LIBSH_PATH="${LIBSH_PATH:-$LIBSH_HOME/lib}"
 
 REAL_SC=""
 while IFS= read -r _cand; do
-	_cand="$(readlink -f -- "$_cand")"
+	_cand="$(command readlink -f -- "$_cand")"
 	if [[ "$_cand" != "$_self" ]]; then
 		REAL_SC="$_cand"
 		break
@@ -235,7 +235,7 @@ for t in "${targets[@]}"; do
 		has_stdin=1
 		mapped_targets+=("-")
 	elif [[ -f "$t" ]]; then
-		abs_t="$(readlink -f -- "$t")"
+		abs_t="$(command readlink -f -- "$t")"
 		rel_t="${abs_t#"$LIBSH_HOME"/}"
 		[[ "$rel_t" == "$abs_t" ]] && rel_t="external/${abs_t#/}"
 		if [[ ! -e "$SHADOW_DIR/$rel_t" || "$rel_t" == "libsh.bash" ]]; then

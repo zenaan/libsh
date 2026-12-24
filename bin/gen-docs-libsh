@@ -29,11 +29,11 @@
 # @exitcode 1 Missing `shdoc`, unknown option, or stale documentation detected.
 
 set -euo pipefail
-unset LIBSH_HOME LIBSH_PATH  # this script applies only to its own repo
 
 # Bootstrap libsh relative to this executable (supports symlinks and $PATH)
+unset LIBSH_HOME LIBSH_PATH  # this script applies only to its own repo
 _self="${BASH_SOURCE[0]}"
-[[ -L "$_self" ]] && _self="$(readlink -f -- "$_self")"
+[[ -L "$_self" ]] && _self="$(command readlink -f -- "$_self")"
 [[ "$_self" != */* ]] && _self="./$_self"
 . "${_self%/*}/../libsh.bash" && unset _self
 
