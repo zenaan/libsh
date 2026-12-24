@@ -1214,10 +1214,304 @@ _libsh_status() {
 	builtin printf "Hint: run 'libsh-env status' for bootstrap mode and saved state.\n"
 }
 
+# Parse file-level and (when full=1) function-level shdoc annotations in pure Bash (zero forks).
+# Populates nameref or global arrays:
+#   _LIBSH_DOC_FILE:        @file value (or basename fallback)
+#   _LIBSH_DOC_BRIEF:       @brief one-liner
+#   _LIBSH_DOC_DESC:        @description block
+#   _LIBSH_DOC_FUNCS:       ordered list of discovered function names
+#   _LIBSH_DOC_FUNC_DESC:   fn -> @description
+#   _LIBSH_DOC_FUNC_ARGS:   fn -> newline-separated @arg lines
+#   _LIBSH_DOC_FUNC_OUT:    fn -> @stdout / @stderr lines
+#   _LIBSH_DOC_FUNC_EXIT:   fn -> newline-separated @exitcode lines
+_libsh_parse_doc() {
+	local file="$1"
+	local full="${2:-0}"
+	local include_private="${3:-0}"
+
+	_LIBSH_DOC_FILE=""
+	_LIBSH_DOC_BRIEF=""
+	_LIBSH_DOC_DESC=""
+	_LIBSH_DOC_FUNCS=()
+	unset _LIBSH_DOC_FUNC_DESC _LIBSH_DOC_FUNC_ARGS _LIBSH_DOC_FUNC_OUT _LIBSH_DOC_FUNC_EXIT
+	declare -gA _LIBSH_DOC_FUNC_DESC=()
+	declare -gA _LIBSH_DOC_FUNC_ARGS=()
+	declare -gA _LIBSH_DOC_FUNC_OUT=()
+	declare -gA _LIBSH_DOC_FUNC_EXIT=()
+
+	[[ -r "$file" ]] || return 1
+
+	local line="" stripped="" rest="" cur_tag=""
+	local in_header=1
+	local buf_desc="" buf_args="" buf_out="" buf_exit="" buf_tag=""
+	local fn_name=""
+
+	while IFS= builtin read -r line || [[ -n "$line" ]]; do
+		# Trim leading whitespace
+		stripped="${line#"${line%%[![:space:]]*}"}"
+
+		if [[ "$stripped" == \#* ]]; then
+			# Strip leading '#' and at most one optional space
+			stripped="${stripped#\#}"
+			[[ "$stripped" == " "* ]] && stripped="${stripped# }"
+
+			if (( in_header )); then
+				case "$stripped" in
+					@file\ *)
+						_LIBSH_DOC_FILE="${stripped#@file }"
+						cur_tag=""
+						;;
+					@brief\ *)
+						_LIBSH_DOC_BRIEF="${stripped#@brief }"
+						cur_tag="brief"
+						;;
+					@description\ *)
+						_LIBSH_DOC_DESC="${stripped#@description }"
+						cur_tag="desc"
+						;;
+					@description)
+						cur_tag="desc"
+						;;
+					@*)
+						cur_tag=""
+						;;
+					*)
+						if [[ "$cur_tag" == "desc" && -n "$stripped" ]]; then
+							_LIBSH_DOC_DESC+="${_LIBSH_DOC_DESC:+ }${stripped}"
+						elif [[ "$cur_tag" == "brief" && -n "$stripped" ]]; then
+							_LIBSH_DOC_BRIEF+=" ${stripped}"
+						fi
+						;;
+				esac
+			else
+				case "$stripped" in
+					@description\ *)
+						rest="${stripped#@description }"
+						buf_desc+="${buf_desc:+ }${rest}"
+						buf_tag="desc"
+						;;
+					@description)
+						buf_tag="desc"
+						;;
+					@arg\ *)
+						rest="${stripped#@arg }"
+						buf_args+="${buf_args:+$'\n'}${rest}"
+						buf_tag="arg"
+						;;
+					@stdout\ *)
+						rest="${stripped#@stdout }"
+						buf_out+="${buf_out:+$'\n'}stdout: ${rest}"
+						buf_tag="out"
+						;;
+					@stderr\ *)
+						rest="${stripped#@stderr }"
+						buf_out+="${buf_out:+$'\n'}stderr: ${rest}"
+						buf_tag="out"
+						;;
+					@exitcode\ *)
+						rest="${stripped#@exitcode }"
+						buf_exit+="${buf_exit:+$'\n'}${rest}"
+						buf_tag="exit"
+						;;
+					@*)
+						buf_tag=""
+						;;
+					*)
+						if [[ "$buf_tag" == "desc" && -n "$stripped" ]]; then
+							buf_desc+="${buf_desc:+ }${stripped}"
+						fi
+						;;
+				esac
+			fi
+			continue
+		fi
+
+		# Blank line: ends header block if @brief/@description was seen, resets function doc buffer
+		if [[ -z "$stripped" ]]; then
+			if (( in_header )) && [[ -n "$_LIBSH_DOC_FILE" || -n "$_LIBSH_DOC_BRIEF" || -n "$_LIBSH_DOC_DESC" ]]; then
+				in_header=0
+			fi
+			buf_desc="" buf_args="" buf_out="" buf_exit="" buf_tag=""
+			continue
+		fi
+
+		# Any non-comment, non-blank line exits the file header
+		in_header=0
+
+		# Match function definition: `name() {` or `function name {` or `function name() {`
+		fn_name=""
+		if [[ "$stripped" =~ ^([a-zA-Z0-9_,-]+)[[:space:]]*\(\) ]]; then
+			fn_name="${BASH_REMATCH[1]}"
+		elif [[ "$stripped" =~ ^function[[:space:]]+([a-zA-Z0-9_,-]+) ]]; then
+			fn_name="${BASH_REMATCH[1]}"
+		fi
+
+		if [[ -n "$fn_name" ]]; then
+			if (( include_private )) || [[ "$fn_name" != _* ]]; then
+				_LIBSH_DOC_FUNCS+=("$fn_name")
+				if (( full )); then
+					[[ -n "$buf_desc" ]] && _LIBSH_DOC_FUNC_DESC["$fn_name"]="$buf_desc"
+					[[ -n "$buf_args" ]] && _LIBSH_DOC_FUNC_ARGS["$fn_name"]="$buf_args"
+					[[ -n "$buf_out" ]]  && _LIBSH_DOC_FUNC_OUT["$fn_name"]="$buf_out"
+					[[ -n "$buf_exit" ]] && _LIBSH_DOC_FUNC_EXIT["$fn_name"]="$buf_exit"
+				fi
+			fi
+		fi
+
+		buf_desc="" buf_args="" buf_out="" buf_exit="" buf_tag=""
+	done < "$file"
+
+	[[ -z "$_LIBSH_DOC_FILE" ]] && _LIBSH_DOC_FILE="${file##*/}"
+	return 0
+}
+
+# Print module or library metadata and shdoc documentation.
+# Usage: libsh doc|info [-v|--verbose|--full] [-a|--all] [--rel] <module_or_lib_or_file>
+_libsh_info() {
+	local full=0 include_private=0 rel=0
+	local -a args=()
+
+	while (( $# > 0 )); do
+		case "$1" in
+			-v|--verbose|--full) full=1; shift ;;
+			-a|--all)            include_private=1; shift ;;
+			--rel)               rel=1; shift ;;
+			help|--help|-h)
+				builtin printf 'Usage: libsh doc|info [-v|--verbose|--full] [-a|--all] [--rel] <module_or_lib>\n' >&2
+				return 0
+				;;
+			--) shift; args+=("$@"); break ;;
+			-*)
+				builtin printf 'FATAL: libsh info: unknown option "%s"\n' "$1" >&2
+				return 1
+				;;
+			*) args+=("$1"); shift ;;
+		esac
+	done
+
+	if [[ ${#args[@]} -ne 1 || -z "${args[0]:-}" ]]; then
+		builtin printf 'Usage: libsh doc|info [-v|--verbose|--full] [-a|--all] [--rel] <module_or_lib>\n' >&2
+		return 1
+	fi
+
+	local req="${args[0]}"
+	local target="" is_dir=0 caller_file=""
+
+	if (( rel )); then
+		local bash_source=""
+		_libsh_caller bash_source
+		if [[ "$bash_source" == "<main>" ]]; then
+			builtin printf 'FATAL: libsh info --rel cannot be used from an interactive shell.\n' >&2
+			return 1
+		fi
+		_libsh_resolve_path caller_file "$bash_source" || return
+		local base="${caller_file%/*}/${req}"
+		if [[ -d "$base" ]]; then
+			target="$base"
+			is_dir=1
+		elif [[ -r "$base" ]]; then
+			_libsh_resolve_path target "$base" || return
+		elif [[ "${req##*/}" != *.* && -r "${base}.bash" ]]; then
+			_libsh_resolve_path target "${base}.bash" || return
+		elif [[ "${req##*/}" != *.* && -r "${base}.sh" ]]; then
+			_libsh_resolve_path target "${base}.sh" || return
+		else
+			builtin printf 'FATAL: libsh info: cannot locate "%s"\n' "$req" >&2
+			return 2
+		fi
+	elif [[ "$req" == "libsh" || "$req" == "libsh.bash" ]]; then
+		target="${LIBSH_HOME}/libsh.bash"
+		if [[ ! -r "$target" ]]; then
+			builtin printf 'FATAL: libsh info: cannot locate "%s"\n' "$target" >&2
+			return 2
+		fi
+    elif _libsh_find_lib target "$req" 1 && [[ ! -d "$target" ]]; then
+		is_dir=0
+	elif _libsh_find_module_dir target "$req"; then
+		is_dir=1
+	else
+		builtin printf 'FATAL: libsh info: cannot locate "%s" (LIBSH_PATH=%s)\n' \
+			"$req" "${LIBSH_PATH:-<unset>}" >&2
+		return 2
+	fi
+
+	if (( is_dir )); then
+		builtin printf 'Module: %s\n' "$req"
+		builtin printf 'Path:   %s\n' "$target"
+		local -a find_opts=(-maxdepth 1)
+		(( full )) && find_opts=()
+		local -a name_filter=(! -name '.*' ! -name '_*')
+		(( include_private )) && name_filter=(! -name '.*')
+
+		local -a members=()
+		builtin mapfile -d '' -t members < <(
+			command find -L "$target" "${find_opts[@]}" -type f "${name_filter[@]}" \
+				\( -name '*.bash' -o -name '*.sh' \) -print0 | LC_ALL=C command sort -z
+		)
+
+		builtin printf 'Libraries (%d):\n' "${#members[@]}"
+		local m="" rel_m=""
+		for m in "${members[@]}"; do
+			rel_m="${m#"$target"/}"
+			_libsh_parse_doc "$m" 0 "$include_private"
+			if [[ -n "$_LIBSH_DOC_BRIEF" ]]; then
+				builtin printf '  %-24s %s\n' "$rel_m" "$_LIBSH_DOC_BRIEF"
+			else
+				builtin printf '  %s\n' "$rel_m"
+			fi
+		done
+		return 0
+	fi
+
+	_libsh_parse_doc "$target" "$full" "$include_private"
+
+	local state="not loaded"
+	if [[ "$target" == "${LIBSH_HOME}/libsh.bash" ]] || [[ -n "${_LIBSH_LOADED[$target]:-}" ]]; then
+		state="loaded"
+	fi
+
+	builtin printf 'File:   %s\n' "$_LIBSH_DOC_FILE"
+	builtin printf 'Path:   %s (%s)\n' "$target" "$state"
+	[[ -n "$_LIBSH_DOC_BRIEF" ]] && builtin printf 'Brief:  %s\n' "$_LIBSH_DOC_BRIEF"
+	if (( full )) && [[ -n "$_LIBSH_DOC_DESC" ]]; then
+		builtin printf 'Desc:   %s\n' "$_LIBSH_DOC_DESC"
+	fi
+
+	if (( ${#_LIBSH_DOC_FUNCS[@]} > 0 )); then
+		if (( ! full )); then
+			builtin printf 'Funcs:  %s\n' "${_LIBSH_DOC_FUNCS[*]}"
+		else
+			builtin printf '\nFunctions (%d):\n' "${#_LIBSH_DOC_FUNCS[@]}"
+			local fn="" line_item=""
+			for fn in "${_LIBSH_DOC_FUNCS[@]}"; do
+				builtin printf '  %s()\n' "$fn"
+				if [[ -n "${_LIBSH_DOC_FUNC_DESC[$fn]:-}" ]]; then
+					builtin printf '    %s\n' "${_LIBSH_DOC_FUNC_DESC[$fn]}"
+				fi
+				if [[ -n "${_LIBSH_DOC_FUNC_ARGS[$fn]:-}" ]]; then
+					while IFS= builtin read -r line_item; do
+						builtin printf '    arg:  %s\n' "$line_item"
+					done <<< "${_LIBSH_DOC_FUNC_ARGS[$fn]}"
+				fi
+				if [[ -n "${_LIBSH_DOC_FUNC_OUT[$fn]:-}" ]]; then
+					while IFS= builtin read -r line_item; do
+						builtin printf '    %s\n' "$line_item"
+					done <<< "${_LIBSH_DOC_FUNC_OUT[$fn]}"
+				fi
+				if [[ -n "${_LIBSH_DOC_FUNC_EXIT[$fn]:-}" ]]; then
+					while IFS= builtin read -r line_item; do
+						builtin printf '    exit: %s\n' "$line_item"
+					done <<< "${_LIBSH_DOC_FUNC_EXIT[$fn]}"
+				fi
+			done
+		fi
+	fi
+}
+
 _libsh_usage() {
 	{
 		builtin printf 'libsh %s (GNU Bash %s)\n' "$LIBSH_VERSION" "$BASH_VERSION"
-		builtin printf 'Usage: libsh <.|source|locate|guard|reload|ls|list|status|env|install|uninstall> [sub-cmd...|args...]\n'
+		builtin printf 'Usage: libsh <.|source|guard|locate|reload|ls|list|status|env|doc|info|install|uninstall> [sub-cmd...|args...]\n'
 	} >&2
 }
 
@@ -1359,10 +1653,11 @@ libsh() {
 	shift
 	case "$subcmd" in
 		.|source)  _libsh_source "$@" ;;
-		locate)    _libsh_locate "$@" ;;
 		guard)     _libsh_guard  "$@" ;;
+		locate)    _libsh_locate "$@" ;;
 		reload)    _libsh_reload "$@" ;;
 		list|ls)   _libsh_list   "$@" ;;
+        doc|info)  _libsh_info   "$@" ;;
 		install)   _libsh_install   "$@" ;;
 		uninstall) _libsh_uninstall "$@" ;;
 		env)       _libsh_env       "$@" ;;

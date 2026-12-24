@@ -725,4 +725,50 @@ out_loc_deep="$(LIBSH_PATH="$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/lib
 assert_eq "27d. libsh locate <subpath> -r resolves nested module with extension inference" \
 	"$SANDBOX/proj/lib/media/audio/dsp/eq.bash" "$out_loc_deep"
 
+# Test 28: Module & library introspection (`libsh doc` / `libsh info`)
+cat > "$SANDBOX/proj/lib/core/documented.bash" <<'EOF'
+# @file core/documented.bash
+# @brief Documented test library for introspection.
+# @description Longer description explaining documented.bash behavior.
+
+libsh guard && return 0
+
+# @description Public greeting helper.
+# @arg $1 string Target name.
+# @stdout Formatted greeting line.
+# @exitcode 0 Always succeeds.
+doc_greet() {
+	printf 'hello %s\n' "${1:-world}"
+}
+
+_doc_internal() {
+	return 0
+}
+EOF
+
+out_doc_sum="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh doc core/documented')"
+assert_contains "28a. libsh doc prints @brief summary" "Brief:  Documented test library for introspection." "$out_doc_sum"
+assert_contains "28b. libsh doc shows not-loaded status before sourcing" "(not loaded)" "$out_doc_sum"
+assert_contains "28c. libsh doc lists public functions and hides _private functions by default" "Funcs:  doc_greet" "$out_doc_sum"
+assert_not_contains "28d. libsh doc omits _private functions without -a" "_doc_internal" "$out_doc_sum"
+
+out_doc_full="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , . core/documented; libsh info core/documented --full -a')"
+assert_contains "28e. libsh info --full shows loaded status after sourcing" "(loaded)" "$out_doc_full"
+assert_contains "28f. libsh info --full includes @description" "Desc:   Longer description explaining documented.bash behavior." "$out_doc_full"
+assert_contains "28g. libsh info --full -a includes _private functions" "_doc_internal()" "$out_doc_full"
+assert_contains "28h. libsh info --full prints function @arg metadata" "arg:  \$1 string Target name." "$out_doc_full"
+assert_contains "28i. libsh info --full prints function @exitcode metadata" "exit: 0 Always succeeds." "$out_doc_full"
+
+out_doc_core="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh doc libsh -v')"
+assert_contains "28j. libsh doc libsh -v introspects libsh.bash itself" "File:   libsh.bash" "$out_doc_core"
+assert_contains "28k. libsh doc libsh -v includes libsh() function documentation" "libsh()" "$out_doc_core"
+
+out_doc_dir="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh info core')"
+assert_contains "28l. libsh info <module_dir> lists member libraries and @brief lines" "documented.bash" "$out_doc_dir"
+assert_contains "28m. libsh info <module_dir> renders member @brief text" "Documented test library for introspection." "$out_doc_dir"
+
+rc=0
+bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh doc no/such/module' >/dev/null 2>&1 || rc=$?
+assert_eq "28n. libsh doc exits with code 2 when module is not found" "2" "$rc"
+
 test_summary
