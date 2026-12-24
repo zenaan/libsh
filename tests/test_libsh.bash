@@ -20,7 +20,7 @@ unset _SELF _TESTS_DIR _PROJECT_DIR
 
 test_parse_args "$@"
 
-EXPECTED_LIBSH_VERSION="0.4.7"
+EXPECTED_LIBSH_VERSION="0.4.8"
 
 # Create isolated temp sandbox and clean up on exit
 SANDBOX="$(mktemp -d)"
