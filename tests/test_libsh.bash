@@ -676,4 +676,36 @@ rc=0
 bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh version --min' >/dev/null 2>&1 || rc=$?
 assert_eq "25d. libsh version --min without argument exits 1" "1" "$rc"
 
+# Test 26: Position-independent options across all subcommands (`source`, `locate`, `list`, `reload`, `install`, `uninstall`, `version`)
+out_pos="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '
+	set -euo pipefail
+	. "'"$SANDBOX"'/proj/libsh.bash"
+
+	# 1. source: trailing -o and -r
+	, . core/utils missing/opt_mod -o
+	, . media -r
+	printf "SRC=%s|%s\n" "$(core_util)" "$(eq_preset)"
+
+	# 2. locate: trailing -f -i
+	printf "LOC=%s\n" "$(, locate FOB-OUT -f -i)"
+
+	# 3. list: trailing -r after subcommand & prefix
+	ls_out="$(, ls loaded media -r)"
+	[[ "$ls_out" == *"media/audio/dsp/eq.bash"* ]] && printf "LS=ok\n"
+
+	# 4. version: trailing --min
+	, version 0.1.0 --min
+	printf "VER=ok\n"
+
+	# 5. install / uninstall: trailing flags after component/manifest
+	, install core --prefix /opt/libsh --destdir "'"$SANDBOX"'/pos-stage" >/dev/null
+	, uninstall "'"$SANDBOX"'/pos-stage/opt/libsh/share/libsh/.libsh-manifest" --destdir "'"$SANDBOX"'/pos-stage" --quiet
+	printf "INST=ok\n"
+' 2>&1)"
+assert_contains "26a. source accepts trailing -o and -r flags" "SRC=ext-override-util|eq:lowpass" "$out_pos"
+assert_contains "26b. locate accepts trailing -f -i flags" "LOC=$SANDBOX/ext_lib/audio/fob-out.py" "$out_pos"
+assert_contains "26c. list accepts trailing -r flag after subcommand and prefix" "LS=ok" "$out_pos"
+assert_contains "26d. version accepts trailing --min flag" "VER=ok" "$out_pos"
+assert_contains "26e. install and uninstall accept trailing flags" "INST=ok" "$out_pos"
+
 test_summary

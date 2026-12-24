@@ -202,23 +202,24 @@ _libsh_find_lib() {
 # Locate an asset or module across LIBSH_PATH (or relative to caller with --rel,
 # or substring search across LIBSH_PATH with -f|--fuzzy).
 _libsh_locate() {
-	local rel=0 fuzzy=0 ignore_case=0 null_sep=0
+    local rel=0 fuzzy=0 ignore_case=0 null_sep=0
+	local -a args=()
 	while (( $# > 0 )); do
 		case "$1" in
 			--rel)            rel=1; shift ;;
 			-f|--fuzzy)       fuzzy=1; shift ;;
 			-i|--ignore-case) ignore_case=1; shift ;;
 			-0|--null)        null_sep=1; shift ;;
-			--)               shift; break ;;
+			--)               shift; args+=("$@"); break ;;
 			-*)
 				builtin printf 'FATAL: libsh locate: unknown option "%s"\n' "$1" >&2
 				return 1
 				;;
-			*) break ;;
+			*) args+=("$1"); shift ;;
 		esac
 	done
 
-	if [[ $# -ne 1 || -z "${1:-}" ]]; then
+	if [[ ${#args[@]} -ne 1 || -z "${args[0]:-}" ]]; then
 		builtin printf 'Usage: libsh locate [--rel] [-f|--fuzzy] [-i|--ignore-case] [-0|--null] <asset_or_module>\n' >&2
 		return 1
 	fi
@@ -228,7 +229,7 @@ _libsh_locate() {
 		return 1
 	fi
 
-	local req="$1" target=""
+	local req="${args[0]}" target=""
 
 	if (( fuzzy )); then
 		local -a search_dirs=()
@@ -388,23 +389,24 @@ _libsh_caller() {
 # Load a library file or module directory via LIBSH_HOME or LIBSH_PATH.
 # Infers .bash then .sh if omitted; sources directory modules flat or recursively (-r|--recurse).
 _libsh_source() {
-	local rel=0 recurse=0 optional=0
+    local rel=0 recurse=0 optional=0
+	local -a args=()
 
 	while (( $# > 0 )); do
 		case "$1" in
 			--rel)                     rel=1; shift ;;
 			-r|--recurse)              recurse=1; shift ;;
 			-o|--optional|--if-exists) optional=1; shift ;;
-			--)                        shift; break ;;
+			--)                        shift; args+=("$@"); break ;;
 			-*)
 				builtin printf 'FATAL: libsh source: unknown option "%s"\n' "$1" >&2
 				return 1
 				;;
-			*) break ;;
+			*) args+=("$1"); shift ;;
 		esac
 	done
 
-	if [[ $# -eq 0 ]]; then
+	if [[ ${#args[@]} -eq 0 ]]; then
 		builtin printf 'Usage: libsh source [-r|--recurse] [--rel] [-o|--optional] <library_or_module>...\n' >&2
 		return 1
 	fi
@@ -420,7 +422,7 @@ _libsh_source() {
 	fi
 
 	local req="" target="" mod_dir=""
-	for req in "$@"; do
+	for req in "${args[@]}"; do
 		if (( recurse )); then
 			if ! _libsh_find_module_dir mod_dir "$req" "$caller_file"; then
 				(( optional )) && continue
@@ -498,12 +500,34 @@ _libsh_source_rel() {
 # Reload libsh.bash core (`--core` | `libsh`), a specific library, or `--all` (core + all loaded libraries).
 # Note: Only works cleanly for libraries whose include guards and variables are not 'readonly'.
 _libsh_reload() {
-	local req="${1:-}"
+    local all=0 core=0
+	local -a args=()
 
-	if [[ -z "$req" ]]; then
+	while (( $# > 0 )); do
+		case "$1" in
+			--all)  all=1; shift ;;
+			--core) core=1; shift ;;
+			help|--help|-h)
+				builtin printf 'Usage: libsh reload <--core | libsh | <lib_name_or_path> | --all>\n' >&2
+				return 0
+				;;
+			--) shift; args+=("$@"); break ;;
+			-*)
+				builtin printf 'FATAL: libsh reload: unknown option "%s"\n' "$1" >&2
+				return 1
+				;;
+			*) args+=("$1"); shift ;;
+		esac
+	done
+
+	if (( all && (core || ${#args[@]} > 0) )) || (( core && ${#args[@]} > 0 )) || (( ! all && ! core && ${#args[@]} != 1 )); then
 		builtin printf 'Usage: libsh reload <--core | libsh | <lib_name_or_path> | --all>\n' >&2
 		return 1
 	fi
+
+	local req="${args[0]:-}"
+	(( core )) && req="--core"
+	(( all ))  && req="--all"
 
 	# Reload libsh.bash core itself in-place (and completions if interactive)
 	if [[ "$req" == "--core" || "$req" == "libsh" ]]; then
@@ -778,28 +802,29 @@ _libsh_list_paths() {
 }
 
 _libsh_list() {
-	local recurse=0 null_sep=0
+    local recurse=0 null_sep=0
+	local -a args=()
 	while (( $# > 0 )); do
 		case "$1" in
 			-r|--recurse) recurse=1; shift ;;
 			-0|--null)    null_sep=1; shift ;;
-			--)           shift; break ;;
+			--)           shift; args+=("$@"); break ;;
 			-*)
 				builtin printf 'libsh list: unknown option: %s\n' "$1" >&2
 				return 1
 				;;
-			*) break ;;
+			*) args+=("$1"); shift ;;
 		esac
 	done
 
-	if [[ $# -eq 0 ]]; then
+	if [[ ${#args[@]} -eq 0 ]]; then
 		builtin printf 'Usage: libsh list [-r|--recurse] [-0|--null] <.|sourced|loaded|tree|paths|all>... [module_or_prefix...]\n' >&2
 		return 1
 	fi
 
 	local arg=""
 	local -a resolved_cmds=() filters=()
-	for arg in "$@"; do
+	for arg in "${args[@]}"; do
 		case "$arg" in
 			.|sourced|loaded|source) resolved_cmds+=("loaded") ;;
 			tree)                    resolved_cmds+=("tree") ;;
@@ -1054,17 +1079,20 @@ _libsh_install() {
 }
 
 _libsh_uninstall() {
-	local prefix="${PREFIX:-${HOME:?HOME must be set}/.local}"
+    local prefix="${PREFIX:-${HOME:?HOME must be set}/.local}"
 	local destdir="${DESTDIR:-}"
 	local manifest="" quiet=0
+	local -a args=()
 
 	while (( $# > 0 )); do
 		case "$1" in
 			--prefix)
+				[[ -n "${2:-}" ]] || { builtin printf 'FATAL: libsh uninstall: --prefix requires a directory\n' >&2; return 1; }
 				prefix="$2"; shift 2 ;;
 			--prefix=*)
 				prefix="${1#*=}"; shift ;;
 			--destdir)
+				[[ -n "${2:-}" ]] || { builtin printf 'FATAL: libsh uninstall: --destdir requires a directory\n' >&2; return 1; }
 				destdir="$2"; shift 2 ;;
 			--destdir=*)
 				destdir="${1#*=}"; shift ;;
@@ -1073,13 +1101,21 @@ _libsh_uninstall() {
 			help|--help|-h)
 				builtin printf 'Usage: libsh uninstall [--prefix DIR] [--destdir DIR] [/path/to/.libsh-manifest]\n' >&2
 				return 0 ;;
+			--)
+				shift; args+=("$@"); break ;;
 			-*)
 				builtin printf 'FATAL: libsh uninstall: unknown option "%s"\n' "$1" >&2
 				return 1 ;;
 			*)
-				manifest="$1"; shift ;;
+				args+=("$1"); shift ;;
 		esac
 	done
+
+	if (( ${#args[@]} > 1 )); then
+		builtin printf 'Usage: libsh uninstall [--prefix DIR] [--destdir DIR] [/path/to/.libsh-manifest]\n' >&2
+		return 1
+	fi
+	manifest="${args[0]:-}"
 
 	prefix="${prefix%/}"
 	destdir="${destdir%/}"
@@ -1138,35 +1174,56 @@ _libsh_usage() {
 }
 
 _libsh_version() {
-	if [[ $# -eq 0 ]]; then
+	local has_min=0
+	local -a args=()
+
+	while (( $# > 0 )); do
+		case "$1" in
+			--min)
+				has_min=1
+				shift
+				;;
+			help|--help|-h)
+				builtin printf 'Usage: libsh version [--min <min_version>]\n' >&2
+				return 0
+				;;
+			--)
+				shift
+				args+=("$@")
+				break
+				;;
+			-*)
+				builtin printf 'FATAL: libsh version: unknown option "%s"\n' "$1" >&2
+				return 1
+				;;
+			*)
+				args+=("$1")
+				shift
+				;;
+		esac
+	done
+
+	if (( ! has_min )); then
+		if (( ${#args[@]} > 0 )); then
+			builtin printf 'Usage: libsh version [--min <min_version>]\n' >&2
+			return 1
+		fi
 		builtin printf '%s\n' "$LIBSH_VERSION"
 		return 0
 	fi
 
-	case "${1:-}" in
-		--min)
-			local req_ver="${2:-}"
-			if [[ -z "$req_ver" || $# -ne 2 ]]; then
-				builtin printf 'Usage: libsh version [--min <min_version>]\n' >&2
-				return 1
-			fi
-			[[ "$LIBSH_VERSION" == "$req_ver" ]] && return 0
-			if _libsh_ver_lt "$LIBSH_VERSION" "$req_ver"; then
-				builtin printf 'FATAL: libsh: requires LibSH >= %s (loaded: %s at %s)\n' \
-					"$req_ver" "$LIBSH_VERSION" "${LIBSH_HOME:-<unset>}" >&2
-				return 1
-			fi
-			return 0
-			;;
-		help|--help|-h)
-			builtin printf 'Usage: libsh version [--min <min_version>]\n' >&2
-			return 0
-			;;
-		*)
-			builtin printf 'FATAL: libsh version: unknown option "%s"\n' "$1" >&2
-			return 1
-			;;
-	esac
+	local req_ver="${args[0]:-}"
+	if [[ -z "$req_ver" || ${#args[@]} -ne 1 ]]; then
+		builtin printf 'Usage: libsh version [--min <min_version>]\n' >&2
+		return 1
+	fi
+	[[ "$LIBSH_VERSION" == "$req_ver" ]] && return 0
+	if _libsh_ver_lt "$LIBSH_VERSION" "$req_ver"; then
+		builtin printf 'FATAL: libsh: requires LibSH >= %s (loaded: %s at %s)\n' \
+			"$req_ver" "$LIBSH_VERSION" "${LIBSH_HOME:-<unset>}" >&2
+		return 1
+	fi
+	return 0
 }
 
 # @description Core LibSH module loader, dependency manager, and installer dispatcher.
