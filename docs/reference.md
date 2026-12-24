@@ -40,7 +40,7 @@ Core LibSH module loader, dependency manager, and prefix installer.
 Provides hierarchical library and module-directory importing (`libsh source`,
 `libsh source -r|--recurse`), relative sibling loading (`libsh source --rel`,
 `libsh locate --rel`), zero-boilerplate include guards (`libsh guard`),
-circular dependency detection, dependency graph inspection (`libsh list {sourced|tree}`),
+circular dependency detection, dependency graph inspection (`libsh list [.|sourced|tree|loaded|all] ...`),
 live module reloading (`libsh reload [--all]`), and manifest-tracked prefix
 installation (`libsh install`, `libsh uninstall`).
 Also exposed via the zero-friction `,` alias for `libsh` and `.` alias for
@@ -64,7 +64,8 @@ Subcommand highlights:
 - `locate`: Resolve an asset or module path across `LIBSH_PATH` (or `--rel` to caller).
 - `guard`: Zero-fork include guard (`libsh guard && return 0`).
 - `reload`: Evict cache/guard and hot-reload `<lib>` or `--all` (sets `LIBSH_DIRTY=1`).
-- `list` (`ls`): Print loaded files in load order (`.`|`sourced`), dependency edges (`tree`), or `LIBSH_PATH` origins and shadowed overrides (`paths`).
+- `list` (`ls`): Print loaded files in load order (`.`|`sourced`), dependency edges (`tree`),
+or `LIBSH_PATH` origins and shadowed overrides (`paths`); also, more than one or `all`.
 - `install` / `uninstall`: Install or remove components (`all`, `core`, `zudio`, `fob`)
 under `--prefix` (default `~/.local`) and `--destdir`, tracking `# libsh-env:`,
 `# version:`, and `# components:` in `.libsh-manifest` and requiring `-f|--force` on downgrades.
@@ -79,7 +80,9 @@ under `--prefix` (default `~/.local`) and `--destdir`, tracking `# libsh-env:`,
 worker_py="$(libsh locate audio/fob-out.py)"
 , reload core/msg
 , list .
+, ls paths
 , list tree
+, ls all
 , status
 , env
 , install --prefix ~/.local core

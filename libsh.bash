@@ -7,7 +7,7 @@
 #   Provides hierarchical library and module-directory importing (`libsh source`,
 #   `libsh source -r|--recurse`), relative sibling loading (`libsh source --rel`,
 #   `libsh locate --rel`), zero-boilerplate include guards (`libsh guard`),
-#   circular dependency detection, dependency graph inspection (`libsh list {sourced|tree}`),
+#   circular dependency detection, dependency graph inspection (`libsh list [.|sourced|tree|loaded|all] ...`),
 #   live module reloading (`libsh reload [--all]`), and manifest-tracked prefix
 #   installation (`libsh install`, `libsh uninstall`).
 #   Also exposed via the zero-friction `,` alias for `libsh` and `.` alias for
@@ -650,18 +650,36 @@ _libsh_list_paths() {
 
 _libsh_list() {
 	if [[ $# -eq 0 ]]; then
-		printf 'Usage: libsh list <.|sourced|tree|paths>  # "loaded" and "." are alias for "sourced"\n' >&2
+		builtin printf 'Usage: libsh list <.|sourced|loaded|paths|tree|all>...  # "." and "loaded" alias "sourced"\n' >&2
 		return 1
 	fi
-    local subcmd="${1:-}"
-    shift || return 1
 
-    case "$subcmd" in
-        .|sourced|loaded|source) _libsh_list_loaded "$@" ;;
-        tree)  _libsh_list_tree "$@" ;;
-        paths) _libsh_list_paths "$@" ;;
-        *) [[ -z "$subcmd" ]] || printf 'libsh list: unknown sub-command: %s\n' "$subcmd" >&2; return 1 ;;
-    esac
+	# Validate all requested subcommands up front before printing anything
+	local subcmd=""
+	local -a resolved_cmds=()
+	for subcmd in "$@"; do
+		case "$subcmd" in
+			.|sourced|loaded|source) resolved_cmds+=("loaded") ;;
+			paths)                   resolved_cmds+=("paths") ;;
+			tree)                    resolved_cmds+=("tree") ;;
+			all)                     resolved_cmds+=("loaded" "paths" "tree") ;;
+			*)
+				builtin printf 'libsh list: unknown sub-command: %s\n' "$subcmd" >&2
+				return 1
+				;;
+		esac
+	done
+
+	local first=1 cmd=""
+	for cmd in "${resolved_cmds[@]}"; do
+		(( first )) || builtin printf '\n'
+		first=0
+		case "$cmd" in
+			loaded) _libsh_list_loaded ;;
+			tree)   _libsh_list_tree ;;
+			paths)  _libsh_list_paths ;;
+		esac
+	done
 }
 
 _libsh_install_usage() {
@@ -970,7 +988,8 @@ _libsh_usage() {
 #   - `locate`: Resolve an asset or module path across `LIBSH_PATH` (or `--rel` to caller).
 #   - `guard`: Zero-fork include guard (`libsh guard && return 0`).
 #   - `reload`: Evict cache/guard and hot-reload `<lib>` or `--all` (sets `LIBSH_DIRTY=1`).
-#   - `list` (`ls`): Print loaded files in load order (`.`|`sourced`), dependency edges (`tree`), or `LIBSH_PATH` origins and shadowed overrides (`paths`).
+#   - `list` (`ls`): Print loaded files in load order (`.`|`sourced`), dependency edges (`tree`),
+#     or `LIBSH_PATH` origins and shadowed overrides (`paths`); also, more than one or `all`.
 #   - `install` / `uninstall`: Install or remove components (`all`, `core`, `zudio`, `fob`)
 #     under `--prefix` (default `~/.local`) and `--destdir`, tracking `# libsh-env:`,
 #     `# version:`, and `# components:` in `.libsh-manifest` and requiring `-f|--force` on downgrades.
@@ -983,7 +1002,9 @@ _libsh_usage() {
 #   worker_py="$(libsh locate audio/fob-out.py)"
 #   , reload core/msg
 #   , list .
+#   , ls paths
 #   , list tree
+#   , ls all
 #   , status
 #   , env
 #   , install --prefix ~/.local core

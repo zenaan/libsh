@@ -505,4 +505,11 @@ assert_contains "22b. libsh list paths shows winning LIBSH_PATH origin for overr
 assert_contains "22c. libsh list paths reports shadowed lower-priority module" "(shadows $SANDBOX/proj/lib/core/utils.bash)" "$out"
 assert_contains "22d. libsh list paths shows default LIBSH_PATH origin for non-overridden module" "core/msg.bash  [$SANDBOX/proj/lib]" "$out"
 
+out_multi="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , . core/utils core/msg; libsh ls paths tree')"
+assert_contains "22e. libsh ls accepts multiple subcommands in requested order" "Loaded library origins (2):" "$out_multi"
+assert_contains "22f. libsh ls paths tree includes dependency graph section" "Dependency graph (2 edges):" "$out_multi"
+
+out_all="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , . core/utils core/msg; libsh ls all')"
+assert_contains "22g. libsh ls all prints loaded, paths, and tree sections" "Loaded libraries (2):" "$out_all"
+
 test_summary
