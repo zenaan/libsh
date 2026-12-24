@@ -36,13 +36,16 @@ Fast zero-fork GNU Bash 4.3+ module/dependency loader, tracker, and installer.
 
 ### Overview
 
-Core LibSH module loader, dependency manager, and prefix installer.
+Core LibSH module loader, dependency manager, introspector, and prefix installer.
 Provides hierarchical library and module-directory importing (`libsh source`,
 `libsh source -r|--recurse`), relative sibling loading (`libsh source --rel`,
 `libsh locate --rel`), zero-boilerplate include guards (`libsh guard`),
-circular dependency detection, dependency graph inspection (`libsh list [.|sourced|loaded|paths|tree|all] ...`),
-live module reloading (`libsh reload [--core|libsh|<lib>|--all]`), and manifest-tracked prefix
-installation (`libsh install`, `libsh uninstall`).
+circular dependency detection, zero-fork module discovery & shdoc introspection
+(`libsh search`, `libsh doc|info`, `libsh status <target>`), dependency graph
+inspection (`libsh list [.|sourced|loaded|paths|tree|all] ...`), live module
+reloading (`libsh reload [--core|libsh|<lib>|--all]`), and manifest-tracked
+prefix installation (`libsh install`, `libsh uninstall`).
+All subcommands accept options in any position before `--`.
 Also exposed via the zero-friction `,` alias for `libsh` and `.` alias for
 `source` (e.g., `, . core/msg` is identical to `libsh source core/msg`).
 
@@ -54,31 +57,25 @@ Also exposed via the zero-friction `,` alias for `libsh` and `.` alias for
 
 #### libsh
 
-Core LibSH module loader, dependency manager, and installer dispatcher.
-Also exposed via the zero-friction `,` alias for `libsh` and `.` alias for
+Core LibSH module loader, dependency manager, introspector, and installer dispatcher.
+All subcommand flags are position-independent (accepted before or after positional arguments
+up to `--`). Also exposed via the zero-friction `,` alias for `libsh` and `.` alias for
 `source` (e.g., `, . core/msg` is identical to `libsh source core/msg`).
 
-Subcommand highlights:
-- `source` (`.`): Load libraries (`.bash` -> `.sh` fallback) or module directories (flat by
-default, recursive with `-r|--recurse`, caller-relative with `--rel`, optional (success
-if not found, failure if load error) with `-o|--optional|--if-exists`).
-- `locate`: Resolve an asset or module path across `LIBSH_PATH` (or `--rel` to caller); with
-`-f`|`--fuzzy` prints substring-matching non-hidden paths across LIBSH_PATH, one per line,
-respecting shadow precedence (add `-i`|`--ignore-case` for case-insensitive matching);
-use `-0|--null` for null-terminated output compatible with `xargs -0`.
-- `guard`: Zero-fork include guard (`libsh guard && return 0`).
-- `reload`: Hot-reload core (`--core`|`libsh`), a single library (`<lib>`), or core
-followed by all loaded libraries (`--all`), setting `LIBSH_DIRTY=1`.
-- `list` (`ls`): Print loaded files in load order (`.`|`sourced`), dependency edges (`tree`),
-or `LIBSH_PATH` origins and shadowed overrides (`paths`); accepts multiple subcommands
-or `all` plus optional module/library prefixes; flat by default, recursive with `-r|--recurse`;
-use `-0|--null` for null-terminated output compatible with `xargs -0`.
-- `install` / `uninstall`: Install or remove components (`all`, `core`, `zudio`, `fob`)
-under `--prefix` (default `~/.local`) and `--destdir`, tracking `# libsh-env:`,
-`# version:`, and `# components:` in `.libsh-manifest` and requiring `-f|--force` on downgrades.
-- `env` / `status`: Print `LIBSH_*` environment variables or runtime summary.
-- `version` / `min-version`: Print `$LIBSH_VERSION`, or assert a minimum required
-version (`libsh version --min <ver>` / `libsh min-version <ver>`, exiting `1` if older).
+| Subcommand | Options | Description |
+| :--- | :--- | :--- |
+| `source` (`.`) | `-r`, `--rel`, `-o` | Load libraries (`.bash` -> `.sh` fallback) or module directories (flat by default, recursive with `-r\|--recurse`, caller-relative with `--rel`, optional with `-o\|--optional\|--if-exists`). |
+| `locate` | `-r`, `--rel`, `-f`, `-i`, `-0` | Resolve an asset or module path across `LIBSH_PATH` (flat by default, recursive with `-r\|--recurse`, caller-relative with `--rel`); `-f\|--fuzzy` matches substrings (`-i\|--ignore-case`, `-0\|--null` for `xargs -0`). |
+| `search` | `-r`, `-a`, `-d`, `-v`, `-i`, `-0` | Browse available libraries across `LIBSH_PATH` respecting shadow precedence (flat by default, `-r` recursive, `-a\|--all` includes `_*`, `-d\|--doc` shows `@brief`, `-v\|--verbose\|--full` shows shadows & functions). |
+| `doc` / `info` | `-v`, `-a`, `--rel` | Print zero-fork `shdoc` metadata, `@brief` summary, load state, and function list for `libsh`, a library, or a module directory (`-v\|--verbose\|--full` expands `@description`, `@arg`, `@stdout`/`@stderr`, and `@exitcode`). |
+| `list` (`ls`) | `-r`, `-d`, `-v`, `-0` | Inspect loaded files in load order (`.`\|`sourced`), dependency edges (`tree`), or `LIBSH_PATH` origins and shadows (`paths`); accepts multiple subcommands or `all`, optional prefixes, `-d\|--doc`, and `-v\|--verbose\|--full`. |
+| `status` | `-d`, `-v`, `-r` | Print `LIBSH_*` runtime summary and loaded counts, or inspect specific libraries/modules (load state, `@version` / `<MOD>_VERSION`, path, and `-d\|--doc` / `-v\|--verbose\|--full` metadata). |
+| `guard` | — | Zero-fork include guard placed at top of libraries (`libsh guard && return 0`). |
+| `reload` | `--core`, `--all` | Hot-reload core (`--core`\|`libsh`), a single library (`<lib>`), or core followed by all loaded libraries (`--all`), setting `LIBSH_DIRTY=1`. |
+| `install` | `--prefix`, `--destdir`, `-f`, `-n` | Install components (`all`, `core`, `zudio`, `fob`) into `--prefix` (default `~/.local`), tracking `.libsh-manifest` and requiring `-f\|--force` on downgrades. |
+| `uninstall` | `--prefix`, `--destdir`, `-q` | Remove installed files recorded in `.libsh-manifest` and prune empty directories. |
+| `env` | — | Print machine-readable `LIBSH_VERSION`, `LIBSH_DIRTY`, `LIBSH_HOME`, and `LIBSH_PATH` `KEY=VALUE` lines. |
+| `version` | `--min` | Print `$LIBSH_VERSION`, or assert a minimum required version (`libsh version --min <ver>` / `libsh min-version <ver>`). |
 
 ##### Example
 
@@ -87,8 +84,12 @@ version (`libsh version --min <ver>` / `libsh min-version <ver>`, exiting `1` if
 , . core/msg core/trap shm/state
 , . -r audio
 worker_py="$(libsh locate audio/fob-out.py)"
+, search -r -d
+, doc core/msg
+, info core/msg --full
+, status core/msg -d
 , reload core/msg
-, list .
+, list . -d
 , ls paths
 , list tree
 , ls all
@@ -100,20 +101,20 @@ worker_py="$(libsh locate audio/fob-out.py)"
 
 ##### Arguments
 
-* **$1** (string): Subcommand: `source` (`.`), `locate`, `guard`, `reload`, `list` (`ls`), `install`, `uninstall`, `env`, `status`, `help`, or `version` (`--version`, `-V`).
-* **...** (any): Subcommand flags (`-r|--recurse`, `--rel`, `-o|--optional|--if-exists`, `-f|--fuzzy`, `-i|--ignore-case`, `-0|--null`, `--min`, `--all`, `--prefix`, `--destdir`, `-f|--force`, `-n|--dry-run`, `-q|--quiet`, `--help`, `--version`) and target arguments.
+* **$1** (string): Subcommand: `source` (`.`), `locate`, `search`, `doc` (`info`), `guard`, `reload`, `list` (`ls`), `install`, `uninstall`, `env`, `status`, `help`, or `version` (`min-version`, `--version`, `-V`).
+* **...** (any): Subcommand flags (`-r|--recurse`, `--rel`, `-o|--optional|--if-exists`, `-f|--fuzzy`, `-i|--ignore-case`, `-a|--all`, `-d|--doc`, `-v|--verbose|--full`, `-0|--null`, `--min`, `--core`, `--all`, `--prefix`, `--destdir`, `-f|--force`, `-n|--dry-run`, `-q|--quiet`, `--help`, `--version`) and target arguments.
 
 ##### Exit codes
 
 * **0**: Command succeeded (including `help`, `version`, and `-o` skipped targets).
 * **1**: Invalid usage, unknown subcommand/option, interactive `--rel`, or downgrade refusal.
-* **2**: Requested library, module directory, asset, core file, or manifest not found.
+* **2**: Requested library, module directory, asset, search query, core file, or manifest not found.
 * **3**: Circular dependency detected while sourcing modules.
 * **4**: Sourced library exited or returned non-zero during load.
 
 ##### Output on stdout
 
-* Canonical file path for `locate`, version string for `version`, dependency output for `list`, runtime summary for `status`, `KEY=VALUE` pairs for `env`, or install/uninstall summary.
+* Canonical file path for `locate`, module/function metadata for `doc`/`info`/`search`/`status`, version string for `version`, dependency output for `list`, runtime summary for `status`, `KEY=VALUE` pairs for `env`, or install/uninstall summary.
 
 ##### Output on stderr
 
