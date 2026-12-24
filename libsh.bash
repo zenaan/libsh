@@ -1453,7 +1453,7 @@ _libsh_parse_doc() {
 		# Any non-comment, non-blank line exits the file header
 		in_header=0
 
-        if [[ -z "$_LIBSH_DOC_VERSION" && "$stripped" =~ ^(readonly[[:space:]]+)?[A-Z0-9_]+_VERSION=[\"\']?([^\"\']+)[\"\']? ]]; then
+        if [[ -z "$_LIBSH_DOC_VERSION" && "$stripped" =~ ^(readonly[[:space:]]+)?[A-Z][A-Z0-9_]*_VERSION=[\"\']?([^\"\']+)[\"\']? ]]; then
 			_LIBSH_DOC_VERSION="${BASH_REMATCH[2]}"
 		fi
 
