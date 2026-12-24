@@ -771,4 +771,43 @@ rc=0
 bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh doc no/such/module' >/dev/null 2>&1 || rc=$?
 assert_eq "28n. libsh doc exits with code 2 when module is not found" "2" "$rc"
 
+# Test 29: Module & library discovery across LIBSH_PATH (`libsh search`)
+out_srch_flat="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh search')"
+assert_contains "29a. libsh search lists top-level libraries in LIBSH_PATH" "ext-mod.bash" "$out_srch_flat"
+assert_not_contains "29b. libsh search is flat by default (omits subdirectory modules without -r)" "core/documented.bash" "$out_srch_flat"
+
+out_srch_rec="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh search -r')"
+assert_contains "29c. libsh search -r includes nested subdirectory libraries" "core/documented.bash" "$out_srch_rec"
+assert_contains "29d. libsh search -r includes deeply nested libraries" "media/audio/dsp/eq.bash" "$out_srch_rec"
+assert_not_contains "29e. libsh search -r excludes _private helpers by default" "_codecs.bash" "$out_srch_rec"
+
+out_srch_all="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh search -r -a')"
+assert_contains "29f. libsh search -r -a includes _private helpers" "audio/_codecs.bash" "$out_srch_all"
+
+out_srch_doc="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh search documented -r -d')"
+assert_contains "29g. libsh search -d attaches @brief summary" "Documented test library for introspection." "$out_srch_doc"
+
+out_srch_verb="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh search utils -r -v')"
+assert_contains "29h. libsh search -v displays winning LIBSH_PATH origin" "core/utils.bash  [$SANDBOX/ext_lib]" "$out_srch_verb"
+assert_contains "29i. libsh search -v displays shadowed lower-priority libraries" "(shadows $SANDBOX/proj/lib/core/utils.bash)" "$out_srch_verb"
+
+out_srch_icase="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh search DOCUMENTED -r -i -d')"
+assert_contains "29j. libsh search -i matches case-insensitively with trailing flags" "core/documented.bash" "$out_srch_icase"
+
+out_srch_nul="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '
+	. "'"$SANDBOX"'/proj/libsh.bash"
+	mapfile -d "" -t found < <(libsh search utils -r -0)
+	printf "N=%d|0=%s\n" "${#found[@]}" "${found[0]}"
+')"
+assert_eq "29k. libsh search -0 emits NUL-delimited canonical paths" \
+	"N=2|0=$SANDBOX/ext_lib/core/utils.bash" "$out_srch_nul"
+
+rc=0
+bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh search -0 -d' >/dev/null 2>&1 || rc=$?
+assert_eq "29l. libsh search -0 rejects -d|--doc with code 1" "1" "$rc"
+
+rc=0
+bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh search does_not_exist_anywhere -r' >/dev/null 2>&1 || rc=$?
+assert_eq "29m. libsh search exits with code 2 when query matches nothing" "2" "$rc"
+
 test_summary

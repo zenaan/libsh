@@ -1365,6 +1365,139 @@ _libsh_parse_doc() {
 	return 0
 }
 
+# Search available modules and libraries across LIBSH_PATH respecting shadow precedence.
+# Usage: libsh search [-r|--recurse] [-a|--all] [-d|--doc] [-v|--verbose|--full] [-i|--ignore-case] [-0|--null] [query...]
+_libsh_search() {
+	local recurse=0 include_private=0 show_doc=0 full=0 ignore_case=0 null_sep=0
+	local -a queries=()
+
+	while (( $# > 0 )); do
+		case "$1" in
+			-r|--recurse)        recurse=1; shift ;;
+			-a|--all)            include_private=1; shift ;;
+			-d|--doc)            show_doc=1; shift ;;
+			-v|--verbose|--full) full=1; shift ;;
+			-i|--ignore-case)    ignore_case=1; shift ;;
+			-0|--null)           null_sep=1; shift ;;
+			help|--help|-h)
+				builtin printf 'Usage: libsh search [-r|--recurse] [-a|--all] [-d|--doc] [-v|--verbose|--full] [-i|--ignore-case] [-0|--null] [query...]\n' >&2
+				return 0
+				;;
+			--) shift; queries+=("$@"); break ;;
+			-*)
+				builtin printf 'FATAL: libsh search: unknown option "%s"\n' "$1" >&2
+				return 1
+				;;
+			*) queries+=("$1"); shift ;;
+		esac
+	done
+
+	if (( null_sep && (show_doc || full) )); then
+		builtin printf 'FATAL: libsh search: -0|--null cannot be combined with -d|--doc or -v|--verbose|--full\n' >&2
+		return 1
+	fi
+
+	local -a search_dirs=()
+	if [[ -n "${LIBSH_PATH:-}" ]]; then
+		IFS=':' builtin read -ra search_dirs <<< "$LIBSH_PATH"
+	fi
+
+	local -a find_opts=(-maxdepth 1)
+	(( recurse )) && find_opts=()
+	local -a name_filter=(! -name '.*' ! -name '_*')
+	(( include_private )) && name_filter=(! -name '.*')
+
+	local -A seen_rel=()
+	local -A winner_canon=()
+	local -A winner_origin=()
+	local -A shadows_map=()
+	local -a ordered_rels=()
+
+	local search_dir="" file="" rel_path="" canon="" q="" needle="" matched=0
+	for search_dir in "${search_dirs[@]}"; do
+		[[ -z "$search_dir" || ! -d "$search_dir" ]] && continue
+		search_dir="${search_dir%/}"
+
+		while IFS= builtin read -r -d '' file; do
+			rel_path="${file#"$search_dir"/}"
+
+			if (( ${#queries[@]} > 0 )); then
+				matched=0
+				for q in "${queries[@]}"; do
+					needle="$q"
+					if (( ignore_case )); then
+						needle="${q,,}"
+						[[ "${rel_path,,}" == *"$needle"* ]] && { matched=1; break; }
+					else
+						[[ "$rel_path" == *"$needle"* ]] && { matched=1; break; }
+					fi
+				done
+				(( matched )) || continue
+			fi
+
+			_libsh_resolve_path canon "$file" || continue
+
+			if [[ -z "${seen_rel[$rel_path]:-}" ]]; then
+				seen_rel["$rel_path"]=1
+				winner_canon["$rel_path"]="$canon"
+				winner_origin["$rel_path"]="$search_dir"
+				ordered_rels+=("$rel_path")
+			else
+				shadows_map["$rel_path"]+="${shadows_map[$rel_path]:+$'\n'}${canon}"
+			fi
+		done < <(
+			command find -L "$search_dir" "${find_opts[@]}" -type f "${name_filter[@]}" \
+				\( -name '*.bash' -o -name '*.sh' \) -print0 | LC_ALL=C command sort -z
+		)
+	done
+
+	if (( ${#ordered_rels[@]} == 0 )); then
+		(( ${#queries[@]} > 0 )) && return 2
+		(( null_sep )) || builtin printf 'Available libraries (0)\n'
+		return 0
+	fi
+
+	if (( null_sep )); then
+		for rel_path in "${ordered_rels[@]}"; do
+			builtin printf '%s\0' "${winner_canon[$rel_path]}"
+		done
+		return 0
+	fi
+
+	builtin printf 'Available libraries (%d):\n' "${#ordered_rels[@]}"
+	local target="" origin="" sh_item=""
+	for rel_path in "${ordered_rels[@]}"; do
+		target="${winner_canon[$rel_path]}"
+		origin="${winner_origin[$rel_path]}"
+
+		if (( show_doc || full )); then
+			_libsh_parse_doc "$target" "$full" "$include_private"
+			if (( full )); then
+				builtin printf '  %s  [%s]\n' "$rel_path" "$origin"
+				[[ -n "$_LIBSH_DOC_BRIEF" ]] && builtin printf '    Brief: %s\n' "$_LIBSH_DOC_BRIEF"
+				[[ -n "$_LIBSH_DOC_DESC" ]]  && builtin printf '    Desc:  %s\n' "$_LIBSH_DOC_DESC"
+				if (( ${#_LIBSH_DOC_FUNCS[@]} > 0 )); then
+					builtin printf '    Funcs: %s\n' "${_LIBSH_DOC_FUNCS[*]}"
+				fi
+			elif [[ -n "$_LIBSH_DOC_BRIEF" ]]; then
+				builtin printf '  %-28s %s\n' "$rel_path" "$_LIBSH_DOC_BRIEF"
+			else
+				builtin printf '  %s\n' "$rel_path"
+			fi
+		elif (( full )); then
+			builtin printf '  %s  [%s]\n' "$rel_path" "$origin"
+		else
+			builtin printf '  %s\n' "$rel_path"
+		fi
+
+		if (( full )) && [[ -n "${shadows_map[$rel_path]:-}" ]]; then
+			while IFS= builtin read -r sh_item; do
+				builtin printf '    (shadows %s)\n' "$sh_item"
+			done <<< "${shadows_map[$rel_path]}"
+		fi
+	done
+}
+
 # Print module or library metadata and shdoc documentation.
 # Usage: libsh doc|info [-v|--verbose|--full] [-a|--all] [--rel] <module_or_lib_or_file>
 _libsh_info() {
@@ -1511,7 +1644,7 @@ _libsh_info() {
 _libsh_usage() {
 	{
 		builtin printf 'libsh %s (GNU Bash %s)\n' "$LIBSH_VERSION" "$BASH_VERSION"
-		builtin printf 'Usage: libsh <.|source|guard|locate|reload|ls|list|status|env|doc|info|install|uninstall> [sub-cmd...|args...]\n'
+		builtin printf 'Usage: libsh <.|source|guard|locate|reload|ls|list|search|status|env|doc|info|install|uninstall> [sub-cmd...|args...]\n'
 	} >&2
 }
 
@@ -1657,6 +1790,7 @@ libsh() {
 		locate)    _libsh_locate "$@" ;;
 		reload)    _libsh_reload "$@" ;;
 		list|ls)   _libsh_list   "$@" ;;
+        search)    _libsh_search "$@" ;;
         doc|info)  _libsh_info   "$@" ;;
 		install)   _libsh_install   "$@" ;;
 		uninstall) _libsh_uninstall "$@" ;;
