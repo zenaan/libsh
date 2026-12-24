@@ -182,6 +182,10 @@ __libsh_check_complete() {
 
 	case "$mode" in
 		test)
+			if [[ "$cur" == -* ]]; then
+				mapfile -t COMPREPLY < <(compgen -W "-F --fast --strict --staged -h --help" -- "$cur")
+				return 0
+			fi
 			local tests_dir="${LIBSH_HOME:-.}/tests"
 			if [[ -d "$tests_dir" ]]; then
 				local -a suites=()
@@ -196,7 +200,7 @@ __libsh_check_complete() {
 			;;
 		docs|reuse)
 			if [[ "$cur" == -* ]]; then
-				mapfile -t COMPREPLY < <(compgen -W "--strict -h --help" -- "$cur")
+				mapfile -t COMPREPLY < <(compgen -W "--strict --staged -h --help" -- "$cur")
 			fi
 			return 0
 			;;
