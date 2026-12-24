@@ -92,9 +92,40 @@ __libsh_complete() {
 		list|ls)
 			if [[ "$cur" == -* ]]; then
 				mapfile -t COMPREPLY < <(compgen -W "-r --recurse --help -h --version -V" -- "$cur")
-			elif [[ $cword -ge 2 ]]; then
-				mapfile -t COMPREPLY < <(compgen -W ". sourced loaded paths tree all help" -- "$cur")
+				return 0
 			fi
+
+			local _subcmds=". sourced loaded tree paths all"
+			if [[ $cword -eq 2 ]]; then
+				mapfile -t COMPREPLY < <(compgen -W "$_subcmds" -- "$cur")
+				return 0
+			fi
+
+			local -a search_paths=()
+			if [[ -n "${LIBSH_PATH:-}" ]]; then
+				IFS=':' read -ra search_paths <<< "$LIBSH_PATH"
+			elif [[ -n "${LIBSH_HOME:-}" && -d "$LIBSH_HOME/lib" ]]; then
+				search_paths=("$LIBSH_HOME/lib")
+			fi
+
+			local -a candidates=(. sourced loaded tree paths all)
+			local dir="" file="" rel=""
+			for dir in "${search_paths[@]}"; do
+				dir="${dir%/}"
+				[[ -d "$dir" ]] || continue
+				while IFS= read -r -d '' file; do
+					rel="${file#"$dir/"}"
+					rel="${rel%.*}"
+					candidates+=("$rel")
+				done < <(command find -L "$dir" -maxdepth 4 -type f ! -name ".*" \( -name "*.bash" -o -name "*.sh" \) -print0 2>/dev/null)
+
+				while IFS= read -r -d '' file; do
+					rel="${file#"$dir/"}"
+					candidates+=("$rel")
+				done < <(command find -L "$dir" -mindepth 1 -maxdepth 4 -type d ! -name ".*" -print0 2>/dev/null)
+			done
+
+			mapfile -t COMPREPLY < <(compgen -W "${candidates[*]}" -- "$cur")
 			return 0
 			;;
 		env|status)

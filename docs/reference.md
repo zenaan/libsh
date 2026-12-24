@@ -64,10 +64,11 @@ default, recursive with `-r|--recurse`, caller-relative with `--rel`, optional (
 if not found, failure if load error) with `-o|--optional|--if-exists`).
 - `locate`: Resolve an asset or module path across `LIBSH_PATH` (or `--rel` to caller).
 - `guard`: Zero-fork include guard (`libsh guard && return 0`).
-- `reload`: Evict cache/guard and hot-reload `<lib>` or `--all` (sets `LIBSH_DIRTY=1`).
+- `reload`: Hot-reload core (`--core`|`libsh`), a single library (`<lib>`), or core
+followed by all loaded libraries (`--all`), setting `LIBSH_DIRTY=1`.
 - `list` (`ls`): Print loaded files in load order (`.`|`sourced`), dependency edges (`tree`),
-or `LIBSH_PATH` origins and shadowed overrides (`paths`); also, more than
-one or `all`; flat by default, recursive with `-r|--recurse`.
+or `LIBSH_PATH` origins and shadowed overrides (`paths`); accepts multiple subcommands
+or `all` plus optional module/library prefixes; flat by default, recursive with `-r|--recurse`.
 - `install` / `uninstall`: Install or remove components (`all`, `core`, `zudio`, `fob`)
 under `--prefix` (default `~/.local`) and `--destdir`, tracking `# libsh-env:`,
 `# version:`, and `# components:` in `.libsh-manifest` and requiring `-f|--force` on downgrades.

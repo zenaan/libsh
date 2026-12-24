@@ -319,6 +319,26 @@ fi
 out_nested_rec="$(LIBSH_HOME="$SANDBOX/proj" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , . media/audio/dsp/eq; libsh ls -r loaded')" || true
 assert_contains "9e. libsh ls -r loaded includes deeply nested modules" "media/audio/dsp/eq.bash" "$out_nested_rec"
 
+# Test 9f, 9g & 9h: `libsh list` optional module/prefix filtering with relative depth rules
+out_pfx_exact="$(LIBSH_HOME="$SANDBOX/proj" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , . core/msg media/audio/dsp/eq; libsh ls . media/audio/dsp')"
+assert_contains "9f-1. libsh ls . <prefix> includes libraries directly inside <prefix>" "media/audio/dsp/eq.bash" "$out_pfx_exact"
+assert_contains "9f-2. libsh ls . <prefix> includes sibling helpers inside <prefix>" "media/audio/dsp/_filters.bash" "$out_pfx_exact"
+if [[ "$out_pfx_exact" == *"core/msg.bash"* ]]; then
+	assert_eq "9f-3. libsh ls . <prefix> excludes libraries outside <prefix>" "filtered" "leaked-core-msg"
+else
+	assert_eq "9f-3. libsh ls . <prefix> excludes libraries outside <prefix>" "filtered" "filtered"
+fi
+
+out_pfx_shallow="$(LIBSH_HOME="$SANDBOX/proj" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , . core/msg media/audio/dsp/eq; libsh ls . media')"
+if [[ "$out_pfx_shallow" == *"media/audio/dsp/eq.bash"* ]]; then
+	assert_eq "9g. libsh ls . <parent_prefix> omits deeper sub-modules without -r" "shallow-only" "recursed-under-prefix"
+else
+	assert_eq "9g. libsh ls . <parent_prefix> omits deeper sub-modules without -r" "shallow-only" "shallow-only"
+fi
+
+out_pfx_rec="$(LIBSH_HOME="$SANDBOX/proj" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , . core/msg media/audio/dsp/eq; libsh ls -r . media')"
+assert_contains "9h. libsh ls -r . <parent_prefix> includes nested sub-modules under <parent_prefix>" "media/audio/dsp/eq.bash" "$out_pfx_rec"
+
 # Test 10: Extensionless .sh POSIX fallback inference (when no .bash exists)
 out="$(TEST_POSIX=1 "$SANDBOX/proj/bin/app.bash" 2>&1)" || true
 assert_contains "10. Extensionless source falls back to .sh when no .bash exists" "POSIX=posix-ok" "$out"

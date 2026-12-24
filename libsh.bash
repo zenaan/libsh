@@ -566,35 +566,58 @@ _libsh_source_dir() {
 	done
 }
 
-# Return 0 if canonical path is at top-level or 1-folder depth under any LIBSH_PATH entry (or if recurse=1)
+# Return 0 if canonical path matches optional filter prefix(es) and depth rules.
+# Usage: _libsh_list_is_visible <path> <recurse> [prefix...]
 _libsh_list_is_visible() {
 	local path="$1" recurse="${2:-0}"
-	(( recurse )) && return 0
+	shift 2 || true
 
-	local dir="" rel=""
+	local dir="" rel="" pfx="" sub_rel=""
 	local -a search_dirs=()
 	IFS=':' read -ra search_dirs <<< "${LIBSH_PATH:-}"
+
 	for dir in "${search_dirs[@]}"; do
 		[[ -z "$dir" ]] && continue
 		dir="${dir%/}"
 		if [[ "$path" == "$dir"/* ]]; then
 			rel="${path#"$dir"/}"
-			# Allow "<lib>.bash" (0 slashes) or "<mod>/<lib>.bash" (1 slash); hide deeper paths unless -r
-			local stripped="${rel#*/}"
-			[[ "$stripped" != */* ]] && return 0
+
+			# No filter prefixes: apply depth check relative to LIBSH_PATH root
+			if (( $# == 0 )); then
+				(( recurse )) && return 0
+				local stripped="${rel#*/}"
+				[[ "$stripped" != */* ]] && return 0
+				return 1
+			fi
+
+			# Check against each requested module/library prefix
+			for pfx in "$@"; do
+				pfx="${pfx#/}"
+				pfx="${pfx%/}"
+				if [[ "$rel" == "$pfx" || "$rel" == "$pfx.bash" || "$rel" == "$pfx.sh" ]]; then
+					return 0
+				fi
+				if [[ "$rel" == "$pfx"/* ]]; then
+					(( recurse )) && return 0
+					sub_rel="${rel#"$pfx"/}"
+					[[ "$sub_rel" != */* ]] && return 0
+				fi
+			done
 			return 1
 		fi
 	done
-	return 0
+
+	# Outside LIBSH_PATH (e.g. direct path): visible only when no prefix filter is set
+	(( $# == 0 ))
 }
 
 # Print all loaded libraries in exact chronological load order
 _libsh_list_loaded() {
-	local recurse="${1:-0}"
+	local recurse="${1:-0}"; shift || true
 	local target=""
 	local -a visible=()
 	for target in "${_LIBSH_LOAD_ORDER[@]}"; do
-		_libsh_list_is_visible "$target" "$recurse" || continue
+		_libsh_list_is_visible "$target" "$recurse" "$@" || continue
 		visible+=("$target")
 	done
 
@@ -606,15 +629,15 @@ _libsh_list_loaded() {
 
 # Print the full dependency graph showing which file required each library
 _libsh_list_tree() {
-	local recurse="${1:-0}"
+	local recurse="${1:-0}"; shift || true
 	local edge="" caller="" target=""
 	local -a visible=()
 	for edge in "${_LIBSH_DEPS[@]}"; do
 		caller="${edge%% -> *}"
 		target="${edge#* -> }"
-		_libsh_list_is_visible "$target" "$recurse" || continue
+		_libsh_list_is_visible "$target" "$recurse" "$@" || continue
 		if [[ "$caller" != "<main>" ]]; then
-			_libsh_list_is_visible "$caller" "$recurse" || continue
+			_libsh_list_is_visible "$caller" "$recurse" "$@" || continue
 		fi
 		visible+=("$edge")
 	done
@@ -627,7 +650,7 @@ _libsh_list_tree() {
 
 # Print LIBSH_PATH search roots in priority order and show which root satisfied each loaded library
 _libsh_list_paths() {
-	local recurse="${1:-0}"
+	local recurse="${1:-0}"; shift || true
 	local -a search_dirs=()
 	IFS=':' read -ra search_dirs <<< "${LIBSH_PATH:-}"
 
@@ -642,7 +665,7 @@ _libsh_list_paths() {
 	local target=""
 	local -a visible=()
 	for target in "${_LIBSH_LOAD_ORDER[@]}"; do
-		_libsh_list_is_visible "$target" "$recurse" || continue
+		_libsh_list_is_visible "$target" "$recurse" "$@" || continue
 		visible+=("$target")
 	done
 
@@ -677,7 +700,7 @@ _libsh_list_paths() {
 }
 
 _libsh_list() {
-    local recurse=0
+	local recurse=0
 	while (( $# > 0 )); do
 		case "$1" in
 			-r|--recurse) recurse=1; shift ;;
@@ -691,34 +714,35 @@ _libsh_list() {
 	done
 
 	if [[ $# -eq 0 ]]; then
-		builtin printf 'Usage: libsh list [-r|--recurse] <.|sourced|loaded|tree|paths|all>...  # "." and "loaded" alias "sourced"\n' >&2
+		builtin printf 'Usage: libsh list [-r|--recurse] <.|sourced|loaded|tree|paths|all>... [module_or_prefix...]\n' >&2
 		return 1
 	fi
 
-	# Validate all requested subcommands up front before printing anything
-	local subcmd=""
-	local -a resolved_cmds=()
-	for subcmd in "$@"; do
-		case "$subcmd" in
+	local arg=""
+	local -a resolved_cmds=() filters=()
+	for arg in "$@"; do
+		case "$arg" in
 			.|sourced|loaded|source) resolved_cmds+=("loaded") ;;
-			paths)                   resolved_cmds+=("paths") ;;
 			tree)                    resolved_cmds+=("tree") ;;
+			paths)                   resolved_cmds+=("paths") ;;
 			all)                     resolved_cmds+=("loaded" "paths" "tree") ;;
-			*)
-				builtin printf 'libsh list: unknown sub-command: %s\n' "$subcmd" >&2
-				return 1
-				;;
+			*)                       filters+=("$arg") ;;
 		esac
 	done
+
+	if (( ${#resolved_cmds[@]} == 0 )); then
+		builtin printf 'libsh list: missing sub-command (expected one of: .|loaded|tree|paths|all)\n' >&2
+		return 1
+	fi
 
 	local first=1 cmd=""
 	for cmd in "${resolved_cmds[@]}"; do
 		(( first )) || builtin printf '\n'
 		first=0
 		case "$cmd" in
-			loaded) _libsh_list_loaded "$recurse" ;;
-			paths)  _libsh_list_paths "$recurse" ;;
-			tree)   _libsh_list_tree "$recurse" ;;
+			loaded) _libsh_list_loaded "$recurse" "${filters[@]}" ;;
+			tree)   _libsh_list_tree "$recurse" "${filters[@]}" ;;
+			paths)  _libsh_list_paths "$recurse" "${filters[@]}" ;;
 		esac
 	done
 }
@@ -1029,10 +1053,11 @@ _libsh_usage() {
 #     if not found, failure if load error) with `-o|--optional|--if-exists`).
 #   - `locate`: Resolve an asset or module path across `LIBSH_PATH` (or `--rel` to caller).
 #   - `guard`: Zero-fork include guard (`libsh guard && return 0`).
-#   - `reload`: Evict cache/guard and hot-reload `<lib>` or `--all` (sets `LIBSH_DIRTY=1`).
+#   - `reload`: Hot-reload core (`--core`|`libsh`), a single library (`<lib>`), or core
+#     followed by all loaded libraries (`--all`), setting `LIBSH_DIRTY=1`.
 #   - `list` (`ls`): Print loaded files in load order (`.`|`sourced`), dependency edges (`tree`),
-#     or `LIBSH_PATH` origins and shadowed overrides (`paths`); also, more than
-#     one or `all`; flat by default, recursive with `-r|--recurse`.
+#     or `LIBSH_PATH` origins and shadowed overrides (`paths`); accepts multiple subcommands
+#     or `all` plus optional module/library prefixes; flat by default, recursive with `-r|--recurse`.
 #   - `install` / `uninstall`: Install or remove components (`all`, `core`, `zudio`, `fob`)
 #     under `--prefix` (default `~/.local`) and `--destdir`, tracking `# libsh-env:`,
 #     `# version:`, and `# components:` in `.libsh-manifest` and requiring `-f|--force` on downgrades.
