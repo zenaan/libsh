@@ -308,6 +308,17 @@ assert_contains "9a. libsh list loaded reports 3 loaded modules" "Loaded librari
 assert_contains "9b. Full dependency graph records app -> msg edge" "app.bash -> $SANDBOX/proj/lib/core/msg.bash" "$out"
 assert_contains "9c. Full dependency graph records audio -> msg edge" "faderport.bash -> $SANDBOX/proj/lib/core/msg.bash" "$out"
 
+# Test 9d & 9e: `libsh list` is flat by default and shows nested (>1 level) modules only with `-r|--recurse`
+out_nested="$(TEST_TREE=1 TEST_DEEP=1 "$SANDBOX/proj/bin/app.bash" 2>&1)" || true
+if [[ "$out_nested" == *"media/audio/dsp/eq.bash"* ]]; then
+	assert_eq "9d. libsh list . omits deeply nested modules by default (without -r)" "flat-only" "recursed-by-default"
+else
+	assert_eq "9d. libsh list . omits deeply nested modules by default (without -r)" "flat-only" "flat-only"
+fi
+
+out_nested_rec="$(LIBSH_HOME="$SANDBOX/proj" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , . media/audio/dsp/eq; libsh ls -r loaded')" || true
+assert_contains "9e. libsh ls -r loaded includes deeply nested modules" "media/audio/dsp/eq.bash" "$out_nested_rec"
+
 # Test 10: Extensionless .sh POSIX fallback inference (when no .bash exists)
 out="$(TEST_POSIX=1 "$SANDBOX/proj/bin/app.bash" 2>&1)" || true
 assert_contains "10. Extensionless source falls back to .sh when no .bash exists" "POSIX=posix-ok" "$out"
