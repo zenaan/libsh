@@ -27,6 +27,7 @@
 #   bin/check-libsh --staged --strict
 #   bin/check-libsh test_shm-state.bash
 #   bin/check-libsh tests/test_libsh-env.bash
+#   bin/check-libsh test -F
 #   bin/check-libsh bin/fob lib/core/msg.bash
 #   bin/check-libsh test test_shm-state.bash
 #   bin/check-libsh lint bin/fob
@@ -41,6 +42,7 @@
 # @option --strict Fail if optional linters (`shellcheck`, `shdoc`, `reuse`) are not installed.
 # @option --skip-reuse Skip the SPDX REUSE compliance step during a full run.
 # @option -K | --keep-shadow-dir Forward `-K` to `bin/shellcheck` to retain its flattened shadow directory.
+# @option -F | --fast Run all test suites in a single shared Bash process instead of spawning a subshell per suite.
 # @arg $1 string Optional mode (`lint` | `docs` | `test` | `reuse`), flag, or target path (paths matching `tests/*` or `test_*.bash` auto-select `test`; other paths default to `lint`; use `--` to forward raw flags to `shellcheck`).
 # @arg $@ string Additional flags or file/suite targets.
 #
@@ -71,8 +73,8 @@ libsh source core/msg core/trap vcs/ignore
 msg_info "LIBSH_HOME=$LIBSH_HOME LIBSH_PATH=$LIBSH_PATH"
 
 run_tests() {
-	local root_dir="${1:-$LIBSH_HOME}"
-	shift || true
+	local fast="${1:-0}" root_dir="${2:-$LIBSH_HOME}"
+	shift 2 || true
 
 	local tests_dir="$root_dir/tests"
 	local -a suites=()
@@ -80,9 +82,9 @@ run_tests() {
 		local raw="" resolved="" missing=0
 		for raw in "$@"; do
 			if [[ -f "$raw" ]]; then
-				resolved="$(readlink -f -- "$raw")"
+				resolved="$(command readlink -f -- "$raw")"
 			elif [[ -f "$tests_dir/$raw" ]]; then
-				resolved="$(readlink -f -- "$tests_dir/$raw")"
+				resolved="$(command readlink -f -- "$tests_dir/$raw")"
 			else
 				msg_error "Test suite not found:" "$raw"
 				missing=1
@@ -94,12 +96,65 @@ run_tests() {
 	else
 		[[ -d "$tests_dir" ]] || msg_fatal "Tests directory not found:" "$tests_dir"
 		mapfile -d '' -t suites < <(
-			find "$tests_dir" -maxdepth 1 -type f \( -name 'test_*.bash' -o \( -name 'test_*' -perm /111 \) \) -print0 | sort -z | vcs_filter_ignored "$LIBSH_HOME" "$root_dir"
+			command find "$tests_dir" -maxdepth 1 -type f \( -name 'test_*.bash' -o \( -name 'test_*' -perm /111 \) \) -print0 | LC_ALL=C command sort -z | vcs_filter_ignored "$LIBSH_HOME" "$root_dir"
 		)
 	fi
 
 	if (( ${#suites[@]} == 0 )); then
 		msg_fatal "No test suites found in" "$tests_dir"
+	fi
+
+	if (( fast )); then
+		msg_info "Running ${#suites[@]} test suite(s)" "(single-process --fast mode)..."
+		if ! _LIBSH_FAST_TEST=1 bash -s -- "$tests_dir" "${suites[@]}" <<'FAST_EOF'; then
+			set -euo pipefail
+			_fast_tests_dir="$1"
+			shift
+			_fast_suites=("$@")
+			set --
+
+			# Pre-load shared test helpers once across all suites
+			if [[ -r "$_fast_tests_dir/_test_helpers.bash" ]]; then
+				# shellcheck source=/dev/null
+				. "$_fast_tests_dir/_test_helpers.bash"
+			fi
+
+			_fast_suite=""
+			_fast_failed_suites=0
+			for _fast_suite in "${_fast_suites[@]}"; do
+				printf '==> %s\n' "${_fast_suite##*/}"
+
+				# Reset LibSH runtime state and traps between suites while preserving _test_helpers
+				unset LIBSH_HOME LIBSH_PATH LIBSH_DIRTY NO_COLOR FORCE_COLOR MSG_THEME COLORFGBG DEBUG
+				for _v in $(builtin compgen -v _LIBSH_); do
+					[[ "$_v" == _LIBSH_TEST_* || "$_v" == _LIBSH_FAST_TEST ]] && continue
+					builtin unset "$_v" 2>/dev/null || true
+				done
+				unset _v
+				trap - EXIT INT TERM
+
+				_prev_fails="${FAIL_COUNT:-0}"
+				# shellcheck source=/dev/null
+				if ! . "$_fast_suite"; then
+					(( _fast_failed_suites += 1 ))
+				elif (( ${FAIL_COUNT:-0} > _prev_fails )); then
+					(( _fast_failed_suites += 1 ))
+				fi
+
+				# Clean up per-suite sandboxes if the suite registered an EXIT trap without running it
+				[[ -n "${SANDBOX:-}" && -d "$SANDBOX" ]] && rm -rf -- "$SANDBOX"
+				[[ -n "${TMP_SANDBOX:-}" && -d "$TMP_SANDBOX" ]] && rm -rf -- "$TMP_SANDBOX"
+				unset SANDBOX TMP_SANDBOX
+				trap - EXIT INT TERM
+			done
+
+			printf 'Fast summary (%d suite(s)): %d passed, %d failed\n\n' \
+				"${#_fast_suites[@]}" "${PASS_COUNT:-0}" "${FAIL_COUNT:-0}"
+			(( ${FAIL_COUNT:-0} == 0 && _fast_failed_suites == 0 ))
+FAST_EOF
+			msg_fatal "Fast test run" "failed"
+		fi
+		return 0
 	fi
 
 	local suite="" failed=0
@@ -314,7 +369,7 @@ _cleanup_index_tmp() {
 
 main() {
 	local mode=""
-	local strict=0 staged=0 skip_reuse=0
+	local strict=0 staged=0 skip_reuse=0 fast=0
 	local -a sc_opts=()
 	local -a targets=()
 
@@ -348,6 +403,10 @@ main() {
 				sc_opts+=("-K")
 				shift
 				;;
+			-F|--fast)
+				fast=1
+				shift
+				;;
 			--strict)
 				strict=1
 				shift
@@ -362,7 +421,7 @@ main() {
 				break
 				;;
 			help|-h|--help)
-				msg_usage "Usage:" "${0##*/}" "[lint|docs|test|reuse] [-K|--keep-shadow-dir] [--strict] [--staged] [--skip-reuse] [-- <shellcheck-opts>...] [target ...]"
+				msg_usage "Usage:" "${0##*/}" "[lint|docs|test|reuse] [-F|--fast] [-K|--keep-shadow-dir] [--strict] [--staged] [--skip-reuse] [-- <shellcheck-opts>...] [target ...]"
 				return 0
 				;;
 			-*)
@@ -428,7 +487,7 @@ main() {
 			run_shellcheck "$strict" "$check_root" "${sc_opts[@]}" -- "${targets[@]}"
 			;;
 		test)
-			run_tests "$check_root" "${targets[@]}"
+			run_tests "$fast" "$check_root" "${targets[@]}"
 			;;
 		reuse)
 			(( ${#targets[@]} > 0 )) && msg_fatal "Unexpected target arguments with 'reuse':" "${targets[*]}"
@@ -436,7 +495,7 @@ main() {
 			;;
 		"")
 			# 1. run tests
-			run_tests "$check_root"
+			run_tests "$fast" "$check_root"
 
 			# 2. check docs & version bumps
 			check_docs "$strict" "$check_root"

@@ -106,6 +106,9 @@ assert_not_contains() {
 }
 
 test_summary() {
+	if (( ${_LIBSH_FAST_TEST:-0} )); then
+		return 0
+	fi
 	builtin printf 'Summary: %d passed, %d failed\n\n' "$PASS_COUNT" "$FAIL_COUNT"
 	(( FAIL_COUNT == 0 ))
 }
