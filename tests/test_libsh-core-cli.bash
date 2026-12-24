@@ -76,6 +76,36 @@ libsh status no/such/module >/dev/null 2>&1 || rc=$?
 assert_eq "4d. libsh status exits with code 2 on missing target" "2" "$rc"
 
 # ---------------------------------------------------------------------------
+# 5. Programmable completions (`etc/libsh.bash-completions`)
+# ---------------------------------------------------------------------------
+if [[ -r "$LIBSH_HOME/etc/libsh.bash-completions" ]]; then
+	# shellcheck source=/dev/null
+	. "$LIBSH_HOME/etc/libsh.bash-completions"
+
+	COMP_WORDS=(libsh "")
+	COMP_CWORD=1
+	__libsh_complete
+	comp_top="${COMPREPLY[*]}"
+	assert_contains "5a. top-level completion includes doc" "doc" "$comp_top"
+	assert_contains "5b. top-level completion includes info" "info" "$comp_top"
+	assert_contains "5c. top-level completion includes search" "search" "$comp_top"
+
+	COMP_WORDS=(libsh doc "")
+	COMP_CWORD=2
+	__libsh_complete
+	comp_doc="${COMPREPLY[*]}"
+	assert_contains "5d. libsh doc completion includes libsh" "libsh" "$comp_doc"
+	assert_contains "5e. libsh doc completion includes core/msg" "core/msg" "$comp_doc"
+
+	COMP_WORDS=(libsh search --)
+	COMP_CWORD=2
+	__libsh_complete
+	comp_srch_flags="${COMPREPLY[*]}"
+	assert_contains "5f. libsh search flag completion includes --doc" "--doc" "$comp_srch_flags"
+	assert_contains "5g. libsh search flag completion includes --full" "--full" "$comp_srch_flags"
+fi
+
+# ---------------------------------------------------------------------------
 # Summary
 # ---------------------------------------------------------------------------
 test_summary

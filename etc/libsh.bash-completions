@@ -3,45 +3,133 @@
 
 # Bash completion for `libsh`, `,`, `bin/check-libsh`, `bin/gen-docs-libsh`, and `bin/shellcheck`
 
-__libsh_complete() {
-	local cur="${COMP_WORDS[COMP_CWORD]}"
-	local cword=$COMP_CWORD
+__libsh_collect_candidates() {
+	local include_core="${1:-0}"
+	local include_dirs="${2:-1}"
+	local include_assets="${3:-0}"
+	local include_private="${4:-0}"
 
-	if [[ $cword -eq 1 ]]; then
-		mapfile -t COMPREPLY < <(compgen -W ". source locate guard reload list ls install uninstall env status help --help -h version min-version --version -V" -- "$cur")
+	local -a search_paths=()
+	if [[ -n "${LIBSH_PATH:-}" ]]; then
+		IFS=':' builtin read -ra search_paths <<< "$LIBSH_PATH"
+	elif [[ -n "${LIBSH_HOME:-}" && -d "$LIBSH_HOME/lib" ]]; then
+		search_paths=("$LIBSH_HOME/lib")
+	fi
+
+	local -a items=()
+	(( include_core )) && items+=("libsh")
+
+	local -a name_filter=(! -name ".*" ! -name "_*")
+	(( include_private )) && name_filter=(! -name ".*")
+
+	local dir="" file="" rel=""
+	for dir in "${search_paths[@]}"; do
+		dir="${dir%/}"
+		[[ -d "$dir" ]] || continue
+
+		if (( include_assets )); then
+			while IFS= builtin read -r -d '' file; do
+				rel="${file#"$dir/"}"
+				items+=("$rel")
+			done < <(command find -L "$dir" -maxdepth 4 -type f "${name_filter[@]}" -print0 2>/dev/null)
+		else
+			while IFS= builtin read -r -d '' file; do
+				rel="${file#"$dir/"}"
+				items+=("${rel%.*}")
+			done < <(command find -L "$dir" -maxdepth 4 -type f "${name_filter[@]}" \( -name "*.bash" -o -name "*.sh" \) -print0 2>/dev/null)
+		fi
+
+		if (( include_dirs )); then
+			while IFS= builtin read -r -d '' file; do
+				rel="${file#"$dir/"}"
+				items+=("$rel")
+			done < <(command find -L "$dir" -mindepth 1 -maxdepth 4 -type d "${name_filter[@]}" -print0 2>/dev/null)
+		fi
+	done
+
+	if (( ${#items[@]} > 0 )); then
+		builtin printf '%s\n' "${items[@]}" | LC_ALL=C command sort -u
+	fi
+}
+
+__libsh_complete() {
+	local cur="${COMP_WORDS[COMP_CWORD]:-}"
+	local subcmd="" i=1 word=""
+
+	# Locate first non-option word as subcommand (supports position-independent flags)
+	while (( i < COMP_CWORD )); do
+		word="${COMP_WORDS[i]}"
+		if [[ "$word" != -* ]]; then
+			subcmd="$word"
+			break
+		fi
+		(( i += 1 ))
+	done
+
+	if [[ -z "$subcmd" ]]; then
+		if [[ "$cur" == -* ]]; then
+			builtin mapfile -t COMPREPLY < <(builtin compgen -W "--help -h --version -V" -- "$cur")
+		else
+			builtin mapfile -t COMPREPLY < <(builtin compgen -W ". source locate guard reload doc info search list ls install uninstall env status help --help -h version min-version --version -V" -- "$cur")
+		fi
 		return 0
 	fi
 
-	local subcmd="${COMP_WORDS[1]}"
-
 	case "$subcmd" in
-		.|source|locate|reload)
-			if [[ "$subcmd" == "." || "$subcmd" == "source" ]] && [[ "$cur" == -* ]]; then
-				mapfile -t COMPREPLY < <(compgen -W "-r --recurse --rel -o --optional --if-exists --help -h --version -V" -- "$cur")
+		.|source)
+			if [[ "$cur" == -* ]]; then
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W "-r --recurse --rel -o --optional --if-exists --help -h --version -V" -- "$cur")
 				return 0
 			fi
-			if [[ "$subcmd" == "locate" && "$cur" == -* ]]; then
-				mapfile -t COMPREPLY < <(compgen -W "--rel -f --fuzzy -i --ignore-case -0 --null --help -h --version -V" -- "$cur")
+			local -a mods=()
+			builtin mapfile -t mods < <(__libsh_collect_candidates 0 1 0 0)
+			(( ${#mods[@]} > 0 )) && builtin mapfile -t COMPREPLY < <(builtin compgen -W "${mods[*]}" -- "$cur")
+			return 0
+			;;
+		locate)
+			if [[ "$cur" == -* ]]; then
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W "-r --recurse --rel -f --fuzzy -i --ignore-case -0 --null --help -h --version -V" -- "$cur")
 				return 0
 			fi
-
-			if [[ "$subcmd" == "reload" && "$cur" == -* ]]; then
-				mapfile -t COMPREPLY < <(compgen -W "--core libsh --all --help -h --version -V" -- "$cur")
+			local -a assets=()
+			builtin mapfile -t assets < <(__libsh_collect_candidates 0 0 1 1)
+			(( ${#assets[@]} > 0 )) && builtin mapfile -t COMPREPLY < <(builtin compgen -W "${assets[*]}" -- "$cur")
+			return 0
+			;;
+		doc|info)
+			if [[ "$cur" == -* ]]; then
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W "-v --verbose --full -a --all --rel --help -h --version -V" -- "$cur")
 				return 0
 			fi
-
-			local -a search_paths=()
-			if [[ -n "${LIBSH_PATH:-}" ]]; then
-				IFS=':' read -ra search_paths <<< "$LIBSH_PATH"
-			elif [[ -n "${LIBSH_HOME:-}" && -d "$LIBSH_HOME/lib" ]]; then
-				search_paths=("$LIBSH_HOME/lib")
+			local -a docs=()
+			builtin mapfile -t docs < <(__libsh_collect_candidates 1 1 0 1)
+			(( ${#docs[@]} > 0 )) && builtin mapfile -t COMPREPLY < <(builtin compgen -W "${docs[*]}" -- "$cur")
+			return 0
+			;;
+		search)
+			if [[ "$cur" == -* ]]; then
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W "-r --recurse -a --all -d --doc -v --verbose --full -i --ignore-case -0 --null --help -h --version -V" -- "$cur")
+				return 0
 			fi
-
-			local -a modules=()
-			local dir="" file="" rel=""
-
-			# For `reload`: if modules are already loaded in this shell, complete only those
-			if [[ "$subcmd" == "reload" && ${#_LIBSH_LOAD_ORDER[@]} -gt 0 ]]; then
+			local -a srch=()
+			builtin mapfile -t srch < <(__libsh_collect_candidates 0 1 0 0)
+			(( ${#srch[@]} > 0 )) && builtin mapfile -t COMPREPLY < <(builtin compgen -W "${srch[*]}" -- "$cur")
+			return 0
+			;;
+		reload)
+			if [[ "$cur" == -* ]]; then
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W "--core --all --help -h --version -V" -- "$cur")
+				return 0
+			fi
+			local -a loaded_items=("libsh")
+			if (( ${#_LIBSH_LOAD_ORDER[@]} > 0 )); then
+				local -a search_paths=()
+				if [[ -n "${LIBSH_PATH:-}" ]]; then
+					IFS=':' builtin read -ra search_paths <<< "$LIBSH_PATH"
+				elif [[ -n "${LIBSH_HOME:-}" && -d "$LIBSH_HOME/lib" ]]; then
+					search_paths=("$LIBSH_HOME/lib")
+				fi
+				local file="" rel="" dir=""
 				for file in "${_LIBSH_LOAD_ORDER[@]}"; do
 					rel="$file"
 					for dir in "${search_paths[@]}"; do
@@ -51,88 +139,43 @@ __libsh_complete() {
 							break
 						fi
 					done
-					rel="${rel%.*}"
-					modules+=("$rel")
+					loaded_items+=("${rel%.*}")
 				done
 			else
-				for dir in "${search_paths[@]}"; do
-					dir="${dir%/}"
-					[[ -d "$dir" ]] || continue
-
-					if [[ "$subcmd" == "locate" ]]; then
-						# Include all non-hidden assets (e.g. audio/fob-out.py) with extensions intact
-						while IFS= read -r -d '' file; do
-							rel="${file#"$dir/"}"
-							modules+=("$rel")
-						done < <(find -L "$dir" -maxdepth 4 -type f ! -name ".*" -print0 2>/dev/null)
-					else
-						# Module imports: match .bash / .sh files and strip extensions
-						while IFS= read -r -d '' file; do
-							rel="${file#"$dir/"}"
-							rel="${rel%.*}"
-							modules+=("$rel")
-						done < <(find -L "$dir" -maxdepth 4 -type f ! -name ".*" \( -name "*.bash" -o -name "*.sh" \) -print0 2>/dev/null)
-
-						if [[ "$subcmd" == "." || "$subcmd" == "source" ]]; then
-							# Module directory imports: include non-hidden subdirectories (e.g. core, audio)
-							while IFS= read -r -d '' file; do
-								rel="${file#"$dir/"}"
-								modules+=("$rel")
-							done < <(find -L "$dir" -mindepth 1 -maxdepth 4 -type d ! -name ".*" -print0 2>/dev/null)
-						fi
-					fi
-				done
+				local -a all_mods=()
+				builtin mapfile -t all_mods < <(__libsh_collect_candidates 0 0 0 0)
+				loaded_items+=("${all_mods[@]}")
 			fi
-
-			if (( ${#modules[@]} > 0 )); then
-				mapfile -t COMPREPLY < <(compgen -W "${modules[*]}" -- "$cur")
-			fi
+			builtin mapfile -t COMPREPLY < <(builtin compgen -W "${loaded_items[*]}" -- "$cur")
 			return 0
 			;;
 		list|ls)
 			if [[ "$cur" == -* ]]; then
-				mapfile -t COMPREPLY < <(compgen -W "-r --recurse -0 --null --help -h --version -V" -- "$cur")
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W "-r --recurse -d --doc -v --verbose --full -0 --null --help -h --version -V" -- "$cur")
 				return 0
 			fi
-
-			local _subcmds=". sourced loaded tree paths all"
-			if [[ $cword -eq 2 ]]; then
-				mapfile -t COMPREPLY < <(compgen -W "$_subcmds" -- "$cur")
-				return 0
-			fi
-
-			local -a search_paths=()
-			if [[ -n "${LIBSH_PATH:-}" ]]; then
-				IFS=':' read -ra search_paths <<< "$LIBSH_PATH"
-			elif [[ -n "${LIBSH_HOME:-}" && -d "$LIBSH_HOME/lib" ]]; then
-				search_paths=("$LIBSH_HOME/lib")
-			fi
-
 			local -a candidates=(. sourced loaded tree paths all)
-			local dir="" file="" rel=""
-			for dir in "${search_paths[@]}"; do
-				dir="${dir%/}"
-				[[ -d "$dir" ]] || continue
-				while IFS= read -r -d '' file; do
-					rel="${file#"$dir/"}"
-					rel="${rel%.*}"
-					candidates+=("$rel")
-				done < <(command find -L "$dir" -maxdepth 4 -type f ! -name ".*" \( -name "*.bash" -o -name "*.sh" \) -print0 2>/dev/null)
-
-				while IFS= read -r -d '' file; do
-					rel="${file#"$dir/"}"
-					candidates+=("$rel")
-				done < <(command find -L "$dir" -mindepth 1 -maxdepth 4 -type d ! -name ".*" -print0 2>/dev/null)
-			done
-
-			mapfile -t COMPREPLY < <(compgen -W "${candidates[*]}" -- "$cur")
+			local -a mods=()
+			builtin mapfile -t mods < <(__libsh_collect_candidates 0 1 0 0)
+			candidates+=("${mods[@]}")
+			builtin mapfile -t COMPREPLY < <(builtin compgen -W "${candidates[*]}" -- "$cur")
 			return 0
 			;;
-		env|status)
+		status)
 			if [[ "$cur" == -* ]]; then
-				mapfile -t COMPREPLY < <(compgen -W "--help -h --version -V" -- "$cur")
-			elif [[ $cword -eq 2 ]]; then
-				mapfile -t COMPREPLY < <(compgen -W "help version" -- "$cur")
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W "-d --doc -v --verbose --full -r --recurse --help -h --version -V" -- "$cur")
+				return 0
+			fi
+			local -a st_items=()
+			builtin mapfile -t st_items < <(__libsh_collect_candidates 1 1 0 0)
+			(( ${#st_items[@]} > 0 )) && builtin mapfile -t COMPREPLY < <(builtin compgen -W "${st_items[*]}" -- "$cur")
+			return 0
+			;;
+		env)
+			if [[ "$cur" == -* ]]; then
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W "--help -h --version -V" -- "$cur")
+			elif [[ $COMP_CWORD -eq 2 ]]; then
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W "help version" -- "$cur")
 			fi
 			return 0
 			;;
@@ -144,9 +187,9 @@ __libsh_complete() {
 				return 0
 			fi
 			if [[ "$cur" == -* ]]; then
-				mapfile -t COMPREPLY < <(compgen -W "--prefix --destdir --force -f --dry-run -n help --help -h --version -V" -- "$cur")
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W "--prefix --destdir --force -f --dry-run -n help --help -h --version -V" -- "$cur")
 			else
-				mapfile -t COMPREPLY < <(compgen -W "all core zudio fob help" -- "$cur")
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W "all core zudio fob help" -- "$cur")
 			fi
 			return 0
 			;;
@@ -158,7 +201,7 @@ __libsh_complete() {
 				return 0
 			fi
 			if [[ "$cur" == -* ]]; then
-				mapfile -t COMPREPLY < <(compgen -W "--prefix --destdir --quiet -q help --help -h --version -V" -- "$cur")
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W "--prefix --destdir --quiet -q help --help -h --version -V" -- "$cur")
 			else
 				compopt -o default 2>/dev/null || true
 			fi
@@ -166,9 +209,9 @@ __libsh_complete() {
 			;;
 		version)
 			if [[ "$cur" == -* ]]; then
-				mapfile -t COMPREPLY < <(compgen -W "--min --help -h" -- "$cur")
-			elif [[ $cword -eq 2 ]]; then
-				mapfile -t COMPREPLY < <(compgen -W "--min help" -- "$cur")
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W "--min --help -h" -- "$cur")
+			else
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W "--min help" -- "$cur")
 			fi
 			return 0
 			;;
@@ -191,7 +234,7 @@ __libsh_check_complete() {
 	case "$mode" in
 		test)
 			if [[ "$cur" == -* ]]; then
-				mapfile -t COMPREPLY < <(compgen -W "-F --fast --strict --staged -h --help" -- "$cur")
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W "-F --fast --strict --staged -h --help" -- "$cur")
 				return 0
 			fi
 			local tests_dir="${LIBSH_HOME:-.}/tests"
@@ -201,20 +244,20 @@ __libsh_check_complete() {
 				for f in "$tests_dir"/test_*; do
 					[[ -f "$f" ]] && suites+=("${f##*/}")
 				done
-				mapfile -t COMPREPLY < <(compgen -W "${suites[*]}" -- "$cur")
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W "${suites[*]}" -- "$cur")
 			fi
 			compopt -o default 2>/dev/null || true
 			return 0
 			;;
 		docs|reuse)
 			if [[ "$cur" == -* ]]; then
-				mapfile -t COMPREPLY < <(compgen -W "--strict --staged -h --help" -- "$cur")
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W "--strict --staged -h --help" -- "$cur")
 			fi
 			return 0
 			;;
 		lint)
 			if [[ "$cur" == -* ]]; then
-				mapfile -t COMPREPLY < <(compgen -W "-K --keep-shadow-dir --strict --staged -h --help" -- "$cur")
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W "-K --keep-shadow-dir --strict --staged -h --help" -- "$cur")
 			else
 				compopt -o default 2>/dev/null || true
 			fi
@@ -223,7 +266,7 @@ __libsh_check_complete() {
 	esac
 
 	if [[ "$cur" == -* ]]; then
-		mapfile -t COMPREPLY < <(compgen -W "-l --lint-only -d --docs-only -r --reuse-only -t --tests-only -K --keep-shadow-dir --strict --staged --skip-reuse -h --help" -- "$cur")
+		builtin mapfile -t COMPREPLY < <(builtin compgen -W "-l --lint-only -d --docs-only -r --reuse-only -t --tests-only -K --keep-shadow-dir --strict --staged --skip-reuse -h --help" -- "$cur")
 	else
 		local -a top_words=(lint docs reuse test help)
 		local tests_dir="${LIBSH_HOME:-.}/tests"
@@ -233,7 +276,7 @@ __libsh_check_complete() {
 				[[ -f "$f" ]] && top_words+=("${f##*/}")
 			done
 		fi
-		mapfile -t COMPREPLY < <(compgen -W "${top_words[*]}" -- "$cur")
+		builtin mapfile -t COMPREPLY < <(builtin compgen -W "${top_words[*]}" -- "$cur")
 		compopt -o default 2>/dev/null || true
 	fi
 }
@@ -241,9 +284,9 @@ __libsh_check_complete() {
 __libsh_gen_docs_complete() {
 	local cur="${COMP_WORDS[COMP_CWORD]}"
 	if [[ "$cur" == -* ]]; then
-		mapfile -t COMPREPLY < <(compgen -W "-c --check --staged -h --help" -- "$cur")
+		builtin mapfile -t COMPREPLY < <(builtin compgen -W "-c --check --staged -h --help" -- "$cur")
 	else
-		mapfile -t COMPREPLY < <(compgen -W "check help" -- "$cur")
+		builtin mapfile -t COMPREPLY < <(builtin compgen -W "check help" -- "$cur")
 	fi
 }
 
@@ -254,15 +297,15 @@ __libsh_shellcheck_complete() {
 
 	case "$prev" in
 		-f|--format)
-			mapfile -t COMPREPLY < <(compgen -W "tty checkstyle diff gcc json json1 quiet" -- "$cur")
+			builtin mapfile -t COMPREPLY < <(builtin compgen -W "tty checkstyle diff gcc json json1 quiet" -- "$cur")
 			return 0
 			;;
 		-s|--shell)
-			mapfile -t COMPREPLY < <(compgen -W "sh bash dash ksh busybox" -- "$cur")
+			builtin mapfile -t COMPREPLY < <(builtin compgen -W "sh bash dash ksh busybox" -- "$cur")
 			return 0
 			;;
 		-S|--severity)
-			mapfile -t COMPREPLY < <(compgen -W "error warning info style" -- "$cur")
+			builtin mapfile -t COMPREPLY < <(builtin compgen -W "error warning info style" -- "$cur")
 			return 0
 			;;
 		-P|--source-path)
@@ -272,7 +315,7 @@ __libsh_shellcheck_complete() {
 	esac
 
 	if [[ "$cur" == -* ]]; then
-		mapfile -t COMPREPLY < <(compgen -W "-K --keep-shadow-dir -x --external-sources -P --source-path -s --shell -f --format -S --severity -e --exclude -i --include -o --enable -a --check-sourced -C --color -V --version -h --help" -- "$cur")
+		builtin mapfile -t COMPREPLY < <(builtin compgen -W "-K --keep-shadow-dir -x --external-sources -P --source-path -s --shell -f --format -S --severity -e --exclude -i --include -o --enable -a --check-sourced -C --color -V --version -h --help" -- "$cur")
 	else
 		compopt -o default 2>/dev/null || true
 	fi
