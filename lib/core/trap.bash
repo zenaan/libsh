@@ -14,6 +14,7 @@
 #   trap_on_exit cleanup_tmp
 
 # @file lib/core/trap.bash
+# @version 0.1.0
 # @brief Composable LIFO EXIT cleanup stack with INT/TERM signal forwarding.
 # @description
 #   Allows multiple modules and scripts to register teardown functions safely
@@ -22,6 +23,7 @@
 #   code, and forwards `INT` (130) and `TERM` (143) signals through the stack.
 
 libsh guard && return 0
+[[ -v CORE_TRAP_VERSION ]] || readonly CORE_TRAP_VERSION="0.1.0"
 
 declare -ga _TRAP_EXIT_STACK=()
 _TRAP_INSTALLED=0

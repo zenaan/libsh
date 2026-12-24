@@ -13,6 +13,7 @@
 #   shm_state_set "$STATE_FILE" "$new_vol"
 
 # @file lib/shm/state.bash
+# @version 0.1.0
 # @brief Atomic file-backed state persistence (designed for `/dev/shm` or tmpfs).
 # @description
 #   Provides lightweight key-free state file helpers (`shm_state_get` and `shm_state_set`)
@@ -20,6 +21,7 @@
 #   observe half-written state files.
 
 libsh guard && return 0
+[[ -v SHM_STATE_VERSION ]] || readonly SHM_STATE_VERSION="0.1.0"
 
 libsh source core/msg
 

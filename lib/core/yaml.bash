@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 # @file lib/core/yaml.bash
+# @version 0.1.0
 # @brief Layered YAML-to-Bash compiler and mtime-cached config loader.
 # @description
 #   Compiles one or more YAML files (merged left-to-right; later definitions
@@ -9,6 +10,7 @@
 #   Bash associative arrays (`CFG_FLAT`, `CFG_SETTINGS`, etc.).
 
 libsh guard && return 0
+[[ -v CORE_YAML_VERSION ]] || readonly CORE_YAML_VERSION="0.1.0"
 
 libsh source core/msg
 

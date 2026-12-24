@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 # @file lib/audio/audio.bash
+# @version 0.1.0
 # @brief Carla MIDI control, PipeWire sink routing, and shared tmpfs audio state.
 # @description
 # Provides zero-subshell hardware device lookup (`dev2idx`), PipeWire/qpwgraph
@@ -13,6 +14,7 @@
 # through a persistent worker without per-event process forks.
 
 libsh guard && return 0
+[[ -v AUDIO_AUDIO_VERSION ]] || readonly AUDIO_AUDIO_VERSION="0.1.0"
 
 libsh source core/msg shm/state audio/pw
 

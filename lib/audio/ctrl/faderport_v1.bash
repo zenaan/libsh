@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 # @file lib/audio/ctrl/faderport_v1.bash
+# @version 0.1.0
 # @brief Multi-instance PreSonus FaderPort Classic V1 hardware driver.
 # @description
 #   Pure hardware abstraction layer for one or more PreSonus FaderPort Classic V1
@@ -12,6 +13,7 @@
 #   Contains zero host (Carla/PipeWire) coupling and zero state persistence policy.
 
 libsh guard && return 0
+[[ -v AUDIO_CTRL_FADERPORT_V1_VERSION ]] || readonly AUDIO_CTRL_FADERPORT_V1_VERSION="0.1.0"
 
 libsh source core/msg
 

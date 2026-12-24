@@ -2,12 +2,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 # @file lib/text/format.bash
+# @version 0.1.0
 # @brief Human-readable byte and text formatting helpers.
 # @description
 #   Provides lightweight pure-Bash formatting utilities (such as `format_bytes`)
 #   with zero external forks.
 
 libsh guard && return 0
+[[ -v TEXT_FORMAT_VERSION ]] || readonly TEXT_FORMAT_VERSION="0.1.0"
 
 
 # @description Format a byte count into a human-readable binary unit string (`B`, `K`, `M`, `G`, `T`, `P`).

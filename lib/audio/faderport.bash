@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 # @file lib/audio/faderport.bash
+# @version 0.1.0
 # @brief PreSonus FaderPort Classic V1 hardware control, LEDs, motor fader, and PipeWire USB-MIDI keepalive.
 # @description
 # Provides note/control lookup tables (`ctrl_notes`, `ctrl_note_toggles`), 10-bit
@@ -10,6 +11,7 @@
 # (`ctrl_init_states`), and PipeWire USB-MIDI OUT keepalive (`_ctrl_keepalive_usb_out`).
 
 libsh guard && return 0
+[[ -v AUDIO_FADERPORT_VERSION ]] || readonly AUDIO_FADERPORT_VERSION="0.1.0"
 
 libsh source core/msg audio/audio audio/ctrl/faderport_v1
 

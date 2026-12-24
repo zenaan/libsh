@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 libsh guard && return 0
+[[ -v CORE_MSG_VERSION ]] || readonly CORE_MSG_VERSION="0.1.0"
 
 # LibSH core/msg - output messages:
 #  - text, usage, cmd, debug, info, warn, error, fatal
@@ -20,6 +21,7 @@ libsh guard && return 0
 #  - Consistent 7-column prefix alignment across all diagnostic levels.
 
 # @file lib/core/msg.bash
+# @version 0.1.0
 # @brief Stream-aware, theme-adaptive structured diagnostic logging for LibSH.
 # @description
 #   Provides zero-subshell diagnostic logging (`msg_info`, `msg_warn`, `msg_error`,

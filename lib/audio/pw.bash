@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 # @file lib/audio/pw.bash
+# @version 0.1.0
 # @brief Zero-subshell PipeWire & WirePlumber node, port, and metadata helpers.
 # @description
 #   Queries and links PipeWire audio/MIDI nodes and ports via `pw-cli`, `pw-link`,
@@ -17,6 +18,7 @@
 #  - pw_get_default_sink <out_var>
 
 libsh guard && return 0
+[[ -v AUDIO_PW_VERSION ]] || readonly AUDIO_PW_VERSION="0.1.0"
 
 libsh source core/msg
 

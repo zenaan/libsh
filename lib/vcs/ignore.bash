@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 # @file lib/vcs/ignore.bash
+# @version 0.1.0
 # @brief Filter file path streams using active Version Control System ignore rules.
 # @description
 #   Filters NUL-delimited file paths on standard input against the ignore rules
@@ -11,6 +12,7 @@
 #   Currently supports Git repositories (falling back to pass-through outside Git).
 
 libsh guard && return 0
+[[ -v VCS_IGNORE_VERSION ]] || readonly VCS_IGNORE_VERSION="0.1.0"
 
 # @description Filter NUL-delimited paths on stdin, omitting paths ignored by the VCS at `<repo_dir>`.
 #   Accepts absolute paths under `[base_dir]` or repository-relative paths (e.g. `lib/foo.bash`
