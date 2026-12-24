@@ -391,6 +391,26 @@ assert_contains "16d. libsh locate --rel resolves sibling asset" "LOC_REL_JSON=$
 assert_contains "16e. libsh locate --rel resolves sibling module" "LOC_REL_MOD=$SANDBOX/proj/lib/audio/_codecs.bash" "$out"
 assert_contains "16f. libsh locate returns non-zero on missing asset" "LOC_MISSING=failed-cleanly" "$out"
 
+# Test 16g-16k: `libsh locate -f|--fuzzy` and `-i|--ignore-case`
+out_fzy_one="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , locate -f fob-out.py')"
+assert_eq "16g. libsh locate -f finds asset by basename and respects LIBSH_PATH shadow precedence" \
+	"$SANDBOX/ext_lib/audio/fob-out.py" "$out_fzy_one"
+
+out_fzy_multi="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , locate --fuzzy utils')"
+assert_contains "16h-1. libsh locate --fuzzy returns matching audio/utils.bash" "$SANDBOX/proj/lib/audio/utils.bash" "$out_fzy_multi"
+assert_contains "16h-2. libsh locate --fuzzy returns matching core/utils.bash" "$SANDBOX/proj/lib/core/utils.bash" "$out_fzy_multi"
+
+rc=0
+bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , locate -f FOB-OUT' >/dev/null 2>&1 || rc=$?
+assert_eq "16i. libsh locate -f is case-sensitive by default (exits 2 on case mismatch)" "2" "$rc"
+
+out_fzy_icase="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , locate -f -i FOB-OUT')"
+assert_eq "16j. libsh locate -f -i matches case-insensitively" "$SANDBOX/ext_lib/audio/fob-out.py" "$out_fzy_icase"
+
+rc=0
+bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , locate --rel -f fob-out.py' >/dev/null 2>&1 || rc=$?
+assert_eq "16k. libsh locate rejects combining --rel and -f|--fuzzy with code 1" "1" "$rc"
+
 # Test 17: Directory module sourcing (flat & -r|--recurse)
 out="$(TEST_DIR_MOD=1 "$SANDBOX/proj/bin/app.bash" 2>&1)" || true
 assert_contains "17a. Flat directory module import loads libraries in folder" "DIR_FLAT=core-util" "$out"

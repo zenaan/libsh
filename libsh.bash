@@ -199,20 +199,72 @@ _libsh_find_lib() {
 	return 1
 }
 
-# Locate an asset or module across LIBSH_PATH (or relative to caller with -r|--rel)
-# and print its canonical physical path to stdout.
+# Locate an asset or module across LIBSH_PATH (or relative to caller with --rel,
+# or substring search across LIBSH_PATH with -f|--fuzzy).
 _libsh_locate() {
-	local rel=0
-	case "${1:-}" in
-		--rel) rel=1; shift; ;;
-	esac
+	local rel=0 fuzzy=0 ignore_case=0
+	while (( $# > 0 )); do
+		case "$1" in
+			--rel)           rel=1; shift ;;
+			-f|--fuzzy)      fuzzy=1; shift ;;
+			-i|--ignore-case) ignore_case=1; shift ;;
+			--)              shift; break ;;
+			-*)
+				builtin printf 'FATAL: libsh locate: unknown option "%s"\n' "$1" >&2
+				return 1
+				;;
+			*) break ;;
+		esac
+	done
 
 	if [[ $# -ne 1 || -z "${1:-}" ]]; then
-		builtin printf 'Usage: libsh locate [--rel] <asset_or_module>\n' >&2
+		builtin printf 'Usage: libsh locate [--rel] [-f|--fuzzy] [-i|--ignore-case] <asset_or_module>\n' >&2
+		return 1
+	fi
+
+	if (( rel && fuzzy )); then
+		builtin printf 'FATAL: libsh locate: --rel and -f|--fuzzy cannot be combined\n' >&2
 		return 1
 	fi
 
 	local req="$1" target=""
+
+	if (( fuzzy )); then
+		local -a search_dirs=()
+		local -A seen_rel=()
+		local search_dir="" file="" rel_path="" canon="" found=0 matched=0
+		local needle="$req"
+		(( ignore_case )) && needle="${req,,}"
+
+		if [[ -n "${LIBSH_PATH:-}" ]]; then
+			IFS=':' builtin read -ra search_dirs <<< "$LIBSH_PATH"
+		fi
+
+		for search_dir in "${search_dirs[@]}"; do
+			[[ -z "$search_dir" || ! -d "$search_dir" ]] && continue
+			search_dir="${search_dir%/}"
+			while IFS= builtin read -r -d '' file; do
+				rel_path="${file#"$search_dir"/}"
+				[[ -n "${seen_rel[$rel_path]:-}" ]] && continue
+				matched=0
+				if (( ignore_case )); then
+					[[ "${rel_path,,}" == *"$needle"* ]] && matched=1
+				else
+					[[ "$rel_path" == *"$needle"* ]] && matched=1
+				fi
+				if (( matched )); then
+					seen_rel["$rel_path"]=1
+					if _libsh_resolve_path canon "$file"; then
+						builtin printf '%s\n' "$canon"
+						found=1
+					fi
+				fi
+			done < <(command find -L "$search_dir" -type f ! -name '.*' -print0 | LC_ALL=C command sort -z)
+		done
+
+		(( found )) && return 0
+		return 2
+	fi
 
 	if (( rel )); then
 		local caller_file="" bash_source=""
@@ -221,21 +273,20 @@ _libsh_locate() {
 			builtin printf 'FATAL: libsh locate --rel cannot be used from an interactive shell.\n' >&2
 			return 1
 		fi
-		_libsh_resolve_path caller_file "$bash_source" || return 1
+		_libsh_resolve_path caller_file "$bash_source" || return
 
 		local base="${caller_file%/*}/${req}"
 		if [[ -r "$base" ]]; then
-			_libsh_resolve_path target "$base" || return 1
+			_libsh_resolve_path target "$base" || return
 		elif [[ "${req##*/}" != *.* && -r "${base}.bash" ]]; then
-			_libsh_resolve_path target "${base}.bash" || return 1
+			_libsh_resolve_path target "${base}.bash" || return
 		elif [[ "${req##*/}" != *.* && -r "${base}.sh" ]]; then
-			_libsh_resolve_path target "${base}.sh" || return 1
+			_libsh_resolve_path target "${base}.sh" || return
 		else
-			# Not-found paths (return exitcode 2)
 			return 2
 		fi
 	else
-		_libsh_find_lib target "$req" 1 || return 2  # Not-found paths (return exitcode 2)
+		_libsh_find_lib target "$req" 1 || return 2
 	fi
 
 	builtin printf '%s\n' "$target"
@@ -1066,7 +1117,9 @@ _libsh_usage() {
 #   - `source` (`.`): Load libraries (`.bash` -> `.sh` fallback) or module directories (flat by
 #     default, recursive with `-r|--recurse`, caller-relative with `--rel`, optional (success
 #     if not found, failure if load error) with `-o|--optional|--if-exists`).
-#   - `locate`: Resolve an asset or module path across `LIBSH_PATH` (or `--rel` to caller).
+#   - `locate`: Resolve an asset or module path across `LIBSH_PATH` (or `--rel` to caller); with
+#     `-f`|`--fuzzy` prints substring-matching non-hidden paths across LIBSH_PATH, one per line,
+#     respecting shadow precedence (add `-i`|`--ignore-case` for case-insensitive matching).
 #   - `guard`: Zero-fork include guard (`libsh guard && return 0`).
 #   - `reload`: Hot-reload core (`--core`|`libsh`), a single library (`<lib>`), or core
 #     followed by all loaded libraries (`--all`), setting `LIBSH_DIRTY=1`.
@@ -1094,7 +1147,7 @@ _libsh_usage() {
 #   , install -f --prefix ~/.local all
 #
 # @arg $1 string Subcommand: `source` (`.`), `locate`, `guard`, `reload`, `list` (`ls`), `install`, `uninstall`, `env`, `status`, `help`, or `version` (`--version`, `-V`).
-# @arg $@ any Subcommand flags (`-r|--recurse`, `--rel`, `-o|--optional|--if-exists`, `--all`, `--prefix`, `--destdir`, `-f|--force`, `-n|--dry-run`, `-q|--quiet`, `--help`, `--version`) and target arguments.
+# @arg $@ any Subcommand flags (`-r|--recurse`, `--rel`, `-o|--optional|--if-exists`, `-f|--fuzzy`, `-i|--ignore-case`, `--all`, `--prefix`, `--destdir`, `-f|--force`, `-n|--dry-run`, `-q|--quiet`, `--help`, `--version`) and target arguments.
 #
 # @stdout Canonical file path for `locate`, version string for `version`, dependency output for `list`, runtime summary for `status`, `KEY=VALUE` pairs for `env`, or install/uninstall summary.
 # @stderr Usage hints, missing-module diagnostics, downgrade refusal errors, `libsh-env` redirect warnings, or circular dependency chains on error.

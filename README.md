@@ -149,8 +149,15 @@ libsh-env status
 msg_info "Deploying" "staging cluster"
 msg_warn "Cache miss" "falling back to upstream"
 
-# Locate a bundled asset or module path across LIBSH_PATH
+# Locate a bundled asset or module path across LIBSH_PATH (exact or fuzzy substring)
 , locate audio/fob-out.py
+, locate -f fob-out.py
+, locate -f -i FOB-OUT   # -f fuzzy substring match with -i ignore case
+
+# Inspect loaded libraries (flat by default, -r recursive, or filtered by module prefix)
+, ls .
+, ls -r . audio
+, ls all
 
 # Inspect or switch your active LibSH environment across shells/terms
 libsh-env status
@@ -281,6 +288,14 @@ audio_convert "$DING"
 
 #### Module Variable Scoping (`declare -g`)
 Because `libsh source` runs inside a shell function, always pass `-g` for module-level arrays and associative arrays (`declare -ga my_list=(...)`, `declare -gA my_map=(...)`). Plain assignments (`FOO=1`, `readonly BAR=2`) bind globally automatically.
+
+#### Structured Exit Codes (`libsh`)
+`libsh` returns distinct non-zero exit codes so scripts can distinguish missing files from load failures:
+* **`0`:** Command succeeded (including `help`, `version`, and `-o|--optional` skipped targets).
+* **`1`:** Invalid usage, unknown subcommand/option, interactive `--rel` misuse, or downgrade refusal.
+* **`2`:** Requested library, module directory, asset, core file, or install manifest not found.
+* **`3`:** Circular dependency detected while sourcing modules.
+* **`4`:** Sourced library exited or returned non-zero during load.
 
 ---
 

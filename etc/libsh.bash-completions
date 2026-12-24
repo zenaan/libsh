@@ -21,7 +21,7 @@ __libsh_complete() {
 				return 0
 			fi
 			if [[ "$subcmd" == "locate" && "$cur" == -* ]]; then
-				mapfile -t COMPREPLY < <(compgen -W "--rel --help -h --version -V" -- "$cur")
+				mapfile -t COMPREPLY < <(compgen -W "--rel -f --fuzzy -i --ignore-case --help -h --version -V" -- "$cur")
 				return 0
 			fi
 

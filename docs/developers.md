@@ -59,7 +59,7 @@ alias cleanshell='env -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY LIBSH_MODE=none
 * **Working inside a LibSH checkout (`dev` or `auto`):** Detects `git rev-parse --show-toplevel` and loads your dev checkout automatically.
 * **Directory-tracking mode (`libsh-env dir`):** Walks upward from `$PWD` to find a LibSH root (`libsh.bash` + `lib/`), normalizing `LIBSH_MODE` to `dev`, `local`, `opt`, or `usr` if it matches a standard location, or `dir` otherwise.
 * **Cozy shorthand syntax & path pinning (`load` is optional):** You can run `libsh-env dev`, `libsh-env local`, `libsh-env .` (pins the resolved canonical LibSH root for `$PWD`), `libsh-env /opt` (resolves FHS prefixes), `libsh-env ../other-libsh`, or `libsh-env -q dev` directly without typing `load`.
-* **In-place self-upgrade (`libsh-env upgrade` / `reload`):** Re-sources `bin/libsh-env` from the active or specified target without setting `LIBSH_DIRTY=1` (refuses downgrades unless `-f` | `--force` is passed).
+* **In-place self-upgrade (`libsh-env upgrade` / `reload`):** Re-sources `bin/libsh-env` from the active or specified target without setting `LIBSH_DIRTY=1` (refuses downgrades unless `-f` | `--force` is passed); Note that `libsh-env upgrade` (and `reload`) and `libsh-env status` append `+<commits>-g<sha>[-dirty]` when inspecting a Git checkout ahead of a release tag, and hint when `$PWD` is inside a different LibSH tree or when `libsh.bash` on disk is newer (`libsh reload libsh`).
 * **Cross-shell persistence:** `libsh-env` persists the active mode to `${XDG_STATE_HOME:-$HOME/.local/state}/libsh/mode` so new `<Ctrl+Shift+T>` tabs opened via D-Bus terminal daemons inherit the active mode, while per-shell environment overrides (the `cleanshell` and `cleanshell-replace` aliases, or `LIBSH_MODE=opt bash`) take precedence without clobbering saved state.
 * **Option: Pure-shell clean startup:** See section `E.` in `etc/libsh.bashrc-verbose` if you want `LIBSH_MODE=none` to skip sourcing `bin/libsh-env` entirely on shell startup.
 
@@ -177,7 +177,22 @@ ln -s libsh "$DIR/,"
 ```
 
 * **Optional imports (`-o` | `--optional` | `--if-exists`):** Use `libsh source -o <lib_or_dir>` (or `--rel -o _helper`) for optional site hooks or platform-specific modules. Missing targets are skipped with exit status `0`, whereas files that exist on disk still fail fast on syntax, circular-dependency, or runtime load errors.
+* **Structured exit codes (`libsh.bash`):** Preserve distinct exit codes when adding or modifying `libsh` subcommands by propagating inner status with `|| return` (or `|| return $?`) instead of `|| return 1`:
+
+  | Exit Code | Meaning | Example Triggers |
+  | :--- | :--- | :--- |
+  | **`0`** | Success | Normal completion, `help`/`version`, or `-o|--optional` skipped target. |
+  | **`1`** | Usage / Argument Error | Unknown option/subcommand, `--rel` in interactive shell, or downgrade without `--force`. |
+  | **`2`** | Not Found | Missing library/module/asset (`source`, `locate`, `reload`), missing core file, or missing manifest (`uninstall`). |
+  | **`3`** | Circular Dependency | Import cycle detected in `_libsh_commit_and_source`. |
+  | **`4`** | Module Load Failure | Syntax error or non-zero `return`/`exit` inside a sourced library. |
+
 * **Test suite naming (`tests/`):** Name library test suites `tests/test_<module>-<library>.bash` to match `lib/<module>/<library>.bash` (e.g., `tests/test_core-msg.bash`, `tests/test_shm-state.bash`), and top-level tool/feature suites `tests/test_<name>.bash` (e.g., `tests/test_libsh-env.bash`, `tests/test_interactive.bash`).
+* **Shared test helpers (`tests/_test_helpers.bash`):** Source `tests/_test_helpers.bash` in every test suite (`test_parse_args "$@"`, `assert_eq`, `assert_ne`, `assert_contains`, `assert_not_contains`, `test_pass`, `test_fail`, `test_summary`).
+  * Argument order puts the description first (`assert_eq "1. label" "$expected" "$actual"`).
+  * Every suite automatically supports `-v | --verbose` (`log_verbose`, `log_verbose_output`) and works seamlessly with both isolated runs and `./bin/check-libsh test -F`.
+  * Avoid top-level `readonly` constants in `tests/test_*.bash` suites so multiple suites can share a single Bash process under `-F | --fast`.
+
 * **Interactive shell hardening (`builtin` & `command`):** Prefix `cd` with `builtin cd -P` (normalizing leading-dash paths via `[[ "$dir" == -* ]] && dir="./$dir"` and `unset CDPATH` instead of `cd --`, which requires Bash 5.3+) and prefix external utilities (`find`, `sort`, `readlink`, `sed`, `head`, `install`, `rm`, `rmdir`) with `command` (plus `LC_ALL=C` on `sort`) in sourced libraries so user functions and aliases cannot hijack them.
 * **App bootstrap conventions (`bin/` & `etc/templates/app-script-template.bash`):**
   * **Repo-only dev tools (`bin/check-libsh`, `bin/gen-docs-libsh`):** `unset LIBSH_HOME LIBSH_PATH` and source `. "${_self%/*}/../libsh.bash" && unset _self` so tools never accidentally run against a globally installed LibSH.
