@@ -202,7 +202,7 @@ _libsh_find_lib() {
 # Locate an asset or module across LIBSH_PATH (or relative to caller with --rel,
 # or substring search across LIBSH_PATH with -f|--fuzzy).
 _libsh_locate() {
-    local rel=0 fuzzy=0 ignore_case=0 null_sep=0
+	local rel=0 fuzzy=0 ignore_case=0 null_sep=0 recurse=0
 	local -a args=()
 	while (( $# > 0 )); do
 		case "$1" in
@@ -210,6 +210,7 @@ _libsh_locate() {
 			-f|--fuzzy)       fuzzy=1; shift ;;
 			-i|--ignore-case) ignore_case=1; shift ;;
 			-0|--null)        null_sep=1; shift ;;
+			-r|--recurse)     recurse=1; shift ;;
 			--)               shift; args+=("$@"); break ;;
 			-*)
 				builtin printf 'FATAL: libsh locate: unknown option "%s"\n' "$1" >&2
@@ -220,7 +221,7 @@ _libsh_locate() {
 	done
 
 	if [[ ${#args[@]} -ne 1 || -z "${args[0]:-}" ]]; then
-		builtin printf 'Usage: libsh locate [--rel] [-f|--fuzzy] [-i|--ignore-case] [-0|--null] <asset_or_module>\n' >&2
+		builtin printf 'Usage: libsh locate [-r|--recurse] [--rel] [-f|--fuzzy] [-i|--ignore-case] [-0|--null] <asset_or_module>\n' >&2
 		return 1
 	fi
 
@@ -232,7 +233,8 @@ _libsh_locate() {
 	local req="${args[0]}" target=""
 
 	if (( fuzzy )); then
-		local -a search_dirs=()
+		local -a search_dirs=() find_opts=(-maxdepth 1)
+		(( recurse )) && find_opts=()
 		local -A seen_rel=()
 		local search_dir="" file="" rel_path="" canon="" found=0 matched=0
 		local needle="$req"
@@ -256,16 +258,16 @@ _libsh_locate() {
 				fi
 				if (( matched )); then
 					seen_rel["$rel_path"]=1
-                    if _libsh_resolve_path canon "$file"; then
-                        if (( null_sep )); then
-                            builtin printf '%s\0' "$canon"
-                        else
-                            builtin printf '%s\n' "$canon"
-                        fi
-                        found=1
-                    fi
+					if _libsh_resolve_path canon "$file"; then
+						if (( null_sep )); then
+							builtin printf '%s\0' "$canon"
+						else
+							builtin printf '%s\n' "$canon"
+						fi
+						found=1
+					fi
 				fi
-			done < <(command find -L "$search_dir" -type f ! -name '.*' -print0 | LC_ALL=C command sort -z)
+			done < <(command find -L "$search_dir" "${find_opts[@]}" -type f ! -name '.*' -print0 | LC_ALL=C command sort -z)
 		done
 
 		(( found )) && return 0
@@ -281,25 +283,71 @@ _libsh_locate() {
 		fi
 		_libsh_resolve_path caller_file "$bash_source" || return
 
-		local base="${caller_file%/*}/${req}"
-		if [[ -r "$base" ]]; then
+		local caller_dir="${caller_file%/*}"
+		local base="${caller_dir}/${req}"
+		if [[ -r "$base" && ! -d "$base" ]]; then
 			_libsh_resolve_path target "$base" || return
 		elif [[ "${req##*/}" != *.* && -r "${base}.bash" ]]; then
 			_libsh_resolve_path target "${base}.bash" || return
 		elif [[ "${req##*/}" != *.* && -r "${base}.sh" ]]; then
 			_libsh_resolve_path target "${base}.sh" || return
+		elif (( recurse )); then
+			local -a matches=()
+			if [[ "${req##*/}" == *.* ]]; then
+				builtin mapfile -d '' -t matches < <(
+					command find -L "$caller_dir" -type f ! -name '.*' -path "*/${req}" -print0 | LC_ALL=C command sort -z
+				)
+			else
+				builtin mapfile -d '' -t matches < <(
+					command find -L "$caller_dir" -type f ! -name '.*' \
+						\( -path "*/${req}" -o -path "*/${req}.bash" -o -path "*/${req}.sh" \) -print0 | LC_ALL=C command sort -z
+				)
+			fi
+			(( ${#matches[@]} > 0 )) || return 2
+			_libsh_resolve_path target "${matches[0]}" || return
 		else
 			return 2
 		fi
 	else
-		_libsh_find_lib target "$req" 1 || return 2
+		if ! _libsh_find_lib target "$req" 1; then
+			(( recurse )) || return 2
+			local -a search_dirs=() matches=()
+			local search_dir=""
+			if [[ "$req" == /* ]]; then
+				local dir_part="${req%/*}"
+				search_dirs=("${dir_part:-/}")
+				req="${req##*/}"
+			elif [[ -n "${LIBSH_PATH:-}" ]]; then
+				IFS=':' builtin read -ra search_dirs <<< "$LIBSH_PATH"
+			fi
+
+			for search_dir in "${search_dirs[@]}"; do
+				[[ -z "$search_dir" || ! -d "$search_dir" ]] && continue
+				search_dir="${search_dir%/}"
+				if [[ "${req##*/}" == *.* ]]; then
+					builtin mapfile -d '' -t matches < <(
+						command find -L "$search_dir" -type f ! -name '.*' -path "*/${req}" -print0 | LC_ALL=C command sort -z
+					)
+				else
+					builtin mapfile -d '' -t matches < <(
+						command find -L "$search_dir" -type f ! -name '.*' \
+							\( -path "*/${req}" -o -path "*/${req}.bash" -o -path "*/${req}.sh" \) -print0 | LC_ALL=C command sort -z
+					)
+				fi
+				if (( ${#matches[@]} > 0 )); then
+					_libsh_resolve_path target "${matches[0]}" || return
+					break
+				fi
+			done
+			[[ -n "$target" ]] || return 2
+		fi
 	fi
 
-    if (( null_sep )); then
-        builtin printf '%s\0' "$target"
-    else
-        builtin printf '%s\n' "$target"
-    fi
+	if (( null_sep )); then
+		builtin printf '%s\0' "$target"
+	else
+		builtin printf '%s\n' "$target"
+	fi
 }
 
 # Internal helper: check physical/stem cache, warn on cross-extension collision, and source
