@@ -755,8 +755,8 @@ _libsh_list_is_visible() {
 
 # Print all loaded libraries in exact chronological load order
 _libsh_list_loaded() {
-	local recurse="${1:-0}" null_sep="${2:-0}"
-	shift 2 || true
+	local recurse="${1:-0}" null_sep="${2:-0}" show_doc="${3:-0}" full="${4:-0}"
+	shift 4 || true
 	local target=""
 	local -a visible=()
 	for target in "${_LIBSH_LOAD_ORDER[@]}"; do
@@ -773,7 +773,23 @@ _libsh_list_loaded() {
 
 	builtin printf 'Loaded libraries (%d):\n' "${#visible[@]}"
 	for target in "${visible[@]}"; do
-		builtin printf '  %s\n' "$target"
+		if (( show_doc || full )); then
+			_libsh_parse_doc "$target" "$full" 0
+			if (( full )); then
+				builtin printf '  %s\n' "$target"
+				[[ -n "$_LIBSH_DOC_BRIEF" ]] && builtin printf '    Brief: %s\n' "$_LIBSH_DOC_BRIEF"
+				[[ -n "$_LIBSH_DOC_DESC" ]]  && builtin printf '    Desc:  %s\n' "$_LIBSH_DOC_DESC"
+				if (( ${#_LIBSH_DOC_FUNCS[@]} > 0 )); then
+					builtin printf '    Funcs: %s\n' "${_LIBSH_DOC_FUNCS[*]}"
+				fi
+			elif [[ -n "$_LIBSH_DOC_BRIEF" ]]; then
+				builtin printf '  %-44s %s\n' "$target" "$_LIBSH_DOC_BRIEF"
+			else
+				builtin printf '  %s\n' "$target"
+			fi
+		else
+			builtin printf '  %s\n' "$target"
+		fi
 	done
 }
 
@@ -850,13 +866,15 @@ _libsh_list_paths() {
 }
 
 _libsh_list() {
-    local recurse=0 null_sep=0
+	local recurse=0 null_sep=0 show_doc=0 full=0
 	local -a args=()
 	while (( $# > 0 )); do
 		case "$1" in
-			-r|--recurse) recurse=1; shift ;;
-			-0|--null)    null_sep=1; shift ;;
-			--)           shift; args+=("$@"); break ;;
+			-r|--recurse)        recurse=1; shift ;;
+			-0|--null)           null_sep=1; shift ;;
+			-d|--doc)            show_doc=1; shift ;;
+			-v|--verbose|--full) full=1; shift ;;
+			--)                  shift; args+=("$@"); break ;;
 			-*)
 				builtin printf 'libsh list: unknown option: %s\n' "$1" >&2
 				return 1
@@ -866,7 +884,7 @@ _libsh_list() {
 	done
 
 	if [[ ${#args[@]} -eq 0 ]]; then
-		builtin printf 'Usage: libsh list [-r|--recurse] [-0|--null] <.|sourced|loaded|tree|paths|all>... [module_or_prefix...]\n' >&2
+		builtin printf 'Usage: libsh list [-r|--recurse] [-d|--doc] [-v|--verbose|--full] [-0|--null] <.|sourced|loaded|tree|paths|all>... [module_or_prefix...]\n' >&2
 		return 1
 	fi
 
@@ -888,6 +906,10 @@ _libsh_list() {
 	fi
 
 	if (( null_sep )); then
+		if (( show_doc || full )); then
+			builtin printf 'FATAL: libsh list: -0|--null cannot be combined with -d|--doc or -v|--verbose|--full\n' >&2
+			return 1
+		fi
 		local cmd=""
 		for cmd in "${resolved_cmds[@]}"; do
 			if [[ "$cmd" != "loaded" ]]; then
@@ -902,7 +924,7 @@ _libsh_list() {
 		(( first || null_sep )) || builtin printf '\n'
 		first=0
 		case "$cmd" in
-			loaded) _libsh_list_loaded "$recurse" "$null_sep" "${filters[@]}" ;;
+			loaded) _libsh_list_loaded "$recurse" "$null_sep" "$show_doc" "$full" "${filters[@]}" ;;
 			tree)   _libsh_list_tree "$recurse" "${filters[@]}" ;;
 			paths)  _libsh_list_paths "$recurse" "${filters[@]}" ;;
 		esac

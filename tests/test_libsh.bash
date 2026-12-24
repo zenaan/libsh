@@ -810,4 +810,21 @@ rc=0
 bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh search does_not_exist_anywhere -r' >/dev/null 2>&1 || rc=$?
 assert_eq "29m. libsh search exits with code 2 when query matches nothing" "2" "$rc"
 
+# Test 30: `libsh list` (`ls`) with `-d|--doc` and `-v|--verbose|--full`
+out_ls_doc="$(LIBSH_HOME="$SANDBOX/proj" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , . core/documented core/utils; libsh ls . -d')"
+assert_contains "30a. libsh ls . -d attaches @brief summary for documented libraries" \
+	"Documented test library for introspection." "$out_ls_doc"
+assert_contains "30b. libsh ls . -d still lists libraries without @brief cleanly" \
+	"core/utils.bash" "$out_ls_doc"
+
+out_ls_full="$(LIBSH_HOME="$SANDBOX/proj" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , . core/documented; libsh list loaded --full')"
+assert_contains "30c. libsh list loaded --full prints @description" \
+	"Desc:  Longer description explaining documented.bash behavior." "$out_ls_full"
+assert_contains "30d. libsh list loaded --full prints public function names" \
+	"Funcs: doc_greet" "$out_ls_full"
+
+rc=0
+bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh ls -0 -d loaded' >/dev/null 2>&1 || rc=$?
+assert_eq "30e. libsh ls -0 rejects -d|--doc with code 1" "1" "$rc"
+
 test_summary
