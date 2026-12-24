@@ -382,6 +382,34 @@ _libsh_env_ver_gt() {
 	[[ "$1" != "$2" ]] && [[ "$(builtin printf '%s\n%s\n' "$1" "$2" | LC_ALL=C command sort -V | command tail -n1)" == "$1" ]]
 }
 
+# Return "+<commits>-g<sha>[-dirty]" if $1 is inside a Git checkout ahead of a tag (or dirty), else empty
+_libsh_env_git_suffix() {
+	local dir="$1" tag_glob="${2:-*}"
+	[[ -d "$dir" ]] || return 0
+
+	local desc="" count="" rest=""
+	if desc="$(command git -C "$dir" describe --tags --match "$tag_glob" --long --dirty 2>/dev/null)"; then
+		# Format: <tag>-<count>-g<sha>[-dirty]
+		local dirty=""
+		if [[ "$desc" == *-dirty ]]; then
+			dirty="-dirty"
+			desc="${desc%-dirty}"
+		fi
+		rest="${desc##*-g}"
+		desc="${desc%-g*}"
+		count="${desc##*-}"
+		if [[ "$count" =~ ^[0-9]+$ ]] && (( count > 0 )); then
+			builtin printf '+%s-g%s%s\n' "$count" "$rest" "$dirty"
+		elif [[ -n "$dirty" ]]; then
+			builtin printf '%s\n' "$dirty"
+		fi
+	elif desc="$(command git -C "$dir" rev-parse --short HEAD 2>/dev/null)"; then
+		local dirty=""
+		[[ -n "$(command git -C "$dir" status --porcelain 2>/dev/null)" ]] && dirty="-dirty"
+		builtin printf '+g%s%s\n' "$desc" "$dirty"
+	fi
+}
+
 # Load or switch LibSH environment for a given mode
 _libsh_env_load() {
 	local quiet=0
@@ -430,8 +458,10 @@ _libsh_env_load() {
 		local cand_ver=""
 		cand_ver="$(command sed -n 's/^LIBSH_ENV_VERSION="\([^"]*\)"/\1/p' "$candidate_env" | command head -n1)"
 		if [[ -n "$cand_ver" ]] && _libsh_env_ver_gt "$cand_ver" "$LIBSH_ENV_VERSION"; then
-			builtin printf 'INFO:  libsh-env: upgrading in-place (libsh-env %s -> %s) from %s\n' \
-				"$LIBSH_ENV_VERSION" "$cand_ver" "$candidate_env" >&2
+			local cand_suffix=""
+			cand_suffix="$(_libsh_env_git_suffix "${candidate_env%/*}" "libsh-env-v*")"
+			builtin printf 'INFO:  libsh-env: upgrading in-place (libsh-env %s -> %s%s) from %s\n' \
+				"$LIBSH_ENV_VERSION" "$cand_ver" "$cand_suffix" "$candidate_env" >&2
 			_LIBSH_ENV_RELOADING=1
 			# shellcheck source=/dev/null
 			. "$candidate_env"
@@ -576,15 +606,17 @@ _libsh_env_upgrade() {
 	. "$candidate_env"
 
 	if (( ! quiet )); then
+		local cand_suffix=""
+		cand_suffix="$(_libsh_env_git_suffix "${candidate_env%/*}" "libsh-env-v*")"
 		if [[ "$old_ver" != "$cand_ver" ]]; then
-			builtin printf 'INFO:  libsh-env: upgraded in-place (libsh-env %s -> %s) from %s\n' \
-				"$old_ver" "$cand_ver" "$candidate_env" >&2
+			builtin printf 'INFO:  libsh-env: upgraded in-place (libsh-env %s -> %s%s) from %s\n' \
+				"$old_ver" "$cand_ver" "$cand_suffix" "$candidate_env" >&2
 		elif (( force )); then
-			builtin printf 'INFO:  libsh-env: reloaded in-place (libsh-env %s, forced) from %s\n' \
-				"$cand_ver" "$candidate_env" >&2
+			builtin printf 'INFO:  libsh-env: reloaded in-place (libsh-env %s%s, forced) from %s\n' \
+				"$cand_ver" "$cand_suffix" "$candidate_env" >&2
 		else
-			builtin printf 'INFO:  libsh-env: already up to date (libsh-env %s) at %s\n' \
-				"$cand_ver" "$candidate_env" >&2
+			builtin printf 'INFO:  libsh-env: already up to date (libsh-env %s%s) at %s\n' \
+				"$cand_ver" "$cand_suffix" "$candidate_env" >&2
 		fi
 
 		# Hint if target tree has a newer libsh.bash (by version or on-disk mtime vs loaded mtime)
@@ -596,8 +628,12 @@ _libsh_env_upgrade() {
 			local cur_libsh_ver="${LIBSH_VERSION:-0.0.0}"
 
 			if _libsh_env_ver_gt "$cand_libsh_ver" "$cur_libsh_ver" || (( loaded_mtime > 0 && disk_mtime > loaded_mtime )); then
-				local ver_note="$cand_libsh_ver"
-				[[ "$cur_libsh_ver" != "$cand_libsh_ver" ]] && ver_note="${cur_libsh_ver} -> ${cand_libsh_ver}"
+				local libsh_suffix="" ver_note=""
+				libsh_suffix="$(_libsh_env_git_suffix "$target_dir" "v*")"
+				ver_note="${cand_libsh_ver}${libsh_suffix}"
+				if [[ "$cur_libsh_ver" != "$cand_libsh_ver" || -n "$libsh_suffix" ]]; then
+					ver_note="${cur_libsh_ver} -> ${cand_libsh_ver}${libsh_suffix}"
+				fi
 				if [[ "$(_libsh_env_canon "$target_dir")" == "$(_libsh_env_canon "$LIBSH_HOME")" ]]; then
 					builtin printf 'INFO:  libsh-env: newer libsh.bash (%s) on disk in %s (run: libsh reload libsh)\n' \
 						"$ver_note" "$target_dir" >&2

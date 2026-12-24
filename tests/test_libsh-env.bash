@@ -737,6 +737,35 @@ assert_eq "16e. libsh-env upgrade hints when PWD is inside a different LibSH tre
 INFO:  libsh-env: PWD is inside a different LibSH tree at $GIT_TREE (did you mean 'libsh-env dev' or 'libsh-env upgrade dev'?)" \
 	"$out_cwd_hint"
 
+# 16f. `libsh-env upgrade` appends `+<commits>-g<sha>` when target is ahead of a Git tag
+GIT_VER_TREE="$TMP_SANDBOX/git-ver-libsh"
+make_mock_libsh "$GIT_VER_TREE" "0.4.7"
+mkdir -p "$GIT_VER_TREE/bin"
+cp "$LIBSH_ENV_SCRIPT" "$GIT_VER_TREE/bin/libsh-env"
+git -C "$GIT_VER_TREE" init -q
+git -C "$GIT_VER_TREE" config user.email "test@example.com"
+git -C "$GIT_VER_TREE" config user.name "Test"
+git -C "$GIT_VER_TREE" add .
+git -C "$GIT_VER_TREE" commit -q -m "release"
+git -C "$GIT_VER_TREE" tag "libsh-env-v${EXPECTED_LIBSH_ENV_VERSION}"
+printf '# c1\n' >> "$GIT_VER_TREE/libsh.bash"
+git -C "$GIT_VER_TREE" commit -q -am "c1"
+printf '# c2\n' >> "$GIT_VER_TREE/libsh.bash"
+git -C "$GIT_VER_TREE" commit -q -am "c2"
+
+out_git_ver="$(run_env_subshell "$FAKE_HOME" "$GIT_VER_TREE" "$GIT_VER_TREE" 2>&1 <<'EOF'
+	libsh-env upgrade "$1"
+EOF
+)"
+case "$out_git_ver" in
+	*"already up to date (libsh-env ${EXPECTED_LIBSH_ENV_VERSION}+2-g"*)
+		test_pass "16f. libsh-env upgrade appends +<commits>-g<sha> when ahead of release tag"
+		;;
+	*)
+		test_fail "16f. expected +2-g<sha> suffix in output, got: $out_git_ver"
+		;;
+esac
+
 # ---------------------------------------------------------------------------
 # 17. Bash tab-completion (`__libsh_env_complete`) for modes and `<dir>` paths
 # ---------------------------------------------------------------------------
