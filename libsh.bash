@@ -1227,13 +1227,101 @@ _libsh_env() {
 }
 
 _libsh_status() {
-	builtin printf 'LIBSH_VERSION:  %s\n' "${LIBSH_VERSION:-<unset>}"
-	builtin printf 'LIBSH_HOME:     %s\n' "${LIBSH_HOME:-<unset>}"
-	builtin printf 'LIBSH_PATH:     %s\n' "${LIBSH_PATH:-<unset>}"
-	builtin printf 'LIBSH_DIRTY:    %s\n' "${LIBSH_DIRTY:-0}"
-	builtin printf 'Loaded modules: %d\n' "${#_LIBSH_LOAD_ORDER[@]}"
-	builtin printf 'Dependency edges: %d\n' "${#_LIBSH_DEPS[@]}"
-	builtin printf "Hint: run 'libsh-env status' for bootstrap mode and saved state.\n"
+	local show_doc=0 full=0 recurse=0
+	local -a targets=()
+
+	while (( $# > 0 )); do
+		case "$1" in
+			-d|--doc)            show_doc=1; shift ;;
+			-v|--verbose|--full) full=1; shift ;;
+			-r|--recurse)        recurse=1; shift ;;
+			help|--help|-h)
+				builtin printf 'Usage: libsh status [-d|--doc] [-v|--verbose|--full] [-r|--recurse] [library_or_module...]\n' >&2
+				return 0
+				;;
+			--) shift; targets+=("$@"); break ;;
+			-*)
+				builtin printf 'FATAL: libsh status: unknown option "%s"\n' "$1" >&2
+				return 1
+				;;
+			*) targets+=("$1"); shift ;;
+		esac
+	done
+
+	if (( ${#targets[@]} == 0 )); then
+		builtin printf 'LIBSH_VERSION:  %s\n' "${LIBSH_VERSION:-<unset>}"
+		builtin printf 'LIBSH_HOME:     %s\n' "${LIBSH_HOME:-<unset>}"
+		builtin printf 'LIBSH_PATH:     %s\n' "${LIBSH_PATH:-<unset>}"
+		builtin printf 'LIBSH_DIRTY:    %s\n' "${LIBSH_DIRTY:-0}"
+		builtin printf 'Loaded modules: %d\n' "${#_LIBSH_LOAD_ORDER[@]}"
+		builtin printf 'Dependency edges: %d\n' "${#_LIBSH_DEPS[@]}"
+		builtin printf "Hint: run 'libsh-env status' for bootstrap mode and saved state.\n"
+		return 0
+	fi
+
+	_libsh_status_one_file() {
+		local label="$1" fpath="$2"
+		local state="not loaded"
+		if [[ "$fpath" == "${LIBSH_HOME}/libsh.bash" ]] || [[ -n "${_LIBSH_LOADED[$fpath]:-}" ]]; then
+			state="loaded"
+		fi
+
+		_libsh_parse_doc "$fpath" "$full" 0
+		local ver="$_LIBSH_DOC_VERSION"
+		[[ "$fpath" == "${LIBSH_HOME}/libsh.bash" && -z "$ver" ]] && ver="${LIBSH_VERSION:-}"
+
+		local ver_tag=""
+		[[ -n "$ver" ]] && ver_tag=" v${ver}"
+
+		if (( show_doc )) && [[ -n "$_LIBSH_DOC_BRIEF" ]] && (( ! full )); then
+			builtin printf '  %-24s [%-10s]%s  %s  (%s)\n' "$label" "$state" "$ver_tag" "$_LIBSH_DOC_BRIEF" "$fpath"
+		else
+			builtin printf '  %-24s [%-10s]%s  (%s)\n' "$label" "$state" "$ver_tag" "$fpath"
+		fi
+
+		if (( full )); then
+			[[ -n "$_LIBSH_DOC_BRIEF" ]] && builtin printf '    Brief: %s\n' "$_LIBSH_DOC_BRIEF"
+			[[ -n "$_LIBSH_DOC_DESC" ]]  && builtin printf '    Desc:  %s\n' "$_LIBSH_DOC_DESC"
+			if (( ${#_LIBSH_DOC_FUNCS[@]} > 0 )); then
+				builtin printf '    Funcs: %s\n' "${_LIBSH_DOC_FUNCS[*]}"
+			fi
+		fi
+	}
+
+	local req="" target="" mod_dir="" first=1
+	for req in "${targets[@]}"; do
+		(( first )) || builtin printf '\n'
+		first=0
+
+		if [[ "$req" == "libsh" || "$req" == "libsh.bash" ]]; then
+			target="${LIBSH_HOME}/libsh.bash"
+			if [[ ! -r "$target" ]]; then
+				builtin printf 'FATAL: libsh status: cannot locate "%s"\n' "$target" >&2
+				return 2
+			fi
+			_libsh_status_one_file "libsh.bash" "$target"
+		elif _libsh_find_lib target "$req" 1 && [[ ! -d "$target" ]]; then
+			_libsh_status_one_file "$req" "$target"
+		elif _libsh_find_module_dir mod_dir "$req"; then
+			local -a find_opts=(-maxdepth 1)
+			(( recurse )) && find_opts=()
+			local -a members=()
+			builtin mapfile -d '' -t members < <(
+				command find -L "$mod_dir" "${find_opts[@]}" -type f ! -name '.*' ! -name '_*' \
+					\( -name '*.bash' -o -name '*.sh' \) -print0 | LC_ALL=C command sort -z
+			)
+			builtin printf 'Module %s (%s, %d libraries):\n' "$req" "$mod_dir" "${#members[@]}"
+			local m="" rel_m=""
+			for m in "${members[@]}"; do
+				rel_m="${m#"$mod_dir"/}"
+				_libsh_status_one_file "${req}/${rel_m}" "$m"
+			done
+		else
+			builtin printf 'FATAL: libsh status: cannot locate "%s" (LIBSH_PATH=%s)\n' \
+				"$req" "${LIBSH_PATH:-<unset>}" >&2
+			return 2
+		fi
+	done
 }
 
 # Parse file-level and (when full=1) function-level shdoc annotations in pure Bash (zero forks).
@@ -1254,6 +1342,7 @@ _libsh_parse_doc() {
 	_LIBSH_DOC_FILE=""
 	_LIBSH_DOC_BRIEF=""
 	_LIBSH_DOC_DESC=""
+    _LIBSH_DOC_VERSION=""
 	_LIBSH_DOC_FUNCS=()
 	unset _LIBSH_DOC_FUNC_DESC _LIBSH_DOC_FUNC_ARGS _LIBSH_DOC_FUNC_OUT _LIBSH_DOC_FUNC_EXIT
 	declare -gA _LIBSH_DOC_FUNC_DESC=()
@@ -1293,6 +1382,10 @@ _libsh_parse_doc() {
 						;;
 					@description)
 						cur_tag="desc"
+						;;
+                    @version\ *)
+						_LIBSH_DOC_VERSION="${stripped#@version }"
+						cur_tag=""
 						;;
 					@*)
 						cur_tag=""
@@ -1359,6 +1452,10 @@ _libsh_parse_doc() {
 
 		# Any non-comment, non-blank line exits the file header
 		in_header=0
+
+        if [[ -z "$_LIBSH_DOC_VERSION" && "$stripped" =~ ^(readonly[[:space:]]+)?[A-Z0-9_]+_VERSION=[\"\']?([^\"\']+)[\"\']? ]]; then
+			_LIBSH_DOC_VERSION="${BASH_REMATCH[2]}"
+		fi
 
 		# Match function definition: `name() {` or `function name {` or `function name() {`
 		fn_name=""

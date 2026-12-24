@@ -60,6 +60,22 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# 4. `libsh status <target>` inspects specific libraries, modules, and versions
+# ---------------------------------------------------------------------------
+status_core="$(libsh status libsh)"
+assert_contains "4a. libsh status libsh shows loaded state and version" "[loaded    ] v$LIBSH_VERSION" "$status_core"
+
+status_msg="$(libsh status core/msg -d)"
+assert_contains "4b. libsh status core/msg -d shows loaded state and @brief" "[loaded    ]" "$status_msg"
+
+status_dir="$(libsh status core -d)"
+assert_contains "4c. libsh status core inspects core module directory" "Module core (" "$status_dir"
+
+rc=0
+libsh status no/such/module >/dev/null 2>&1 || rc=$?
+assert_eq "4d. libsh status exits with code 2 on missing target" "2" "$rc"
+
+# ---------------------------------------------------------------------------
 # Summary
 # ---------------------------------------------------------------------------
 test_summary

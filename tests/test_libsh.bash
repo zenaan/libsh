@@ -827,4 +827,24 @@ rc=0
 bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh ls -0 -d loaded' >/dev/null 2>&1 || rc=$?
 assert_eq "30e. libsh ls -0 rejects -d|--doc with code 1" "1" "$rc"
 
+# Test 31: `libsh status <library|module>` with version metadata and `-d` / `-v`
+cat > "$SANDBOX/proj/lib/core/versioned.bash" <<'EOF'
+# @file core/versioned.bash
+# @version 1.2.3
+# @brief Versioned library for status inspection.
+
+libsh guard && return 0
+CORE_VERSIONED_VERSION="1.2.3"
+ver_fn() { printf 'ok'; }
+EOF
+
+out_st_unloaded="$(LIBSH_HOME="$SANDBOX/proj" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh status core/versioned -d')"
+assert_contains "31a. libsh status reports not loaded state before sourcing" "[not loaded]" "$out_st_unloaded"
+assert_contains "31b. libsh status displays library @version" "v1.2.3" "$out_st_unloaded"
+assert_contains "31c. libsh status -d displays @brief summary" "Versioned library for status inspection." "$out_st_unloaded"
+
+out_st_loaded="$(LIBSH_HOME="$SANDBOX/proj" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , . core/versioned; libsh status core/versioned -v')"
+assert_contains "31d. libsh status reports loaded state after sourcing" "[loaded    ]" "$out_st_loaded"
+assert_contains "31e. libsh status -v prints public function names" "Funcs: ver_fn" "$out_st_loaded"
+
 test_summary
