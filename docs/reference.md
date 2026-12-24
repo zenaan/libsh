@@ -59,8 +59,9 @@ Also exposed via the zero-friction `,` alias for `libsh` and `.` alias for
 `source` (e.g., `, . core/msg` is identical to `libsh source core/msg`).
 
 Subcommand highlights:
-- `source` (`.`): Load libraries (`.bash` -> `.sh` fallback) or module directories
-(flat by default, recursive with `-r|--recurse`, caller-relative with `--rel`).
+- `source` (`.`): Load libraries (`.bash` -> `.sh` fallback) or module directories (flat by
+default, recursive with `-r|--recurse`, caller-relative with `--rel`, optional (success
+if not found, failure if load error) with `-o|--optional|--if-exists`).
 - `locate`: Resolve an asset or module path across `LIBSH_PATH` (or `--rel` to caller).
 - `guard`: Zero-fork include guard (`libsh guard && return 0`).
 - `reload`: Evict cache/guard and hot-reload `<lib>` or `--all` (sets `LIBSH_DIRTY=1`).
@@ -92,7 +93,7 @@ worker_py="$(libsh locate audio/fob-out.py)"
 ##### Arguments
 
 * **$1** (string): Subcommand: `source` (`.`), `locate`, `guard`, `reload`, `list` (`ls`), `install`, `uninstall`, `env`, `status`, `help`, or `version` (`--version`, `-V`).
-* **...** (any): Subcommand flags (`-r|--recurse`, `--rel`, `--all`, `--prefix`, `--destdir`, `-f|--force`, `-n|--dry-run`, `-q|--quiet`, `--help`, `--version`) and target arguments.
+* **...** (any): Subcommand flags (`-r|--recurse`, `--rel`, `-o|--optional|--if-exists`, `--all`, `--prefix`, `--destdir`, `-f|--force`, `-n|--dry-run`, `-q|--quiet`, `--help`, `--version`) and target arguments.
 
 ##### Output on stdout
 

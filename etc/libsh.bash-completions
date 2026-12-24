@@ -17,7 +17,7 @@ __libsh_complete() {
 	case "$subcmd" in
 		.|source|locate|reload)
 			if [[ "$subcmd" == "." || "$subcmd" == "source" ]] && [[ "$cur" == -* ]]; then
-				mapfile -t COMPREPLY < <(compgen -W "-r --recurse --rel --help -h --version -V" -- "$cur")
+				mapfile -t COMPREPLY < <(compgen -W "-r --recurse --rel -o --optional --if-exists --help -h --version -V" -- "$cur")
 				return 0
 			fi
 			if [[ "$subcmd" == "locate" && "$cur" == -* ]]; then

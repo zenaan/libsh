@@ -512,4 +512,48 @@ assert_contains "22f. libsh ls paths tree includes dependency graph section" "De
 out_all="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , . core/utils core/msg; libsh ls all')"
 assert_contains "22g. libsh ls all prints loaded, paths, and tree sections" "Loaded libraries (2):" "$out_all"
 
+# Test 23: Optional module loading (`-o` | `--optional` | `--if-exists`)
+out="$(bash -c '
+	set -euo pipefail
+	. "'"$SANDBOX"'/proj/libsh.bash"
+	, . -o does/not/exist core/utils also/missing
+	printf "OPT_OK=%s\n" "$(core_util)"
+' 2>&1)"
+assert_eq "23a. libsh source -o skips missing libraries and loads existing ones" "OPT_OK=core-util" "$out"
+
+out="$(bash -c '
+	set -euo pipefail
+	. "'"$SANDBOX"'/proj/libsh.bash"
+	libsh source --optional -r no_such_module_dir
+	printf "OPT_REC_OK=1\n"
+' 2>&1)"
+assert_eq "23b. libsh source --optional -r skips missing directory modules" "OPT_REC_OK=1" "$out"
+
+cat > "$SANDBOX/proj/lib/core/opt_caller.bash" <<'EOF'
+libsh guard && return 0
+, . --rel -o _no_such_sibling
+opt_caller_fn() { printf 'rel-opt-ok'; }
+EOF
+
+out="$(bash -c '
+	set -euo pipefail
+	. "'"$SANDBOX"'/proj/libsh.bash"
+	, . core/opt_caller
+	printf "OPT_REL_OK=%s\n" "$(opt_caller_fn)"
+' 2>&1)"
+assert_eq "23c. libsh source --rel -o skips missing sibling helper" "OPT_REL_OK=rel-opt-ok" "$out"
+
+cat > "$SANDBOX/proj/lib/core/broken_opt.bash" <<'EOF'
+libsh guard && return 0
+return 1
+EOF
+
+rc=0
+bash -c '
+	set -euo pipefail
+	. "'"$SANDBOX"'/proj/libsh.bash"
+	, . -o core/broken_opt
+' >/dev/null 2>&1 || rc=$?
+assert_eq "23d. libsh source -o still fails when an existing optional file errors on source" "1" "$rc"
+
 test_summary

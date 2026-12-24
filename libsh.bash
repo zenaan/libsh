@@ -323,15 +323,16 @@ _libsh_caller() {
 # Load a library file or module directory via LIBSH_HOME or LIBSH_PATH.
 # Infers .bash then .sh if omitted; sources directory modules flat or recursively (-r|--recurse).
 _libsh_source() {
-	local rel=0 recurse=0
+	local rel=0 recurse=0 optional=0
 
 	while (( $# > 0 )); do
 		case "$1" in
-			--rel)        rel=1; shift ;;
-			-r|--recurse) recurse=1; shift ;;
-			--)           shift; break ;;
+			--rel)                     rel=1; shift ;;
+			-r|--recurse)              recurse=1; shift ;;
+			-o|--optional|--if-exists) optional=1; shift ;;
+			--)                        shift; break ;;
 			-*)
-				printf 'FATAL: libsh source: unknown option "%s"\n' "$1" >&2
+				builtin printf 'FATAL: libsh source: unknown option "%s"\n' "$1" >&2
 				return 1
 				;;
 			*) break ;;
@@ -339,7 +340,7 @@ _libsh_source() {
 	done
 
 	if [[ $# -eq 0 ]]; then
-		printf 'Usage: libsh source [-r|--recurse] [--rel] <library_or_module>...\n' >&2
+		builtin printf 'Usage: libsh source [-r|--recurse] [--rel] [-o|--optional] <library_or_module>...\n' >&2
 		return 1
 	fi
 
@@ -347,7 +348,7 @@ _libsh_source() {
 	_libsh_caller bash_source
 	if (( rel )); then
 		if [[ "$bash_source" == "<main>" ]]; then
-			printf 'FATAL: libsh source --rel cannot be used from an interactive shell.\n' >&2
+			builtin printf 'FATAL: libsh source --rel cannot be used from an interactive shell.\n' >&2
 			return 1
 		fi
 		_libsh_resolve_path caller_file "$bash_source" || return 1
@@ -357,7 +358,8 @@ _libsh_source() {
 	for req in "$@"; do
 		if (( recurse )); then
 			if ! _libsh_find_module_dir mod_dir "$req" "$caller_file"; then
-				printf 'FATAL: libsh source -r|--recurse requires a module directory, not found: "%s"\n' "$req" >&2
+				(( optional )) && continue
+				builtin printf 'FATAL: libsh source -r|--recurse requires a module directory, not found: "%s"\n' "$req" >&2
 				return 1
 			fi
 			_libsh_source_dir "$mod_dir" 1 "$bash_source" || return 1
@@ -368,7 +370,7 @@ _libsh_source() {
 			if _libsh_find_module_dir mod_dir "$req" "$caller_file"; then
 				_libsh_source_dir "$mod_dir" 0 "$bash_source" || return 1
 			else
-				_libsh_source_rel "$req" "$caller_file" "$bash_source" || return 1
+				_libsh_source_rel "$req" "$caller_file" "$bash_source" "$optional" || return 1
 			fi
 			continue
 		fi
@@ -385,7 +387,8 @@ _libsh_source() {
 		elif _libsh_find_module_dir mod_dir "$req"; then
 			_libsh_source_dir "$mod_dir" 0 "$bash_source" || return 1
 		else
-			printf 'FATAL: libsh source (.) cannot locate "%s" (LIBSH_PATH=%s)\n' \
+			(( optional )) && continue
+			builtin printf 'FATAL: libsh source (.) cannot locate "%s" (LIBSH_PATH=%s)\n' \
 				"$req" "${LIBSH_PATH:-<unset>}" >&2
 			return 1
 		fi
@@ -394,7 +397,7 @@ _libsh_source() {
 
 # Load a library relative to the directory of the calling file - infers .bash then .sh if omitted
 _libsh_source_rel() {
-	local req="$1" caller_file="$2" bash_source="$3"
+	local req="$1" caller_file="$2" bash_source="$3" optional="${4:-0}"
 	local base="${caller_file%/*}/${req}"
 	local target=""
 
@@ -413,7 +416,8 @@ _libsh_source_rel() {
 	fi
 
 	if [[ -z "$target" ]]; then
-		printf 'FATAL: libsh source --rel cannot read "%s" (.bash/.sh)\n' "$base" >&2
+		(( optional )) && return 0
+		builtin printf 'FATAL: libsh source --rel cannot read "%s" (.bash/.sh)\n' "$base" >&2
 		return 1
 	fi
 
@@ -983,8 +987,9 @@ _libsh_usage() {
 #   `source` (e.g., `, . core/msg` is identical to `libsh source core/msg`).
 #
 #   Subcommand highlights:
-#   - `source` (`.`): Load libraries (`.bash` -> `.sh` fallback) or module directories
-#     (flat by default, recursive with `-r|--recurse`, caller-relative with `--rel`).
+#   - `source` (`.`): Load libraries (`.bash` -> `.sh` fallback) or module directories (flat by
+#     default, recursive with `-r|--recurse`, caller-relative with `--rel`, optional (success
+#     if not found, failure if load error) with `-o|--optional|--if-exists`).
 #   - `locate`: Resolve an asset or module path across `LIBSH_PATH` (or `--rel` to caller).
 #   - `guard`: Zero-fork include guard (`libsh guard && return 0`).
 #   - `reload`: Evict cache/guard and hot-reload `<lib>` or `--all` (sets `LIBSH_DIRTY=1`).
@@ -1011,7 +1016,7 @@ _libsh_usage() {
 #   , install -f --prefix ~/.local all
 #
 # @arg $1 string Subcommand: `source` (`.`), `locate`, `guard`, `reload`, `list` (`ls`), `install`, `uninstall`, `env`, `status`, `help`, or `version` (`--version`, `-V`).
-# @arg $@ any Subcommand flags (`-r|--recurse`, `--rel`, `--all`, `--prefix`, `--destdir`, `-f|--force`, `-n|--dry-run`, `-q|--quiet`, `--help`, `--version`) and target arguments.
+# @arg $@ any Subcommand flags (`-r|--recurse`, `--rel`, `-o|--optional|--if-exists`, `--all`, `--prefix`, `--destdir`, `-f|--force`, `-n|--dry-run`, `-q|--quiet`, `--help`, `--version`) and target arguments.
 #
 # @stdout Canonical file path for `locate`, version string for `version`, dependency output for `list`, runtime summary for `status`, `KEY=VALUE` pairs for `env`, or install/uninstall summary.
 # @stderr Usage hints, missing-module diagnostics, downgrade refusal errors, `libsh-env` redirect warnings, or circular dependency chains on error.
