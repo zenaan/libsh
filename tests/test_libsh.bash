@@ -566,6 +566,21 @@ else
 	assert_eq "21b. check-libsh <non-test> defaults to lint mode" "lint-only" "lint-only"
 fi
 
+cat > "$SANDBOX/proj/bin/multi_import_tool" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+. "${LIBSH_HOME}/libsh.bash"
+, . core/utils audio/utils
+printf '%s %s\n' "$(core_util)" "$(audio_util)"
+EOF
+chmod +x "$SANDBOX/proj/bin/multi_import_tool"
+
+if command -v shellcheck >/dev/null 2>&1; then
+	sc_rc=0
+	(unset CDPATH; builtin cd -P "$SANDBOX/proj" && LIBSH_HOME="$SANDBOX/proj" LIBSH_PATH="$SANDBOX/proj/lib" "$PROJECT_ROOT/bin/shellcheck" bin/multi_import_tool >/dev/null 2>&1) || sc_rc=$?
+	assert_eq "21c. bin/shellcheck passes with 0 warnings on multi-argument 'libsh source a b' imports" "0" "$sc_rc"
+fi
+
 # Test 22: `libsh list paths` displays LIBSH_PATH search order, module origins, and shadowed overrides
 mkdir -p "$SANDBOX/ext_lib/core"
 cat > "$SANDBOX/ext_lib/core/utils.bash" <<'EOF'
@@ -642,5 +657,23 @@ assert_eq "24c. Missing asset on locate exits with code 2" "2" "$rc"
 
 rc=0; bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh reload no/such/module' >/dev/null 2>&1 || rc=$?
 assert_eq "24d. Missing module on reload exits with code 2" "2" "$rc"
+
+# Test 25: Minimum version requirement assertions (`libsh version --min` & `libsh min-version`)
+out_ver_ok="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh version --min 0.1.0; , min-version "$LIBSH_VERSION"' 2>&1)"
+assert_eq "25a. libsh version --min and min-version succeed silently when satisfied" "" "$out_ver_ok"
+
+rc=0
+err_ver_low="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh version --min 99.0.0' 2>&1)" || rc=$?
+assert_eq "25b-1. libsh version --min exits 1 when loaded version is older" "1" "$rc"
+assert_contains "25b-2. libsh version --min prints clear requirement diagnostic" \
+	"FATAL: libsh: requires LibSH >= 99.0.0" "$err_ver_low"
+
+rc=0
+bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh min-version 99.0.0' >/dev/null 2>&1 || rc=$?
+assert_eq "25c. libsh min-version exits 1 when loaded version is older" "1" "$rc"
+
+rc=0
+bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh version --min' >/dev/null 2>&1 || rc=$?
+assert_eq "25d. libsh version --min without argument exits 1" "1" "$rc"
 
 test_summary

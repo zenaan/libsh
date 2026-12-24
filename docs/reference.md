@@ -77,6 +77,8 @@ use `-0|--null` for null-terminated output compatible with `xargs -0`.
 under `--prefix` (default `~/.local`) and `--destdir`, tracking `# libsh-env:`,
 `# version:`, and `# components:` in `.libsh-manifest` and requiring `-f|--force` on downgrades.
 - `env` / `status`: Print `LIBSH_*` environment variables or runtime summary.
+- `version` / `min-version`: Print `$LIBSH_VERSION`, or assert a minimum required
+version (`libsh version --min <ver>` / `libsh min-version <ver>`, exiting `1` if older).
 
 ##### Example
 
@@ -99,7 +101,7 @@ worker_py="$(libsh locate audio/fob-out.py)"
 ##### Arguments
 
 * **$1** (string): Subcommand: `source` (`.`), `locate`, `guard`, `reload`, `list` (`ls`), `install`, `uninstall`, `env`, `status`, `help`, or `version` (`--version`, `-V`).
-* **...** (any): Subcommand flags (`-r|--recurse`, `--rel`, `-o|--optional|--if-exists`, `-f|--fuzzy`, `-i|--ignore-case`, `-0|--null`, `--all`, `--prefix`, `--destdir`, `-f|--force`, `-n|--dry-run`, `-q|--quiet`, `--help`, `--version`) and target arguments.
+* **...** (any): Subcommand flags (`-r|--recurse`, `--rel`, `-o|--optional|--if-exists`, `-f|--fuzzy`, `-i|--ignore-case`, `-0|--null`, `--min`, `--all`, `--prefix`, `--destdir`, `-f|--force`, `-n|--dry-run`, `-q|--quiet`, `--help`, `--version`) and target arguments.
 
 ##### Exit codes
 

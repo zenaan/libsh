@@ -1137,6 +1137,38 @@ _libsh_usage() {
 	} >&2
 }
 
+_libsh_version() {
+	if [[ $# -eq 0 ]]; then
+		builtin printf '%s\n' "$LIBSH_VERSION"
+		return 0
+	fi
+
+	case "${1:-}" in
+		--min)
+			local req_ver="${2:-}"
+			if [[ -z "$req_ver" || $# -ne 2 ]]; then
+				builtin printf 'Usage: libsh version [--min <min_version>]\n' >&2
+				return 1
+			fi
+			[[ "$LIBSH_VERSION" == "$req_ver" ]] && return 0
+			if _libsh_ver_lt "$LIBSH_VERSION" "$req_ver"; then
+				builtin printf 'FATAL: libsh: requires LibSH >= %s (loaded: %s at %s)\n' \
+					"$req_ver" "$LIBSH_VERSION" "${LIBSH_HOME:-<unset>}" >&2
+				return 1
+			fi
+			return 0
+			;;
+		help|--help|-h)
+			builtin printf 'Usage: libsh version [--min <min_version>]\n' >&2
+			return 0
+			;;
+		*)
+			builtin printf 'FATAL: libsh version: unknown option "%s"\n' "$1" >&2
+			return 1
+			;;
+	esac
+}
+
 # @description Core LibSH module loader, dependency manager, and installer dispatcher.
 #   Also exposed via the zero-friction `,` alias for `libsh` and `.` alias for
 #   `source` (e.g., `, . core/msg` is identical to `libsh source core/msg`).
@@ -1160,6 +1192,8 @@ _libsh_usage() {
 #     under `--prefix` (default `~/.local`) and `--destdir`, tracking `# libsh-env:`,
 #     `# version:`, and `# components:` in `.libsh-manifest` and requiring `-f|--force` on downgrades.
 #   - `env` / `status`: Print `LIBSH_*` environment variables or runtime summary.
+#   - `version` / `min-version`: Print `$LIBSH_VERSION`, or assert a minimum required
+#     version (`libsh version --min <ver>` / `libsh min-version <ver>`, exiting `1` if older).
 #
 # @example
 #   . /path/to/libsh.bash
@@ -1176,8 +1210,11 @@ _libsh_usage() {
 #   , install --prefix ~/.local core
 #   , install -f --prefix ~/.local all
 #
+#   , version --min 0.4.4 && echo "Minimum version 0.4.4 success!"
+#   , min-version 99.0 || echo "Minimum version 99.0 failed!"
+#
 # @arg $1 string Subcommand: `source` (`.`), `locate`, `guard`, `reload`, `list` (`ls`), `install`, `uninstall`, `env`, `status`, `help`, or `version` (`--version`, `-V`).
-# @arg $@ any Subcommand flags (`-r|--recurse`, `--rel`, `-o|--optional|--if-exists`, `-f|--fuzzy`, `-i|--ignore-case`, `-0|--null`, `--all`, `--prefix`, `--destdir`, `-f|--force`, `-n|--dry-run`, `-q|--quiet`, `--help`, `--version`) and target arguments.
+# @arg $@ any Subcommand flags (`-r|--recurse`, `--rel`, `-o|--optional|--if-exists`, `-f|--fuzzy`, `-i|--ignore-case`, `-0|--null`, `--min`, `--all`, `--prefix`, `--destdir`, `-f|--force`, `-n|--dry-run`, `-q|--quiet`, `--help`, `--version`) and target arguments.
 #
 # @stdout Canonical file path for `locate`, version string for `version`, dependency output for `list`, runtime summary for `status`, `KEY=VALUE` pairs for `env`, or install/uninstall summary.
 # @stderr Usage hints, missing-module diagnostics, downgrade refusal errors, `libsh-env` redirect warnings, or circular dependency chains on error.
@@ -1197,7 +1234,7 @@ libsh() {
 	for arg in "$@"; do
 		[[ "$arg" == "--" ]] && break
 		case "$arg" in
-			version|--version|-V)
+            --version|-V)
 				builtin printf '%s\n' "$LIBSH_VERSION"
 				return 0
 				;;
@@ -1225,19 +1262,14 @@ libsh() {
 		uninstall) _libsh_uninstall "$@" ;;
 		env)       _libsh_env       "$@" ;;
 		status)    _libsh_status    "$@" ;;
+        version)   _libsh_version   "$@" ;;
+		min-version) _libsh_version --min "$@" ;;
 		load|unload|none|clean|init)
 			builtin printf "WARN:  libsh: '%s' is managed by 'libsh-env' (did you mean 'libsh-env %s'?)\n" \
 				"$subcmd" "$subcmd${*:+ $*}" >&2
 			return 1
 			;;
-		help|--help|-h)
-			_libsh_usage "$@"
-			return 0
-			;;
-		version|--version|-V)
-			builtin printf '%s\n' "$LIBSH_VERSION"
-			return 0
-			;;
+		help|--help|-h) _libsh_usage "$@"; return 0 ;;
 		*)	builtin printf 'libsh: unknown command: %s\n' "$subcmd" >&2;
 			return 1 ;;
 	esac

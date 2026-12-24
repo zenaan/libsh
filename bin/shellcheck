@@ -211,10 +211,11 @@ rewrite_stream() {
 			if (m ~ /^(-|--|\$)/) continue
 			stmt = is_rel ? resolve_rel(m, is_rec, is_opt) : resolve_mod(m, is_rec, is_opt)
 			if (stmt != "") {
-				if (out != "") { print out; next }
+				if (out != "") out = out "; "
 				out = out stmt
 			}
 		}
+		if (out != "") { print out; next }
 	}
 	{ print }
 	'
