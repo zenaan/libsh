@@ -62,7 +62,7 @@ set -euo pipefail
 # Bootstrap libsh relative to this executable (supports symlinks and $PATH)
 unset LIBSH_HOME LIBSH_PATH  # this script applies only to its own repo
 _self="${BASH_SOURCE[0]}"
-[[ -L "$_self" ]] && _self="$(readlink -f -- "$_self")"
+[[ -L "$_self" ]] && _self="$(command readlink -f -- "$_self")"
 [[ "$_self" != */* ]] && _self="./$_self"
 . "${_self%/*}/../libsh.bash" && unset _self
 
@@ -205,7 +205,7 @@ run_shellcheck() {
 				missing=1
 				continue
 			fi
-			resolved="$(readlink -f -- "$raw")"
+			resolved="$(command readlink -f -- "$raw")"
 			scan_targets+=("$resolved")
 		done
 		(( missing )) && return 1
@@ -213,7 +213,7 @@ run_shellcheck() {
 
 	local -a files=()
 	mapfile -d '' -t files < <(
-		find "${scan_targets[@]}" \
+		command find "${scan_targets[@]}" \
 			\( -name '.git' -o -name 'old' \) -prune -o \
 			-type f \
 			! \( -name '*.yml' -o -name '*.yaml' -o -name '*.py' -o -name '*.md' -o -name '*.json' \) \
@@ -222,7 +222,7 @@ run_shellcheck() {
 				-name '*.sh' -o \
 				-path '*/etc/*' -o \
 				\( \( -path '*/bin/*' -o -path '*/tests/*' \) -perm /111 \) \
-			\) -print0 | sort -z | vcs_filter_ignored "$LIBSH_HOME" "$root_dir"
+			\) -print0 | LC_ALL=C command sort -z | vcs_filter_ignored "$LIBSH_HOME" "$root_dir"
 	)
 
 	if (( ${#files[@]} == 0 )); then

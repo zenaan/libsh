@@ -40,8 +40,8 @@ Core LibSH module loader, dependency manager, and prefix installer.
 Provides hierarchical library and module-directory importing (`libsh source`,
 `libsh source -r|--recurse`), relative sibling loading (`libsh source --rel`,
 `libsh locate --rel`), zero-boilerplate include guards (`libsh guard`),
-circular dependency detection, dependency graph inspection (`libsh list [.|sourced|tree|loaded|all] ...`),
-live module reloading (`libsh reload [--all]`), and manifest-tracked prefix
+circular dependency detection, dependency graph inspection (`libsh list [.|sourced|loaded|paths|tree|all] ...`),
+live module reloading (`libsh reload [--core|libsh|<lib>|--all]`), and manifest-tracked prefix
 installation (`libsh install`, `libsh uninstall`).
 Also exposed via the zero-friction `,` alias for `libsh` and `.` alias for
 `source` (e.g., `, . core/msg` is identical to `libsh source core/msg`).

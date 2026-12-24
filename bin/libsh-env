@@ -100,7 +100,7 @@
 LIBSH_ENV_VERSION="0.6.7"
 
 _libsh_env_usage() {
-	cat >&2 <<'EOF'
+	command cat >&2 <<'EOF'
 libsh-env - LibSH environment manager for users and developers
 
 Usage:
@@ -129,10 +129,10 @@ EOF
 }
 
 _libsh_env_print_env() {
-	printf 'LIBSH_VERSION=%s\n' "${LIBSH_VERSION:-}"
-	printf 'LIBSH_DIRTY=%s\n'   "${LIBSH_DIRTY:-0}"
-	printf 'LIBSH_HOME=%s\n'    "${LIBSH_HOME:-}"
-	printf 'LIBSH_PATH=%s\n'    "${LIBSH_PATH:-}"
+	builtin printf 'LIBSH_VERSION=%s\n' "${LIBSH_VERSION:-}"
+	builtin printf 'LIBSH_DIRTY=%s\n'   "${LIBSH_DIRTY:-0}"
+	builtin printf 'LIBSH_HOME=%s\n'    "${LIBSH_HOME:-}"
+	builtin printf 'LIBSH_PATH=%s\n'    "${LIBSH_PATH:-}"
 }
 
 # Handle direct execution (not sourced)
@@ -143,7 +143,7 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
 			exit 0
 			;;
 		version|--version|-V)
-			printf '%s\n' "$LIBSH_ENV_VERSION"
+			builtin printf '%s\n' "$LIBSH_ENV_VERSION"
 			exit 0
 			;;
 		help|--help|-h)
@@ -151,7 +151,7 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
 			exit 0
 			;;
 		*)
-			cat >&2 <<'EOF'
+			command cat >&2 <<'EOF'
 WARNING: 'libsh-env' was executed as a subprocess, so it cannot modify your shell.
 
 To enable LibSH environment management, add one of these to ~/.bashrc:
@@ -195,7 +195,7 @@ fi
 
 # Return path to persistent XDG state file for LIBSH_MODE
 _libsh_env_state_file() {
-	printf '%s/libsh/mode\n' "${XDG_STATE_HOME:-$HOME/.local/state}"
+	builtin printf '%s/libsh/mode\n' "${XDG_STATE_HOME:-$HOME/.local/state}"
 }
 
 # Persist active LIBSH_MODE to XDG state file
@@ -205,26 +205,26 @@ _libsh_env_save_mode() {
 	state_file="$(_libsh_env_state_file)"
 	state_dir="${state_file%/*}"
 	command mkdir -p "$state_dir" 2>/dev/null || return 0
-	printf '%s\n' "$mode" > "$state_file" 2>/dev/null || true
+	builtin printf '%s\n' "$mode" > "$state_file" 2>/dev/null || true
 }
 
 # Resolve effective startup mode: inherited LIBSH_MODE env > XDG state file > fallback (default: "auto")
 _libsh_env_default_mode() {
 	local fallback="${1:-auto}"
 	if [[ -n "${LIBSH_MODE:-}" ]]; then
-		printf '%s\n' "$LIBSH_MODE"
+		builtin printf '%s\n' "$LIBSH_MODE"
 		return 0
 	fi
 	local state_file="" saved=""
 	state_file="$(_libsh_env_state_file)"
 	if [[ -r "$state_file" ]]; then
-		IFS= read -r saved < "$state_file" || true
+		IFS= builtin read -r saved < "$state_file" || true
 		if [[ -n "$saved" ]]; then
-			printf '%s\n' "$saved"
+			builtin printf '%s\n' "$saved"
 			return 0
 		fi
 	fi
-	printf '%s\n' "$fallback"
+	builtin printf '%s\n' "$fallback"
 }
 
 # Unload active LibSH core state and completions from the current shell.
@@ -237,30 +237,30 @@ _libsh_env_unload() {
 
 	local -a _vars=() _fns=()
 	local var="" fn=""
-	mapfile -t _vars < <(builtin compgen -v _LIBSH_)
+	builtin mapfile -t _vars < <(builtin compgen -v _LIBSH_)
 	for var in "${_vars[@]}"; do
 		builtin unset "$var" 2>/dev/null || true
 	done
 	builtin unset LIBSH_HOME LIBSH_PATH LIBSH_VERSION 2>/dev/null || true
 	builtin unset -f libsh , 2>/dev/null || true
 
-	mapfile -t _fns < <(builtin compgen -A function _libsh_)
+	builtin mapfile -t _fns < <(builtin compgen -A function _libsh_)
 	for fn in "${_fns[@]}"; do
 		[[ "$fn" == _libsh_env* ]] && continue
 		builtin unset -f "$fn" 2>/dev/null || true
 	done
 
 	# Remove libsh completions while preserving __libsh_env_complete
-	complete -r libsh , 2>/dev/null || true
-	unset -f __libsh_complete 2>/dev/null || true
+	builtin complete -r libsh , 2>/dev/null || true
+	builtin unset -f __libsh_complete 2>/dev/null || true
 
 	if (( was_loaded )); then
 		export LIBSH_DIRTY=1
-		printf 'WARN:  libsh-env: LibSH unloaded, but declarations from previously loaded libraries will\n' >&2
-		printf '       not be cleared, LIBSH_DIRTY=1 is exported.\n' >&2
-		printf '       Open a new shell/terminal tab (Ctrl+Shift+T) if you need a guaranteed clean environment.\n' >&2
+		builtin printf 'WARN:  libsh-env: LibSH unloaded, but declarations from previously loaded libraries will\n' >&2
+		builtin printf '       not be cleared, LIBSH_DIRTY=1 is exported.\n' >&2
+		builtin printf '       Open a new shell/terminal tab (Ctrl+Shift+T) if you need a guaranteed clean environment.\n' >&2
 		# Run post unload hook function if defined (if LibSH was previously loaded)
-		if declare -F libsh_env_post_unload >/dev/null; then
+		if builtin declare -F libsh_env_post_unload >/dev/null; then
 			libsh_env_post_unload "${LIBSH_MODE:-}"
 		fi
 	fi
@@ -270,7 +270,7 @@ _libsh_env_unload() {
 _libsh_env_canon() {
 	local target="$1"
 	[[ "$target" == -* ]] && target="./$target"
-	(unset CDPATH; builtin cd -P "$target" >/dev/null 2>&1 && printf '%s\n' "$PWD")
+	(unset CDPATH; builtin cd -P "$target" >/dev/null 2>&1 && builtin printf '%s\n' "$PWD")
 }
 
 # Walk up from $1 (default: $PWD) looking for a valid LibSH root (libsh.bash + lib/)
@@ -280,7 +280,7 @@ _libsh_env_walk_up() {
 
 	while [[ -n "$dir" ]]; do
 		if [[ -r "$dir/libsh.bash" && -d "$dir/lib" ]]; then
-			printf '%s\n' "$dir"
+			builtin printf '%s\n' "$dir"
 			return 0
 		fi
 		[[ "$dir" == "/" ]] && break
@@ -299,22 +299,22 @@ _libsh_env_resolve_dir() {
 		dev)
 			repo_root="$(command git rev-parse --show-toplevel 2>/dev/null)" || return 1
 			repo_root="$(_libsh_env_canon "$repo_root")" || return 1
-			[[ -r "$repo_root/libsh.bash" ]] && printf '%s\n' "$repo_root" && return 0
+			[[ -r "$repo_root/libsh.bash" ]] && builtin printf '%s\n' "$repo_root" && return 0
 			return 1
 			;;
 		local)
-			[[ -r "$HOME/.local/share/libsh/libsh.bash" ]] && printf '%s\n' "$HOME/.local/share/libsh" && return 0
+			[[ -r "$HOME/.local/share/libsh/libsh.bash" ]] && builtin printf '%s\n' "$HOME/.local/share/libsh" && return 0
 			return 1
 			;;
 		opt)
-			[[ -r "/opt/libsh/libsh.bash" ]] && printf '%s\n' "/opt/libsh" && return 0
+			[[ -r "/opt/libsh/libsh.bash" ]] && builtin printf '%s\n' "/opt/libsh" && return 0
 			return 1
 			;;
 		usr)
 			if [[ -r "/usr/local/share/libsh/libsh.bash" ]]; then
-				printf '%s\n' "/usr/local/share/libsh" && return 0
+				builtin printf '%s\n' "/usr/local/share/libsh" && return 0
 			elif [[ -r "/usr/share/libsh/libsh.bash" ]]; then
-				printf '%s\n' "/usr/share/libsh" && return 0
+				builtin printf '%s\n' "/usr/share/libsh" && return 0
 			fi
 			return 1
 			;;
@@ -333,27 +333,27 @@ _libsh_env_resolve_dir() {
 			for m in dev local opt usr; do
 				if cand="$(_libsh_env_resolve_dir "$m")"; then
 					if [[ "$(_libsh_env_canon "$cand")" == "$canon_found" ]]; then
-						printf '%s\n' "$cand"
+						builtin printf '%s\n' "$cand"
 						return 0
 					fi
 				fi
 			done
 
-			printf '%s\n' "$found_dir"
+			builtin printf '%s\n' "$found_dir"
 			return 0
 			;;
 		*)
 			local canon_dir="" found_dir=""
 			canon_dir="$(_libsh_env_canon "$mode")" || return 1
 			if [[ -r "$canon_dir/share/libsh/libsh.bash" && -d "$canon_dir/share/libsh/lib" ]]; then
-				printf '%s\n' "$canon_dir/share/libsh"
+				builtin printf '%s\n' "$canon_dir/share/libsh"
 				return 0
 			elif [[ -r "$canon_dir/libsh/libsh.bash" && -d "$canon_dir/libsh/lib" ]]; then
-				printf '%s\n' "$canon_dir/libsh"
+				builtin printf '%s\n' "$canon_dir/libsh"
 				return 0
 			fi
 			found_dir="$(_libsh_env_walk_up "$canon_dir")" || return 1
-			printf '%s\n' "$found_dir"
+			builtin printf '%s\n' "$found_dir"
 			return 0
 			;;
 	esac
@@ -368,13 +368,13 @@ _libsh_env_detect_dir_mode() {
 	for m in dev local opt usr; do
 		if cand="$(_libsh_env_resolve_dir "$m")"; then
 			if [[ "$(_libsh_env_canon "$cand")" == "$canon_target" ]]; then
-				printf '%s\n' "$m"
+				builtin printf '%s\n' "$m"
 				return 0
 			fi
 		fi
 	done
 
-	printf 'dir\n'
+	builtin printf 'dir\n'
 }
 
 # Compare dotted semver strings: returns 0 if $1 > $2
@@ -407,10 +407,10 @@ _libsh_env_load() {
 		if [[ "$mode" == "auto" ]]; then
 			export LIBSH_MODE="auto"
 			_libsh_env_save_mode "$LIBSH_MODE"
-			(( quiet )) || printf 'INFO:  libsh-env: no LibSH installation found for mode "auto"\n' >&2
+			(( quiet )) || builtin printf 'INFO:  libsh-env: no LibSH installation found for mode "auto"\n' >&2
 			return 0
 		fi
-		printf 'FATAL: libsh-env: cannot locate libsh.bash for mode "%s"\n' "$mode" >&2
+		builtin printf 'FATAL: libsh-env: cannot locate libsh.bash for mode "%s"\n' "$mode" >&2
 		return 1
 	fi
 
@@ -430,12 +430,12 @@ _libsh_env_load() {
 		local cand_ver=""
 		cand_ver="$(command sed -n 's/^LIBSH_ENV_VERSION="\([^"]*\)"/\1/p' "$candidate_env" | command head -n1)"
 		if [[ -n "$cand_ver" ]] && _libsh_env_ver_gt "$cand_ver" "$LIBSH_ENV_VERSION"; then
-			printf 'INFO:  libsh-env: upgrading in-place (libsh-env %s -> %s) from %s\n' \
+			builtin printf 'INFO:  libsh-env: upgrading in-place (libsh-env %s -> %s) from %s\n' \
 				"$LIBSH_ENV_VERSION" "$cand_ver" "$candidate_env" >&2
 			_LIBSH_ENV_RELOADING=1
 			# shellcheck source=/dev/null
 			. "$candidate_env"
-			unset _LIBSH_ENV_RELOADING
+			builtin unset _LIBSH_ENV_RELOADING
 			if (( quiet )); then
 				_libsh_env_load --quiet "$mode"
 			else
@@ -451,7 +451,7 @@ _libsh_env_load() {
 	_libsh_env_save_mode "$LIBSH_MODE"
 
 	# Run pre-load hook function if defined (skipped for `none`)
-	if declare -F libsh_env_pre_load >/dev/null; then
+	if builtin declare -F libsh_env_pre_load >/dev/null; then
 		libsh_env_pre_load "$LIBSH_MODE" "$target_dir"
 	fi
 
@@ -463,12 +463,12 @@ _libsh_env_load() {
 		if [[ -n "$prev_libsh_ver" && "$prev_libsh_ver" != "$ver_label" ]]; then
 			ver_label="${prev_libsh_ver} -> ${ver_label}"
 		fi
-		printf 'INFO:  libsh-env: loaded mode "%s" (LibSH %s) from %s\n' \
+		builtin printf 'INFO:  libsh-env: loaded mode "%s" (LibSH %s) from %s\n' \
 			"$LIBSH_MODE" "$ver_label" "$LIBSH_HOME" >&2
 	fi
 
 	# Run post mode change load hook function if defined, skipped for `none`
-	if declare -F libsh_env_post_load >/dev/null; then
+	if builtin declare -F libsh_env_post_load >/dev/null; then
 		libsh_env_post_load "$LIBSH_MODE" "$LIBSH_HOME"
 	fi
 }
@@ -481,7 +481,7 @@ _libsh_env_init() {
 			-q|--quiet) quiet=1; shift ;;
 			--)         shift; break ;;
 			-*)
-				printf 'FATAL: libsh-env init: unknown option "%s"\n' "$1" >&2
+				builtin printf 'FATAL: libsh-env init: unknown option "%s"\n' "$1" >&2
 				_libsh_env_usage
 				return 1
 				;;
@@ -490,7 +490,7 @@ _libsh_env_init() {
 	done
 
 	if (( $# > 1 )); then
-		printf 'FATAL: libsh-env init: expected at most one default mode, got %d\n' "$#" >&2
+		builtin printf 'FATAL: libsh-env init: expected at most one default mode, got %d\n' "$#" >&2
 		_libsh_env_usage
 		return 1
 	fi
@@ -501,7 +501,7 @@ _libsh_env_init() {
 		_libsh_env_load --quiet "$init_mode"
 	else
 		export LIBSH_MODE="none"
-		(( quiet )) || printf 'INFO:  libsh-env: mode is "none" (run '\''libsh-env [load] <mode>'\'' to load LibSH)\n' >&2
+		(( quiet )) || builtin printf 'INFO:  libsh-env: mode is "none" (run '\''libsh-env [load] <mode>'\'' to load LibSH)\n' >&2
 	fi
 }
 
@@ -516,7 +516,7 @@ _libsh_env_upgrade() {
 			help|--help|-h) _libsh_env_usage; return 0 ;;
 			--) shift; break ;;
 			-*)
-				printf 'FATAL: libsh-env upgrade: unknown option "%s"\n' "$1" >&2
+				builtin printf 'FATAL: libsh-env upgrade: unknown option "%s"\n' "$1" >&2
 				return 1
 				;;
 			*) break ;;
@@ -528,11 +528,11 @@ _libsh_env_upgrade() {
 
 	if [[ -n "$target_mode" ]]; then
 		[[ "$target_mode" == "none" ]] && {
-			printf 'FATAL: libsh-env upgrade: cannot upgrade from mode "none"\n' >&2
+			builtin printf 'FATAL: libsh-env upgrade: cannot upgrade from mode "none"\n' >&2
 			return 1
 		}
 		target_dir="$(_libsh_env_resolve_dir "$target_mode")" || {
-			printf 'FATAL: libsh-env upgrade: cannot locate LibSH for "%s"\n' "$target_mode" >&2
+			builtin printf 'FATAL: libsh-env upgrade: cannot locate LibSH for "%s"\n' "$target_mode" >&2
 			return 1
 		}
 	elif [[ -n "${LIBSH_HOME:-}" && -d "$LIBSH_HOME" ]]; then
@@ -541,12 +541,12 @@ _libsh_env_upgrade() {
 		local fallback_mode="${LIBSH_MODE:-}"
 		if [[ -z "$fallback_mode" ]]; then
 			local state_file="${XDG_STATE_HOME:-$HOME/.local/state}/libsh/mode"
-			[[ -r "$state_file" ]] && IFS= read -r fallback_mode < "$state_file"
+			[[ -r "$state_file" ]] && IFS= builtin read -r fallback_mode < "$state_file"
 		fi
 		: "${fallback_mode:=auto}"
 		[[ "$fallback_mode" == "none" ]] && fallback_mode="auto"
 		target_dir="$(_libsh_env_resolve_dir "$fallback_mode")" || {
-			printf 'FATAL: libsh-env upgrade: cannot locate LibSH for mode "%s"\n' "$fallback_mode" >&2
+			builtin printf 'FATAL: libsh-env upgrade: cannot locate LibSH for mode "%s"\n' "$fallback_mode" >&2
 			return 1
 		}
 	fi
@@ -557,7 +557,7 @@ _libsh_env_upgrade() {
 	elif [[ "$target_dir" == */share/libsh && -r "${target_dir%/share/libsh}/bin/libsh-env" ]]; then
 		candidate_env="${target_dir%/share/libsh}/bin/libsh-env"
 	else
-		printf 'FATAL: libsh-env upgrade: cannot locate bin/libsh-env for %s\n' "$target_dir" >&2
+		builtin printf 'FATAL: libsh-env upgrade: cannot locate bin/libsh-env for %s\n' "$target_dir" >&2
 		return 1
 	fi
 
@@ -567,7 +567,7 @@ _libsh_env_upgrade() {
 	: "${cand_ver:=0.0.0}"
 
 	if ! (( force )) && _libsh_env_ver_gt "$old_ver" "$cand_ver"; then
-		printf 'FATAL: libsh-env upgrade: refusing to downgrade (libsh-env %s -> %s) from %s (use -f|--force to override)\n' \
+		builtin printf 'FATAL: libsh-env upgrade: refusing to downgrade (libsh-env %s -> %s) from %s (use -f|--force to override)\n' \
 			"$old_ver" "$cand_ver" "$candidate_env" >&2
 		return 1
 	fi
@@ -577,13 +577,13 @@ _libsh_env_upgrade() {
 
 	if (( ! quiet )); then
 		if [[ "$old_ver" != "$cand_ver" ]]; then
-			printf 'INFO:  libsh-env: upgraded in-place (libsh-env %s -> %s) from %s\n' \
+			builtin printf 'INFO:  libsh-env: upgraded in-place (libsh-env %s -> %s) from %s\n' \
 				"$old_ver" "$cand_ver" "$candidate_env" >&2
 		elif (( force )); then
-			printf 'INFO:  libsh-env: reloaded in-place (libsh-env %s, forced) from %s\n' \
+			builtin printf 'INFO:  libsh-env: reloaded in-place (libsh-env %s, forced) from %s\n' \
 				"$cand_ver" "$candidate_env" >&2
 		else
-			printf 'INFO:  libsh-env: already up to date (libsh-env %s) at %s\n' \
+			builtin printf 'INFO:  libsh-env: already up to date (libsh-env %s) at %s\n' \
 				"$cand_ver" "$candidate_env" >&2
 		fi
 
@@ -660,7 +660,7 @@ libsh-env() {
 				return 0
 				;;
 			version|--version|-V)
-				printf '%s\n' "$LIBSH_ENV_VERSION"
+				builtin printf '%s\n' "$LIBSH_ENV_VERSION"
 				;;
 		esac
 	done
@@ -681,20 +681,20 @@ libsh-env() {
 		load) _libsh_env_load "$@" ;;
 		upgrade|reload) _libsh_env_upgrade "$@" ;;
 		status)
-			printf 'libsh-env:     %s\n' "$LIBSH_ENV_VERSION"
+			builtin printf 'libsh-env:     %s\n' "$LIBSH_ENV_VERSION"
 			local saved_mode="" mode_note=""
 			local state_file="${XDG_STATE_HOME:-$HOME/.local/state}/libsh/mode"
-			[[ -r "$state_file" ]] && IFS= read -r saved_mode < "$state_file"
+			[[ -r "$state_file" ]] && IFS= builtin read -r saved_mode < "$state_file"
 			if [[ -z "${LIBSH_MODE:-}" ]]; then
 				mode_note=" (saved: ${saved_mode:-auto})"
 			elif [[ -n "$saved_mode" && "$saved_mode" != "$LIBSH_MODE" ]]; then
 				mode_note=" (persisted: ${saved_mode})"
 			fi
-			printf 'LIBSH_MODE:    %s%s\n' "${LIBSH_MODE:-<unset>}" "$mode_note"
-			printf 'LIBSH_VERSION: %s\n' "${LIBSH_VERSION:-<not loaded>}"
-			printf 'LIBSH_HOME:    %s\n' "${LIBSH_HOME:-<not loaded>}"
-			printf 'LIBSH_PATH:    %s\n' "${LIBSH_PATH:-<not loaded>}"
-			printf 'LIBSH_DIRTY:   %s\n' "${LIBSH_DIRTY:-0}"
+			builtin printf 'LIBSH_MODE:    %s%s\n' "${LIBSH_MODE:-<unset>}" "$mode_note"
+			builtin printf 'LIBSH_VERSION: %s\n' "${LIBSH_VERSION:-<not loaded>}"
+			builtin printf 'LIBSH_HOME:    %s\n' "${LIBSH_HOME:-<not loaded>}"
+			builtin printf 'LIBSH_PATH:    %s\n' "${LIBSH_PATH:-<not loaded>}"
+			builtin printf 'LIBSH_DIRTY:   %s\n' "${LIBSH_DIRTY:-0}"
 			;;
 		env)
 			_libsh_env_print_env
@@ -703,7 +703,7 @@ libsh-env() {
 			if [[ -d "$cmd" ]]; then
 				_libsh_env_load "$cmd" "$@"
 			else
-				printf 'FATAL: libsh-env: unknown command or target "%s"\n' "$cmd" >&2
+				builtin printf 'FATAL: libsh-env: unknown command or target "%s"\n' "$cmd" >&2
 				_libsh_env_usage
 				return 1
 			fi
@@ -716,8 +716,8 @@ __libsh_env_complete() {
 	local cword=$COMP_CWORD
 
 	if [[ $cword -eq 1 ]]; then
-		mapfile -t COMPREPLY < <(compgen -W "load init upgrade reload unload none status env version --version -V help --help -h -q --quiet auto dev local opt usr dir" -- "$cur")
-		compopt -o dirnames -o filenames 2>/dev/null || true
+		builtin mapfile -t COMPREPLY < <(compgen -W "load init upgrade reload unload none status env version --version -V help --help -h -q --quiet auto dev local opt usr dir" -- "$cur")
+		builtin compopt -o dirnames -o filenames 2>/dev/null || true
 		return 0
 	fi
 
@@ -727,34 +727,34 @@ __libsh_env_complete() {
 		if [[ $cword -eq 2 || ( $cword -eq 3 && ( "$prev" == "-q" || "$prev" == "--quiet" ) ) ]]; then
 			local opts="auto dev local opt usr dir none help"
 			[[ $cword -eq 2 ]] && opts="-q --quiet $opts"
-			mapfile -t COMPREPLY < <(compgen -W "$opts" -- "$cur")
+			builtin mapfile -t COMPREPLY < <(compgen -W "$opts" -- "$cur")
 		fi
-		compopt -o dirnames -o filenames 2>/dev/null || true
+		builtin compopt -o dirnames -o filenames 2>/dev/null || true
 		return 0
 	elif [[ "$first" == "upgrade" || "$first" == "reload" ]]; then
 		if [[ $cword -eq 2 || ( $cword -eq 3 && ( "$prev" == "-f" || "$prev" == "--force" || "$prev" == "-q" || "$prev" == "--quiet" ) ) ]]; then
 			local opts="-f --force -q --quiet auto dev local opt usr dir help"
-			mapfile -t COMPREPLY < <(compgen -W "$opts" -- "$cur")
+			builtin mapfile -t COMPREPLY < <(compgen -W "$opts" -- "$cur")
 		fi
-		compopt -o dirnames -o filenames 2>/dev/null || true
+		builtin compopt -o dirnames -o filenames 2>/dev/null || true
 		return 0
 	elif [[ "$first" == "init" ]]; then
 		if [[ $cword -eq 2 || ( $cword -eq 3 && ( "$prev" == "-q" || "$prev" == "--quiet" ) ) ]]; then
 			local opts="auto dev local opt usr dir none help"
 			[[ $cword -eq 2 ]] && opts="-q --quiet $opts"
-			mapfile -t COMPREPLY < <(compgen -W "$opts" -- "$cur")
+			builtin mapfile -t COMPREPLY < <(compgen -W "$opts" -- "$cur")
 		fi
-		compopt -o dirnames -o filenames 2>/dev/null || true
+		builtin compopt -o dirnames -o filenames 2>/dev/null || true
 		return 0
 	elif [[ "$first" == "-q" || "$first" == "--quiet" ]]; then
 		if [[ $cword -eq 2 ]]; then
-			mapfile -t COMPREPLY < <(compgen -W "auto dev local opt usr dir none help" -- "$cur")
+			builtin mapfile -t COMPREPLY < <(compgen -W "auto dev local opt usr dir none help" -- "$cur")
 		fi
-		compopt -o dirnames -o filenames 2>/dev/null || true
+		builtin compopt -o dirnames -o filenames 2>/dev/null || true
 		return 0
 	fi
 }
 
 if [[ $- == *i* ]]; then
-	complete -F __libsh_env_complete libsh-env
+	builtin complete -F __libsh_env_complete libsh-env
 fi

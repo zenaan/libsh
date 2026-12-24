@@ -7,8 +7,8 @@
 #   Provides hierarchical library and module-directory importing (`libsh source`,
 #   `libsh source -r|--recurse`), relative sibling loading (`libsh source --rel`,
 #   `libsh locate --rel`), zero-boilerplate include guards (`libsh guard`),
-#   circular dependency detection, dependency graph inspection (`libsh list [.|sourced|tree|loaded|all] ...`),
-#   live module reloading (`libsh reload [--all]`), and manifest-tracked prefix
+#   circular dependency detection, dependency graph inspection (`libsh list [.|sourced|loaded|paths|tree|all] ...`),
+#   live module reloading (`libsh reload [--core|libsh|<lib>|--all]`), and manifest-tracked prefix
 #   installation (`libsh install`, `libsh uninstall`).
 #   Also exposed via the zero-friction `,` alias for `libsh` and `.` alias for
 #   `source` (e.g., `, . core/msg` is identical to `libsh source core/msg`).
@@ -51,8 +51,8 @@ _libsh_resolve_path() {
 
 	# Canonicalise intermediate directory symlinks and relative segments (.. / .)
 	if [[ "$dir" != /* || "$dir" == *..* || "$dir" == *./* || -L "$dir" ]]; then
-        [[ "$dir" == -* ]] && dir="./$dir"
-		dir="$(unset CDPATH; builtin cd -P "$dir" 2>/dev/null && printf '%s' "$PWD")" || return 1
+		[[ "$dir" == -* ]] && dir="./$dir"
+		dir="$(builtin unset CDPATH; builtin cd -P "$dir" 2>/dev/null && builtin printf '%s' "$PWD")" || return 1
 	fi
 
 	_libsh_resolve_path_out="${dir}/${base}"
@@ -63,7 +63,7 @@ if [[ -z "${LIBSH_HOME:-}" ]]; then
 	_libsh_root_file=""
 	_libsh_resolve_path _libsh_root_file "${BASH_SOURCE[0]}" || return 1 2>/dev/null || exit 1
 	LIBSH_HOME="${_libsh_root_file%/*}"
-	unset _libsh_root_file
+	builtin unset _libsh_root_file
 fi
 export LIBSH_HOME
 
@@ -107,7 +107,7 @@ _libsh_guard_varname() {
 	if [[ -n "${LIBSH_PATH:-}" ]]; then
 		local -a extra_dirs=()
 		local dir=""
-		IFS=':' read -ra extra_dirs <<< "$LIBSH_PATH"
+		IFS=':' builtin read -ra extra_dirs <<< "$LIBSH_PATH"
 		for dir in "${extra_dirs[@]}"; do
 			[[ -z "$dir" ]] && continue
 			dir="${dir%/}"
@@ -165,7 +165,7 @@ _libsh_find_lib() {
 		search_dirs=("${dir_part:-/}")
 		req="${req##*/}"
 	elif [[ -n "${LIBSH_PATH:-}" ]]; then
-		IFS=':' read -ra search_dirs <<< "$LIBSH_PATH"
+		IFS=':' builtin read -ra search_dirs <<< "$LIBSH_PATH"
 	fi
 
 	if (( asset_mode )); then
@@ -208,7 +208,7 @@ _libsh_locate() {
 	esac
 
 	if [[ $# -ne 1 || -z "${1:-}" ]]; then
-		printf 'Usage: libsh locate [--rel] <asset_or_module>\n' >&2
+		builtin printf 'Usage: libsh locate [--rel] <asset_or_module>\n' >&2
 		return 1
 	fi
 
@@ -218,7 +218,7 @@ _libsh_locate() {
 		local caller_file="" bash_source=""
 		_libsh_caller bash_source
 		if [[ "$bash_source" == "<main>" ]]; then
-			printf 'FATAL: libsh locate --rel cannot be used from an interactive shell.\n' >&2
+			builtin printf 'FATAL: libsh locate --rel cannot be used from an interactive shell.\n' >&2
 			return 1
 		fi
 		_libsh_resolve_path caller_file "$bash_source" || return 1
@@ -255,7 +255,7 @@ _libsh_commit_and_source() {
 		for item in "${_LIBSH_LOAD_STACK[@]}"; do
 			chain+="${chain:+ -> }${item}"
 		done
-		printf 'FATAL: Circular dependency detected: %s -> %s\n' \
+		builtin printf 'FATAL: Circular dependency detected: %s -> %s\n' \
 			"$chain" "$target" >&2
 		return 1
 	fi
@@ -271,7 +271,7 @@ _libsh_commit_and_source() {
 	local stem="${target%.*}"
 	local existing="${_LIBSH_LOADED[$stem]:-}"
 	if [[ -n "$existing" ]]; then
-		printf 'WARN:  libsh skipping "%s" (already satisfied by "%s")\n' \
+		builtin printf 'WARN:  libsh skipping "%s" (already satisfied by "%s")\n' \
 			"$target" "$existing" >&2
 		_LIBSH_REQ_TARGET["$alias_key"]="$target"
 		_LIBSH_LOADED["$alias_key"]=1
@@ -284,14 +284,14 @@ _libsh_commit_and_source() {
 
 	# shellcheck source=/dev/null
 	if ! . "$target"; then
-		unset '_LIBSH_LOADING[$target]'
-		unset '_LIBSH_LOAD_STACK[-1]'
+		builtin unset '_LIBSH_LOADING[$target]'
+		builtin unset '_LIBSH_LOAD_STACK[-1]'
 		return 1
 	fi
 
 	# 5. Pop active load stack and commit caches only after clean load
-	unset '_LIBSH_LOADING[$target]'
-	unset '_LIBSH_LOAD_STACK[-1]'
+	builtin unset '_LIBSH_LOADING[$target]'
+	builtin unset '_LIBSH_LOAD_STACK[-1]'
 
 	_LIBSH_REQ_TARGET["$alias_key"]="$target"
 	_LIBSH_LOADED["$target"]=1
@@ -309,15 +309,15 @@ _libsh_commit_and_source() {
 # functions inside libsh.bash so ${BASH_SOURCE[0]} stays accurate.
 #
 _libsh_caller() {
-    local -n _libsh_caller_out="$1"
-    local src=""
-    for src in "${BASH_SOURCE[@]}"; do
-        if [[ "$src" != "${BASH_SOURCE[0]}" ]]; then
-            _libsh_caller_out="$src"
-            return 0
-        fi
-    done
-    _libsh_caller_out="<main>"
+	local -n _libsh_caller_out="$1"
+	local src=""
+	for src in "${BASH_SOURCE[@]}"; do
+		if [[ "$src" != "${BASH_SOURCE[0]}" ]]; then
+			_libsh_caller_out="$src"
+			return 0
+		fi
+	done
+	_libsh_caller_out="<main>"
 }
 
 # Load a library file or module directory via LIBSH_HOME or LIBSH_PATH.
@@ -446,7 +446,7 @@ _libsh_reload() {
 		fi
 		local prev_ver="${LIBSH_VERSION:-unknown}"
 		export LIBSH_DIRTY=1
-		unset _LIBSH_CORE_LOADED
+		builtin unset _LIBSH_CORE_LOADED
 		# shellcheck source=/dev/null
 		. "$core_file" || return 1
 		if [[ "$prev_ver" != "${LIBSH_VERSION:-unknown}" ]]; then
@@ -473,7 +473,7 @@ _libsh_reload() {
 	# Resolve target path
 	local target=""
 	if ! _libsh_find_lib target "$req"; then
-		printf 'FATAL: libsh reload cannot locate "%s"\n' "$req" >&2
+		builtin printf 'FATAL: libsh reload cannot locate "%s"\n' "$req" >&2
 		return 1
 	fi
 
@@ -483,20 +483,20 @@ _libsh_reload() {
 	local key=""
 	for key in "${!_LIBSH_LOADED[@]}"; do
 		if [[ "$key" == "$target" || "$key" == "$stem" || "${_LIBSH_LOADED[$key]}" == "$target" ]]; then
-			unset '_LIBSH_LOADED[$key]'  # advanced unset usage :)
+			builtin unset '_LIBSH_LOADED[$key]'  # advanced unset usage :)
 		fi
 	done
 	for key in "${!_LIBSH_REQ_TARGET[@]}"; do
 		if [[ "$key" == "$target" || "$key" == "$stem" || "${_LIBSH_REQ_TARGET[$key]}" == "$target" ]]; then
-			unset '_LIBSH_REQ_TARGET[$key]'
-			unset '_LIBSH_LOADED[$key]'
+			builtin unset '_LIBSH_REQ_TARGET[$key]'
+			builtin unset '_LIBSH_LOADED[$key]'
 		fi
 	done
 
 	# Also clear conventional non-readonly per-file guard (e.g. _LIBSH_AUDIO_INCLUDED)
 	local guard_var=""
 	_libsh_guard_varname guard_var "$target"
-	unset "$guard_var" 2>/dev/null || true
+	builtin unset "$guard_var" 2>/dev/null || true
 
 	# Remove old entry from _LIBSH_LOAD_ORDER so it doesn't duplicate on re-add
 	local -a new_order=()
@@ -507,7 +507,7 @@ _libsh_reload() {
 	_LIBSH_LOAD_ORDER=("${new_order[@]}")
 
 	export LIBSH_DIRTY=1
-	printf 'INFO:  Reloading "%s" (LIBSH_DIRTY=1)\n' "$target" >&2
+	builtin printf 'INFO:  Reloading "%s" (LIBSH_DIRTY=1)\n' "$target" >&2
 	local bash_source=""
 	_libsh_caller bash_source
 	_libsh_commit_and_source "$target" "$req" "${bash_source:-<interactive>}"
@@ -528,15 +528,15 @@ _libsh_find_module_dir() {
 		search_dirs=("/")
 		req="${req#/}"
 	elif [[ -n "${LIBSH_PATH:-}" ]]; then
-		IFS=':' read -ra search_dirs <<< "$LIBSH_PATH"
+		IFS=':' builtin read -ra search_dirs <<< "$LIBSH_PATH"
 	fi
 
 	for search_dir in "${search_dirs[@]}"; do
 		[[ -z "$search_dir" ]] && continue
 		candidate="${search_dir%/}/${req}"
 		if [[ -d "$candidate" ]]; then
-            [[ "$candidate" == -* ]] && candidate="./$candidate"
-			_libsh_find_module_dir_out="$(unset CDPATH; builtin cd -P "$candidate" 2>/dev/null && printf '%s' "$PWD")" || return 1
+			[[ "$candidate" == -* ]] && candidate="./$candidate"
+			_libsh_find_module_dir_out="$(builtin unset CDPATH; builtin cd -P "$candidate" 2>/dev/null && builtin printf '%s' "$PWD")" || return 1
 			return 0
 		fi
 	done
@@ -554,11 +554,11 @@ _libsh_source_dir() {
 	(( recurse )) && find_opts=()
 
 	local -a files=()
-    mapfile -d '' -t files < <(
-	command find -L "$dir_path" "${find_opts[@]}" -type f \
-		! -name '.*' ! -name '_*' \
-		\( -name '*.bash' -o -name '*.sh' \) -print0 | LC_ALL=C command sort -z
-    )
+	builtin mapfile -d '' -t files < <(
+		command find -L "$dir_path" "${find_opts[@]}" -type f \
+			! -name '.*' ! -name '_*' \
+			\( -name '*.bash' -o -name '*.sh' \) -print0 | LC_ALL=C command sort -z
+	)
 
 	local file=""
 	for file in "${files[@]}"; do
@@ -574,7 +574,7 @@ _libsh_list_is_visible() {
 
 	local dir="" rel="" pfx="" sub_rel=""
 	local -a search_dirs=()
-	IFS=':' read -ra search_dirs <<< "${LIBSH_PATH:-}"
+	IFS=':' builtin read -ra search_dirs <<< "${LIBSH_PATH:-}"
 
 	for dir in "${search_dirs[@]}"; do
 		[[ -z "$dir" ]] && continue
@@ -652,7 +652,7 @@ _libsh_list_tree() {
 _libsh_list_paths() {
 	local recurse="${1:-0}"; shift || true
 	local -a search_dirs=()
-	IFS=':' read -ra search_dirs <<< "${LIBSH_PATH:-}"
+	IFS=':' builtin read -ra search_dirs <<< "${LIBSH_PATH:-}"
 
 	builtin printf 'LIBSH_PATH search order:\n'
 	local idx=1 dir=""
@@ -749,8 +749,8 @@ _libsh_list() {
 
 _libsh_install_usage() {
 	{
-		printf 'Usage: libsh install [--prefix DIR] [--destdir DIR] [-f|--force] [-n|--dry-run] [all|core|zudio|fob]...\n'
-		printf 'Defaults: PREFIX=~/.local (env: PREFIX, DESTDIR), components: all\n'
+		builtin printf 'Usage: libsh install [--prefix DIR] [--destdir DIR] [-f|--force] [-n|--dry-run] [all|core|zudio|fob]...\n'
+		builtin printf 'Defaults: PREFIX=~/.local (env: PREFIX, DESTDIR), components: all\n'
 	} >&2
 }
 
@@ -768,12 +768,12 @@ _libsh_install() {
 	while (( $# > 0 )); do
 		case "$1" in
 			--prefix)
-				[[ -n "${2:-}" ]] || { printf 'FATAL: libsh install: --prefix requires a directory\n' >&2; return 1; }
+				[[ -n "${2:-}" ]] || { builtin printf 'FATAL: libsh install: --prefix requires a directory\n' >&2; return 1; }
 				prefix="$2"; shift 2 ;;
 			--prefix=*)
 				prefix="${1#*=}"; shift ;;
 			--destdir)
-				[[ -n "${2:-}" ]] || { printf 'FATAL: libsh install: --destdir requires a directory\n' >&2; return 1; }
+				[[ -n "${2:-}" ]] || { builtin printf 'FATAL: libsh install: --destdir requires a directory\n' >&2; return 1; }
 				destdir="$2"; shift 2 ;;
 			--destdir=*)
 				destdir="${1#*=}"; shift ;;
@@ -786,7 +786,7 @@ _libsh_install() {
 			--)
 				shift; req_components+=("$@"); break ;;
 			-*)
-				printf 'FATAL: libsh install: unknown option "%s"\n' "$1" >&2
+				builtin printf 'FATAL: libsh install: unknown option "%s"\n' "$1" >&2
 				return 1 ;;
 			*)
 				req_components+=("$1"); shift ;;
@@ -804,7 +804,7 @@ _libsh_install() {
 			fob)   want_core=1; want_fob=1 ;;
 			help)  _libsh_install_usage; return 0 ;;
 			*)
-				printf 'FATAL: libsh install: unknown component "%s" (expected: all, core, zudio, fob)\n' "$comp" >&2
+				builtin printf 'FATAL: libsh install: unknown component "%s" (expected: all, core, zudio, fob)\n' "$comp" >&2
 				return 1 ;;
 		esac
 	done
@@ -829,10 +829,10 @@ _libsh_install() {
 		: "${env_version:=unknown}"
 	fi
 
-    # Read existing manifest metadata before any cleanup or modification
+	# Read existing manifest metadata before any cleanup or modification
 	local old_env_version="" old_version="" old_components="" line=""
 	if [[ -r "$manifest" ]]; then
-		while IFS= read -r line; do
+		while IFS= builtin read -r line; do
 			[[ "$line" != \#* ]] && break
 			case "$line" in
 				"# libsh-env: "*)  old_env_version="${line#\# libsh-env: }" ;;
@@ -879,7 +879,7 @@ _libsh_install() {
 		status_prefix="New install (${env_transition}, ${libsh_transition} [${comp_transition}])."
 	elif (( is_downgrade )); then
 		if (( ! force )); then
-			printf 'FATAL: libsh install: refusing to downgrade (%s, %s) (use -f|--force to override)\n' "$env_transition" "$libsh_transition" >&2
+			builtin printf 'FATAL: libsh install: refusing to downgrade (%s, %s) (use -f|--force to override)\n' "$env_transition" "$libsh_transition" >&2
 			return 1
 		fi
 		status_prefix="Downgrading (${env_transition}, ${libsh_transition} [${comp_transition}])."
@@ -889,11 +889,11 @@ _libsh_install() {
 		status_prefix="Reinstalling (${env_transition}, ${libsh_transition} [${comp_transition}])."
 	fi
 
-    _inst_file() {
+	_inst_file() {
 		local mode="$1" src="$2" dst="$3"
-		[[ -r "$src" ]] || { printf 'FATAL: missing source file: %s\n' "$src" >&2; return 1; }
+		[[ -r "$src" ]] || { builtin printf 'FATAL: missing source file: %s\n' "$src" >&2; return 1; }
 		if (( dry_run )); then
-			printf '[dry-run] install -p -Dm%s %s -> %s\n' "$mode" "$src" "$dst"
+			builtin printf '[dry-run] install -p -Dm%s %s -> %s\n' "$mode" "$src" "$dst"
 		else
 			command install -p -Dm"$mode" -- "$src" "$dst" || return 1
 		fi
@@ -905,7 +905,7 @@ _libsh_install() {
 		local mode="$1" src_dir="$2" dst_dir="$3"
 		[[ -d "$src_dir" ]] || return 0
 		local -a files=()
-		mapfile -d '' -t files < <(command find "$src_dir" -type f ! -name '.*' -print0 | LC_ALL=C command sort -z)
+		builtin mapfile -d '' -t files < <(command find "$src_dir" -type f ! -name '.*' -print0 | LC_ALL=C command sort -z)
 		local f="" rel=""
 		for f in "${files[@]}"; do
 			rel="${f#"$src_dir"/}"
@@ -924,7 +924,7 @@ _libsh_install() {
 		_inst_tree 0644 "${LIBSH_HOME}/lib"      "${share_dir}/lib"                || return 1
 		_inst_tree 0644 "${LIBSH_HOME}/LICENSES" "${share_dir}/LICENSES"           || return 1
 		_inst_tree 0644 "${LIBSH_HOME}/docs"     "${share_dir}/docs"               || return 1
-        _inst_tree 0644 "${LIBSH_HOME}/etc/templates" "${share_dir}/etc/templates" || return 1
+		_inst_tree 0644 "${LIBSH_HOME}/etc/templates" "${share_dir}/etc/templates" || return 1
 		if [[ -r "${LIBSH_HOME}/etc/libsh.bash-completions" ]]; then
 			_inst_file 0644 "${LIBSH_HOME}/etc/libsh.bash-completions" "${share_dir}/etc/libsh.bash-completions" || return 1
 		fi
@@ -945,17 +945,17 @@ _libsh_install() {
 	fi
 
 	if (( dry_run )); then
-		printf '[dry-run] %s write manifest -> %s (%d files)\n' \
+		builtin printf '[dry-run] %s write manifest -> %s (%d files)\n' \
 			"$status_prefix" "$manifest" "${#installed_paths[@]}"
 	else
 		installed_paths+=("${manifest#"$destdir"}")
 		{
-			printf '# libsh-env: %s\n' "$env_version"
-			printf '# version: %s\n' "$LIBSH_VERSION"
-			printf '# components: %s\n' "$comp_list"
+			builtin printf '# libsh-env: %s\n' "$env_version"
+			builtin printf '# version: %s\n' "$LIBSH_VERSION"
+			builtin printf '# components: %s\n' "$comp_list"
 			builtin printf '%s\n' "${installed_paths[@]}" | LC_ALL=C command sort -u
 		} > "$manifest"
-		printf '%s Installed %d files to %s (manifest: %s)\n' \
+		builtin printf '%s Installed %d files to %s (manifest: %s)\n' \
 			"$status_prefix" "${#installed_paths[@]}" "$stage_root" "$manifest"
 	fi
 }
@@ -978,10 +978,10 @@ _libsh_uninstall() {
 			--quiet|-q)
 				quiet=1; shift ;;
 			help|--help|-h)
-				printf 'Usage: libsh uninstall [--prefix DIR] [--destdir DIR] [/path/to/.libsh-manifest]\n' >&2
+				builtin printf 'Usage: libsh uninstall [--prefix DIR] [--destdir DIR] [/path/to/.libsh-manifest]\n' >&2
 				return 0 ;;
 			-*)
-				printf 'FATAL: libsh uninstall: unknown option "%s"\n' "$1" >&2
+				builtin printf 'FATAL: libsh uninstall: unknown option "%s"\n' "$1" >&2
 				return 1 ;;
 			*)
 				manifest="$1"; shift ;;
@@ -993,12 +993,12 @@ _libsh_uninstall() {
 	: "${manifest:=${destdir}${prefix}/share/libsh/.libsh-manifest}"
 
 	if [[ ! -f "$manifest" ]]; then
-		printf 'FATAL: libsh uninstall: manifest not found: %s\n' "$manifest" >&2
+		builtin printf 'FATAL: libsh uninstall: manifest not found: %s\n' "$manifest" >&2
 		return 1
 	fi
 
 	local -a entries=()
-	mapfile -t entries < <(LC_ALL=C command sort -r "$manifest")
+	builtin mapfile -t entries < <(LC_ALL=C command sort -r "$manifest")
 
 	local entry="" target="" dir="" removed=0
 	for entry in "${entries[@]}"; do
@@ -1016,30 +1016,30 @@ _libsh_uninstall() {
 		done
 	done
 
-	(( quiet )) || printf 'Uninstalled %d files using %s\n' "$removed" "$manifest"
+	(( quiet )) || builtin printf 'Uninstalled %d files using %s\n' "$removed" "$manifest"
 }
 
 _libsh_env() {
-	printf 'LIBSH_VERSION=%s\n' "${LIBSH_VERSION:-}"
-	printf 'LIBSH_DIRTY=%s\n'   "${LIBSH_DIRTY:-0}"
-	printf 'LIBSH_HOME=%s\n'    "${LIBSH_HOME:-}"
-	printf 'LIBSH_PATH=%s\n'    "${LIBSH_PATH:-}"
+	builtin printf 'LIBSH_VERSION=%s\n' "${LIBSH_VERSION:-}"
+	builtin printf 'LIBSH_DIRTY=%s\n'   "${LIBSH_DIRTY:-0}"
+	builtin printf 'LIBSH_HOME=%s\n'    "${LIBSH_HOME:-}"
+	builtin printf 'LIBSH_PATH=%s\n'    "${LIBSH_PATH:-}"
 }
 
 _libsh_status() {
-	printf 'LIBSH_VERSION:  %s\n' "${LIBSH_VERSION:-<unset>}"
-	printf 'LIBSH_HOME:     %s\n' "${LIBSH_HOME:-<unset>}"
-	printf 'LIBSH_PATH:     %s\n' "${LIBSH_PATH:-<unset>}"
-	printf 'LIBSH_DIRTY:    %s\n' "${LIBSH_DIRTY:-0}"
-	printf 'Loaded modules: %d\n' "${#_LIBSH_LOAD_ORDER[@]}"
-	printf 'Dependency edges: %d\n' "${#_LIBSH_DEPS[@]}"
-    printf "Hint: run 'libsh-env status' for bootstrap mode and saved state.\n"
+	builtin printf 'LIBSH_VERSION:  %s\n' "${LIBSH_VERSION:-<unset>}"
+	builtin printf 'LIBSH_HOME:     %s\n' "${LIBSH_HOME:-<unset>}"
+	builtin printf 'LIBSH_PATH:     %s\n' "${LIBSH_PATH:-<unset>}"
+	builtin printf 'LIBSH_DIRTY:    %s\n' "${LIBSH_DIRTY:-0}"
+	builtin printf 'Loaded modules: %d\n' "${#_LIBSH_LOAD_ORDER[@]}"
+	builtin printf 'Dependency edges: %d\n' "${#_LIBSH_DEPS[@]}"
+	builtin printf "Hint: run 'libsh-env status' for bootstrap mode and saved state.\n"
 }
 
 _libsh_usage() {
-    {
-		printf 'libsh %s (GNU Bash %s)\n' "$LIBSH_VERSION" "$BASH_VERSION"
-        printf 'Usage: libsh <.|source|locate|guard|reload|ls|list|status|env|install|uninstall> [sub-cmd...|args...]\n'
+	{
+		builtin printf 'libsh %s (GNU Bash %s)\n' "$LIBSH_VERSION" "$BASH_VERSION"
+		builtin printf 'Usage: libsh <.|source|locate|guard|reload|ls|list|status|env|install|uninstall> [sub-cmd...|args...]\n'
 	} >&2
 }
 
@@ -1089,12 +1089,12 @@ libsh() {
 		return 1
 	fi
 
-    local arg=""
+	local arg=""
 	for arg in "$@"; do
 		[[ "$arg" == "--" ]] && break
 		case "$arg" in
 			version|--version|-V)
-				printf '%s\n' "$LIBSH_VERSION"
+				builtin printf '%s\n' "$LIBSH_VERSION"
 				return 0
 				;;
 			help|--help|-h)
@@ -1112,17 +1112,17 @@ libsh() {
 	local subcmd="$1"
 	shift
 	case "$subcmd" in
-		.|source) _libsh_source "$@" ;;
-        locate)   _libsh_locate "$@" ;;
-		guard)    _libsh_guard  "$@" ;;
-		reload)   _libsh_reload "$@" ;;
-		list|ls)  _libsh_list   "$@" ;;
-        install)   _libsh_install   "$@" ;;
+		.|source)  _libsh_source "$@" ;;
+		locate)    _libsh_locate "$@" ;;
+		guard)     _libsh_guard  "$@" ;;
+		reload)    _libsh_reload "$@" ;;
+		list|ls)   _libsh_list   "$@" ;;
+		install)   _libsh_install   "$@" ;;
 		uninstall) _libsh_uninstall "$@" ;;
-        env)       _libsh_env       "$@" ;;
-        status)    _libsh_status    "$@" ;;
-        load|unload|none|clean|init)
-            printf "WARN:  libsh: '%s' is managed by 'libsh-env' (did you mean 'libsh-env %s'?)\n" \
+		env)       _libsh_env       "$@" ;;
+		status)    _libsh_status    "$@" ;;
+		load|unload|none|clean|init)
+			builtin printf "WARN:  libsh: '%s' is managed by 'libsh-env' (did you mean 'libsh-env %s'?)\n" \
 				"$subcmd" "$subcmd${*:+ $*}" >&2
 			return 1
 			;;
@@ -1131,10 +1131,10 @@ libsh() {
 			return 0
 			;;
 		version|--version|-V)
-			printf '%s\n' "$LIBSH_VERSION"
+			builtin printf '%s\n' "$LIBSH_VERSION"
 			return 0
 			;;
-		*)	printf 'libsh: unknown command: %s\n' "$subcmd" >&2;
+		*)	builtin printf 'libsh: unknown command: %s\n' "$subcmd" >&2;
 			return 1 ;;
 	esac
 }
@@ -1155,6 +1155,6 @@ libsh() {
 
 # Enable tab-completion in interactive shells
 if [[ $- == *i* && -r "$LIBSH_HOME/etc/libsh.bash-completions" ]]; then
-    # shellcheck source=/dev/null
+	# shellcheck source=/dev/null
 	. "$LIBSH_HOME/etc/libsh.bash-completions"
 fi

@@ -142,11 +142,11 @@ rewrite_stream() {
 	BEGIN {
 		n_dirs = split(lib_path, search_dirs, ":")
 	}
-	function is_dir(path,    rc) {
+	function is_dir(path, rc) {
 		rc = system("test -d \"" path "\"")
 		return (rc == 0)
 	}
-	function expand_dir(dir_abs, shadow_prefix, recurse,    cmd, f, rel_f, res) {
+	function expand_dir(dir_abs, shadow_prefix, recurse, cmd, f, rel_f, res) {
 		cmd = recurse ? "find -L \"" dir_abs "\" -type f ! -name \047.*\047 ! -name \047_*\047 \\( -name \047*.bash\047 -o -name \047*.sh\047 \\) | sort" \
 		              : "find -L \"" dir_abs "\" -maxdepth 1 -type f ! -name \047.*\047 ! -name \047_*\047 \\( -name \047*.bash\047 -o -name \047*.sh\047 \\) | sort"
 		res = ""
@@ -158,24 +158,27 @@ rewrite_stream() {
 		close(cmd)
 		return res
 	}
-	function resolve_rel(req, recurse,    base, path) {
+	function resolve_rel(req, recurse, is_opt, base, path) {
 		base = (src_rel_dir != "") ? shadow_root "/" src_rel_dir "/" req : shadow_root "/" req
 		if (is_dir(base)) return expand_dir(base, base, recurse)
-		if (req ~ /\.(bash|sh)$/) return ". \"" base "\""
+		if (req ~ /\.(bash|sh)$/) {
+			if ((getline _ < base) >= 0) { close(base); return ". \"" base "\"" }
+			return is_opt ? ":" : ". \"" base "\""
+		}
 		path = base ".bash"
 		if ((getline _ < path) >= 0) { close(path); return ". \"" path "\"" }
 		path = base ".sh"
 		if ((getline _ < path) >= 0) { close(path); return ". \"" path "\"" }
-		return ". \"" base ".bash\""
+		return is_opt ? ":" : ". \"" base ".bash\""
 	}
-	function resolve_mod(req, recurse,    d, cand, path) {
+	function resolve_mod(req, recurse, is_opt, d, cand, path) {
 		if (req ~ /\.(bash|sh)$/) {
 			for (d = 1; d <= n_dirs; d++) {
 				if (search_dirs[d] == "") continue
 				path = search_dirs[d] "/" req
 				if ((getline _ < path) >= 0) { close(path); return ". \"" shadow_lib "/" req "\"" }
 			}
-			return ". \"" shadow_lib "/" req "\""
+			return is_opt ? ":" : ". \"" shadow_lib "/" req "\""
 		}
 		for (d = 1; d <= n_dirs; d++) {
 			if (search_dirs[d] == "") continue
@@ -188,7 +191,7 @@ rewrite_stream() {
 			path = search_dirs[d] "/" req
 			if (is_dir(path)) return expand_dir(path, shadow_lib "/" req, recurse)
 		}
-		return ". \"" shadow_lib "/" req ".bash\""
+		return is_opt ? ":" : ". \"" shadow_lib "/" req ".bash\""
 	}
 	/^[[:space:]]*(libsh|,)[[:space:]]+(source|\.)[[:space:]]+/ {
 		line = $0
@@ -197,20 +200,21 @@ rewrite_stream() {
 		n = split(line, mods, /[[:space:]]+/)
 		is_rel = 0
 		is_rec = 0
+		is_opt = 0
 		out = ""
 		for (i = 1; i <= n; i++) {
 			m = mods[i]
 			if (m == "") continue
 			if (m == "--rel") { is_rel = 1; continue }
 			if (m == "-r" || m == "--recurse") { is_rec = 1; continue }
+			if (m == "-o" || m == "--optional" || m == "--if-exists") { is_opt = 1; continue }
 			if (m ~ /^(-|--|\$)/) continue
-			stmt = is_rel ? resolve_rel(m, is_rec) : resolve_mod(m, is_rec)
+			stmt = is_rel ? resolve_rel(m, is_rec, is_opt) : resolve_mod(m, is_rec, is_opt)
 			if (stmt != "") {
-				if (out != "") out = out "; "
+				if (out != "") { print out; next }
 				out = out stmt
 			}
 		}
-		if (out != "") { print out; next }
 	}
 	{ print }
 	'
@@ -228,7 +232,7 @@ for _ldir in "${_lib_dirs[@]}"; do
 		[[ "$rel" == */* ]] && mkdir -p "$SHADOW_DIR/lib/${rel%/*}"
 		rewrite_stream "$rel_dir" < "$src_file" > "$SHADOW_DIR/lib/$rel"
 		((lib_count += 1))
-	done < <(find "$_ldir" -type f \( -name '*.bash' -o -name '*.sh' \) -print0)
+	done < <(command find "$_ldir" -type f \( -name '*.bash' -o -name '*.sh' \) -print0)
 done
 
 # Rewrite target files into the unified shadow tree (reusing lib/ files already written)
@@ -244,7 +248,10 @@ for t in "${targets[@]}"; do
 		[[ "$rel_t" == "$abs_t" ]] && rel_t="external/${abs_t#/}"
 		if [[ ! -e "$SHADOW_DIR/$rel_t" || "$rel_t" == "libsh.bash" ]]; then
 			rel_dir=""
-			[[ "$rel_t" == */* ]] && mkdir -p "$SHADOW_DIR/${rel_t%/*}"
+			if [[ "$rel_t" == */* ]]; then
+				rel_dir="${rel_t%/*}"
+				mkdir -p "$SHADOW_DIR/${rel_t%/*}"
+			fi
 			rewrite_stream "$rel_dir" < "$abs_t" > "$SHADOW_DIR/$rel_t"
 		fi
 		mapped_targets+=("$SHADOW_DIR/$rel_t")
@@ -259,7 +266,7 @@ if (( ! quiet_info && ! has_stdin )); then
 fi
 
 unset CDPATH
-cd "$SHADOW_DIR" >/dev/null
+builtin cd -P "$SHADOW_DIR" >/dev/null
 rel_mapped=()
 for m in "${mapped_targets[@]}"; do
 	if [[ "$m" == "$SHADOW_DIR/"* ]]; then
