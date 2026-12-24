@@ -8,41 +8,19 @@ set -euo pipefail
 
 # Locate project root relative to this test script
 _SELF="${BASH_SOURCE[0]}"
-[[ -L "$_SELF" ]] && _SELF="$(readlink -f -- "$_SELF")"
+[[ -L "$_SELF" ]] && _SELF="$(command readlink -f -- "$_SELF")"
 [[ "$_SELF" != */* ]] && _SELF="./$_SELF"
-_SELF_DIR="${_SELF%/*}/.."
-[[ "$_SELF_DIR" == -* ]] && _SELF_DIR="./$_SELF_DIR"
-PROJECT_ROOT="$(unset CDPATH; builtin cd -P "$_SELF_DIR" >/dev/null 2>&1 && printf '%s' "$PWD")"
-unset _SELF _SELF_DIR
+_TESTS_DIR="${_SELF%/*}"
+_PROJECT_DIR="${_TESTS_DIR}/.."
+[[ "$_PROJECT_DIR" == -* ]] && _PROJECT_DIR="./$_PROJECT_DIR"
+PROJECT_ROOT="$(unset CDPATH; builtin cd -P "$_PROJECT_DIR" >/dev/null 2>&1 && builtin printf '%s' "$PWD")"
+# shellcheck source=tests/_test_helpers.bash
+. "$_TESTS_DIR/_test_helpers.bash"
+unset _SELF _TESTS_DIR _PROJECT_DIR
+
+test_parse_args "$@"
 
 EXPECTED_LIBSH_VERSION="0.4.6"
-
-PASS_COUNT=0
-FAIL_COUNT=0
-
-assert_eq() {
-	local desc="$1" expected="$2" actual="$3"
-	if [[ "$expected" == "$actual" ]]; then
-		printf '  [PASS]: %s\n' "$desc"
-		((PASS_COUNT += 1))
-	else
-		printf '  [FAIL]: %s\n         expected: %q\n         actual:   %q\n' \
-			"$desc" "$expected" "$actual" >&2
-		((FAIL_COUNT += 1))
-	fi
-}
-
-assert_contains() {
-	local desc="$1" needle="$2" haystack="$3"
-	if [[ "$haystack" == *"$needle"* ]]; then
-		printf '  [PASS]: %s\n' "$desc"
-		((PASS_COUNT += 1))
-	else
-		printf '  [FAIL]: %s\n         missing substring: %q\n         actual output:\n%s\n' \
-			"$desc" "$needle" "$haystack" >&2
-		((FAIL_COUNT += 1))
-	fi
-}
 
 # Create isolated temp sandbox and clean up on exit
 SANDBOX="$(mktemp -d)"
@@ -241,10 +219,11 @@ EOF
 chmod +x "$SANDBOX/proj/bin/app.bash"
 
 # Create dummy project metadata, completions, and executables for `libsh install` tests
-mkdir -p "$SANDBOX/proj/docs" "$SANDBOX/proj/LICENSES" "$SANDBOX/proj/etc"
+mkdir -p "$SANDBOX/proj/docs" "$SANDBOX/proj/LICENSES" "$SANDBOX/proj/etc/templates"
 printf '# LibSH Docs\n' > "$SANDBOX/proj/docs/README.md"
 printf 'MIT License\n'  > "$SANDBOX/proj/LICENSES/MIT.txt"
 printf '# completions\n'> "$SANDBOX/proj/etc/libsh.bash-completions"
+printf '#!/usr/bin/env bash\n' > "$SANDBOX/proj/etc/templates/app-script-template.bash"
 
 cat > "$SANDBOX/proj/bin/zudio" <<'EOF'
 #!/usr/bin/env bash
@@ -382,15 +361,8 @@ out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh source alpha 2>/dev/null
 assert_eq "18c. Active load stack and caches stay clean after cycle abort" "0:0:0" "$out"
 
 # Test 19: libsh install & uninstall (component selection, DESTDIR, manifest, cleanup)
-mkdir -p "$SANDBOX/proj/docs" "$SANDBOX/proj/LICENSES" "$SANDBOX/proj/etc"
-printf '# doc\n' > "$SANDBOX/proj/docs/README.md"
-printf 'MIT\n'   > "$SANDBOX/proj/LICENSES/MIT.txt"
-printf '# comp\n'> "$SANDBOX/proj/etc/libsh.bash-completions"
 printf '#!/usr/bin/env bash\nLIBSH_ENV_VERSION="0.6.1"\necho libsh-env-installed-ok\n' > "$SANDBOX/proj/bin/libsh-env"
-printf '#!/usr/bin/env bash\necho zudio-installed-ok\n' > "$SANDBOX/proj/bin/zudio"
-printf '#!/usr/bin/env bash\necho fob-installed-ok\n'   > "$SANDBOX/proj/bin/fob"
-chmod +x "$SANDBOX/proj/bin/libsh-env" "$SANDBOX/proj/bin/zudio" "$SANDBOX/proj/bin/fob"
-mkdir -p "$SANDBOX/proj/etc/templates" && printf '#!/usr/bin/env bash\n' > "$SANDBOX/proj/etc/templates/app-script-template.bash"
+chmod +x "$SANDBOX/proj/bin/libsh-env"
 
 # 19a. Dry-run does not create files
 out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh install --dry-run --prefix "'"$SANDBOX"'/prefix" core' 2>&1)"
@@ -405,7 +377,7 @@ assert_contains "19c-msg. Fresh install message includes libsh-env, LibSH versio
 assert_eq "19c. DESTDIR+PREFIX installs zudio executable" "yes" "$([[ -x "$SANDBOX/stage/opt/libsh/bin/zudio" ]] && echo yes || echo no)"
 assert_eq "19d. Component filter omits unselected fob binary" "no" "$([[ -e "$SANDBOX/stage/opt/libsh/bin/fob" ]] && echo yes || echo no)"
 assert_eq "19e. Core library installed under share/libsh" "yes" "$([[ -r "$SANDBOX/stage/opt/libsh/share/libsh/libsh.bash" ]] && echo yes || echo no)"
-assert_eq "19e-templates. Template(s) installed under share/libsh/etc/templates" "yes" \
+assert_eq "19e-templates. Template installed under share/libsh/etc/templates" "yes" \
 	"$([[ -r "$SANDBOX/stage/opt/libsh/share/libsh/etc/templates/app-script-template.bash" ]] && echo yes || echo no)"
 src_mtime="$(date -u -r "$SANDBOX/proj/libsh.bash" +%s)"
 dst_mtime="$(date -u -r "$SANDBOX/stage/opt/libsh/share/libsh/libsh.bash" +%s)"
@@ -508,5 +480,4 @@ assert_contains "22b. libsh list paths shows winning LIBSH_PATH origin for overr
 assert_contains "22c. libsh list paths reports shadowed lower-priority module" "(shadows $SANDBOX/proj/lib/core/utils.bash)" "$out"
 assert_contains "22d. libsh list paths shows default LIBSH_PATH origin for non-overridden module" "core/msg.bash  [$SANDBOX/proj/lib]" "$out"
 
-printf 'Summary: %d passed, %d failed\n\n' "$PASS_COUNT" "$FAIL_COUNT"
-(( FAIL_COUNT == 0 ))
+test_summary

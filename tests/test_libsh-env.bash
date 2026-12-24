@@ -7,12 +7,19 @@
 
 set -euo pipefail
 
-_self="${BASH_SOURCE[0]}"
-[[ -L "$_self" ]] && _self="$(readlink -f -- "$_self")"
-[[ "$_self" != */* ]] && _self="./$_self"
-REPO_ROOT="$(cd "${_self%/*}/.." && pwd -P)"
+_SELF="${BASH_SOURCE[0]}"
+[[ -L "$_SELF" ]] && _SELF="$(command readlink -f -- "$_SELF")"
+[[ "$_SELF" != */* ]] && _SELF="./$_SELF"
+_TESTS_DIR="${_SELF%/*}"
+_REPO_DIR="${_TESTS_DIR}/.."
+[[ "$_REPO_DIR" == -* ]] && _REPO_DIR="./$_REPO_DIR"
+REPO_ROOT="$(unset CDPATH; builtin cd -P "$_REPO_DIR" >/dev/null 2>&1 && builtin printf '%s' "$PWD")"
 LIBSH_ENV_SCRIPT="$REPO_ROOT/bin/libsh-env"
-unset _self
+# shellcheck source=tests/_test_helpers.bash
+. "$_TESTS_DIR/_test_helpers.bash"
+unset _SELF _TESTS_DIR _REPO_DIR
+
+test_parse_args "$@"
 
 if [[ ! -r "$LIBSH_ENV_SCRIPT" ]]; then
 	printf 'FATAL: cannot locate %s\n' "$LIBSH_ENV_SCRIPT" >&2
@@ -20,28 +27,6 @@ if [[ ! -r "$LIBSH_ENV_SCRIPT" ]]; then
 fi
 
 EXPECTED_LIBSH_ENV_VERSION="0.6.6"
-
-PASS_COUNT=0
-FAIL_COUNT=0
-
-pass() {
-	((PASS_COUNT += 1))
-	printf '  [PASS]: %s\n' "$1"
-}
-
-fail() {
-	((FAIL_COUNT += 1))
-	printf '  [FAIL]: %s\n' "$1" >&2
-}
-
-assert_eq() {
-	local actual="$1" expected="$2" label="$3"
-	if [[ "$actual" == "$expected" ]]; then
-		pass "$label"
-	else
-		fail "$label (expected '$expected', got '$actual')"
-	fi
-}
 
 # Helper: create a minimal valid LibSH tree (libsh.bash + lib/)
 make_mock_libsh() {
@@ -103,7 +88,7 @@ out="$(run_env_subshell "$FAKE_HOME" "$CUSTOM_TREE/sub/deep/dir" <<'EOF'
 	printf "%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}"
 EOF
 )"
-assert_eq "$out" "dir|$CUSTOM_TREE" "1. load dir walks up to LibSH root and sets LIBSH_MODE=dir"
+assert_eq "1. load dir walks up to LibSH root and sets LIBSH_MODE=dir" "dir|$CUSTOM_TREE" "$out"
 
 # ---------------------------------------------------------------------------
 # 2. `.` walks up to LibSH root and pins LIBSH_MODE to canonical path
@@ -113,7 +98,7 @@ out="$(run_env_subshell "$FAKE_HOME" "$CUSTOM_TREE/sub" <<'EOF'
 	printf "%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}"
 EOF
 )"
-assert_eq "$out" "$CUSTOM_TREE|$CUSTOM_TREE" "2. load . walks up to LibSH root and pins canonical LIBSH_MODE"
+assert_eq "2. load . walks up to LibSH root and pins canonical LIBSH_MODE" "$CUSTOM_TREE|$CUSTOM_TREE" "$out"
 
 # ---------------------------------------------------------------------------
 # 3. `dir` inside `~/.local/share/libsh` subdir normalizes to `local`
@@ -123,7 +108,7 @@ out="$(run_env_subshell "$FAKE_HOME" "$LOCAL_TREE/lib/core" <<'EOF'
 	printf "%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}"
 EOF
 )"
-assert_eq "$out" "local|$LOCAL_TREE" "3. load dir inside local subdir normalizes LIBSH_MODE=local"
+assert_eq "3. load dir inside local subdir normalizes LIBSH_MODE=local" "local|$LOCAL_TREE" "$out"
 
 # ---------------------------------------------------------------------------
 # 4. `dir` inside a Git repo subdir normalizes to `dev`, while `.` pins canonical path
@@ -138,14 +123,14 @@ out="$(run_env_subshell "$FAKE_HOME" "$GIT_TREE/sub/dir" <<'EOF'
 	printf "%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}"
 EOF
 )"
-assert_eq "$out" "dev|$GIT_TREE" "4a. load dir inside git repo subdir normalizes LIBSH_MODE=dev"
+assert_eq "4a. load dir inside git repo subdir normalizes LIBSH_MODE=dev" "dev|$GIT_TREE" "$out"
 
 out="$(run_env_subshell "$FAKE_HOME" "$GIT_TREE/sub/dir" <<'EOF'
 	libsh-env load -q .
 	printf "%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}"
 EOF
 )"
-assert_eq "$out" "$GIT_TREE|$GIT_TREE" "4b. load . inside git repo subdir pins canonical LIBSH_MODE"
+assert_eq "4b. load . inside git repo subdir pins canonical LIBSH_MODE" "$GIT_TREE|$GIT_TREE" "$out"
 
 # ---------------------------------------------------------------------------
 # 5. False-positive rejection (`libsh.bash` without `lib/` directory)
@@ -158,11 +143,9 @@ if run_env_subshell "$FAKE_HOME" "$BOGUS_TREE/nested" <<'EOF' >/dev/null 2>&1
 	libsh-env load -q dir
 EOF
 then
-	printf '  [FAIL]: 5. load dir should fail when lib/ directory is missing\n' >&2
-	((FAIL_COUNT += 1))
+	test_fail "5. load dir should fail when lib/ directory is missing"
 else
-	printf '  [PASS]: 5. load dir rejects directory missing lib/\n'
-	((PASS_COUNT += 1))
+	test_pass "5. load dir rejects directory missing lib/"
 fi
 
 # ---------------------------------------------------------------------------
@@ -176,7 +159,7 @@ out="$(run_env_subshell "$FAKE_HOME" "$REL_CALLER" <<'EOF'
 	printf "%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}"
 EOF
 )"
-assert_eq "$out" "$CUSTOM_TREE|$CUSTOM_TREE" "6. relative custom path canonicalizes LIBSH_MODE"
+assert_eq "6. relative custom path canonicalizes LIBSH_MODE" "$CUSTOM_TREE|$CUSTOM_TREE" "$out"
 
 # ---------------------------------------------------------------------------
 # 7. Symlink custom path canonicalization
@@ -189,7 +172,7 @@ out="$(run_env_subshell "$FAKE_HOME" "$FAKE_HOME" "$SYMLINK_TREE" <<'EOF'
 	printf "%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}"
 EOF
 )"
-assert_eq "$out" "$CUSTOM_TREE|$CUSTOM_TREE" "7. symlink custom path canonicalizes LIBSH_MODE"
+assert_eq "7. symlink custom path canonicalizes LIBSH_MODE" "$CUSTOM_TREE|$CUSTOM_TREE" "$out"
 
 # ---------------------------------------------------------------------------
 # 8. Switching modes sets `LIBSH_DIRTY=1`
@@ -200,7 +183,7 @@ out="$(run_env_subshell "$FAKE_HOME" "$CUSTOM_TREE/sub" <<'EOF'
 	printf "%s|%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}" "${LIBSH_DIRTY:-0}"
 EOF
 )"
-assert_eq "$out" "local|$LOCAL_TREE|1" "8. switching from dir to local sets LIBSH_DIRTY=1"
+assert_eq "8. switching from dir to local sets LIBSH_DIRTY=1" "local|$LOCAL_TREE|1" "$out"
 
 # ---------------------------------------------------------------------------
 # 9. Lifecycle hooks (`libsh_env_post_load` / `libsh_env_post_unload`)
@@ -244,9 +227,9 @@ out="$(run_env_subshell "$FAKE_HOME" "$CUSTOM_TREE/sub" <<'EOF'
 		"${CUSTOM_VAR:-empty}"
 EOF
 )"
-assert_eq "$out" \
+assert_eq "9. lifecycle hooks fire in order with expected mode/path arguments" \
 	"pre:dir:$CUSTOM_TREE,load:dir:$CUSTOM_TREE,unload:dir,pre:local:$LOCAL_TREE,load:local:$LOCAL_TREE,unload:local|/extra/dir:/pre/dir:$CUSTOM_TREE/lib|active-dir|/extra/local:/pre/local:$LOCAL_TREE/lib|empty" \
-	"9. lifecycle hooks fire in order with expected mode/path arguments"
+	"$out"
 
 # ---------------------------------------------------------------------------
 # 10. In-place self-upgrade when target tree ships newer `LIBSH_ENV_VERSION`
@@ -269,9 +252,10 @@ out="$(run_env_subshell "$FAKE_HOME" "$UPGRADE_TREE/sub" 2>&1 <<'EOF'
 		"${LIBSH_DIRTY:-0}"
 EOF
 )"
-assert_eq "$out" "INFO:  libsh-env: upgrading in-place (libsh-env ${EXPECTED_LIBSH_ENV_VERSION} -> 99.0.0) from $UPGRADE_TREE/bin/libsh-env
+assert_eq "10. load upgrades libsh-env in-place with labeled version message when target is newer" \
+	"INFO:  libsh-env: upgrading in-place (libsh-env ${EXPECTED_LIBSH_ENV_VERSION} -> 99.0.0) from $UPGRADE_TREE/bin/libsh-env
 99.0.0|dir|$UPGRADE_TREE|0" \
-	"10. load upgrades libsh-env in-place with labeled version message when target is newer"
+	"$out"
 
 # ---------------------------------------------------------------------------
 # 11. `load` confirmation output (`-q`/`--quiet`), `status` version, and `env` format
@@ -283,9 +267,9 @@ out="$(run_env_subshell "$FAKE_HOME" "$CUSTOM_TREE/sub" <<'EOF'
 	printf "%s|%s|%s" "$err_default" "$err_short_q" "$err_long_q"
 EOF
 )"
-assert_eq "$out" \
+assert_eq "11a. load prints loaded-mode INFO on stderr by default and is silent with -q / --quiet" \
 	"INFO:  libsh-env: loaded mode \"auto\" (LibSH 9.9.1-local) from $LOCAL_TREE||" \
-	"11a. load prints loaded-mode INFO on stderr by default and is silent with -q / --quiet"
+	"$out"
 
 # 11b. `status` displays `libsh-env` version without exporting `LIBSH_ENV_VERSION`, and `env` prints one var per line
 out="$(run_env_subshell "$FAKE_HOME" "$CUSTOM_TREE/sub" <<'EOF'
@@ -296,8 +280,9 @@ out="$(run_env_subshell "$FAKE_HOME" "$CUSTOM_TREE/sub" <<'EOF'
 	printf "%s|%s|%s" "$status_ver" "${exported_ver:-none}" "$env_lines"
 EOF
 )"
-assert_eq "$out" "${EXPECTED_LIBSH_ENV_VERSION}|none|4" \
-	"11b. status reports libsh-env version unexported and env outputs 4 separate lines"
+assert_eq "11b. status reports libsh-env version unexported and env outputs 4 separate lines" \
+	"${EXPECTED_LIBSH_ENV_VERSION}|none|4" \
+	"$out"
 
 # 11c. Switching between two LibSH versions prints `old -> new` in loaded-mode INFO
 out="$(run_env_subshell "$FAKE_HOME" "$CUSTOM_TREE/sub" <<'EOF'
@@ -305,9 +290,9 @@ out="$(run_env_subshell "$FAKE_HOME" "$CUSTOM_TREE/sub" <<'EOF'
 	libsh-env load local 2>&1 >/dev/null
 EOF
 )"
-assert_eq "${out##*$'\n'}" \
+assert_eq "11c. load prints old -> new LIBSH_VERSION when switching across different versions" \
 	"INFO:  libsh-env: loaded mode \"local\" (LibSH 9.9.2-custom -> 9.9.1-local) from $LOCAL_TREE" \
-	"11c. load prints old -> new LIBSH_VERSION when switching across different versions"
+	"${out##*$'\n'}"
 
 # ---------------------------------------------------------------------------
 # 12. Directories starting with `-` resolve cleanly without `cd --`
@@ -322,7 +307,7 @@ out="$(run_env_subshell "$FAKE_HOME" "$DASH_TREE/sub" <<'EOF'
 	printf "%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}"
 EOF
 )"
-assert_eq "$out" "dir|$DASH_TREE" "12a. load dir handles parent directory starting with '-'"
+assert_eq "12a. load dir handles parent directory starting with '-'" "dir|$DASH_TREE" "$out"
 
 # 12b. Relative custom path starting with `-`
 out="$(run_env_subshell "$FAKE_HOME" "$TMP_SANDBOX" <<'EOF'
@@ -330,7 +315,7 @@ out="$(run_env_subshell "$FAKE_HOME" "$TMP_SANDBOX" <<'EOF'
 	printf "%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}"
 EOF
 )"
-assert_eq "$out" "$DASH_TREE|$DASH_TREE" "12b. custom path starting with '-' canonicalizes cleanly"
+assert_eq "12b. custom path starting with '-' canonicalizes cleanly" "$DASH_TREE|$DASH_TREE" "$out"
 
 # ---------------------------------------------------------------------------
 # 13. `libsh-env init`, XDG state persistence, and `LIBSH_MODE` env overrides
@@ -346,20 +331,20 @@ out="$(run_env_subshell "$STATE_HOME" "$STATE_HOME" <<'EOF'
 	printf "%s|%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}" "${LIBSH_DIRTY:-0}"
 EOF
 )"
-assert_eq "$out" "auto|$LOCAL_TREE|0" "13a. fresh libsh-env init defaults to auto"
+assert_eq "13a. fresh libsh-env init defaults to auto" "auto|$LOCAL_TREE|0" "$out"
 
 # 13b. `load dir` persists to XDG state and restores in a fresh D-Bus tab (no LIBSH_MODE in env)
 run_env_subshell "$STATE_HOME" "$CUSTOM_TREE/sub" <<'EOF'
 	libsh-env load -q dir
 EOF
-assert_eq "$(cat "$STATE_FILE")" "dir" "13b-1. load dir writes mode to XDG state file"
+assert_eq "13b-1. load dir writes mode to XDG state file" "dir" "$(cat "$STATE_FILE")"
 
 out="$(run_env_subshell "$STATE_HOME" "$CUSTOM_TREE/sub" <<'EOF'
 	libsh-env init
 	printf "%s|%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}" "${LIBSH_DIRTY:-0}"
 EOF
 )"
-assert_eq "$out" "dir|$CUSTOM_TREE|0" "13b-2. fresh tab with unset LIBSH_MODE restores saved dir state"
+assert_eq "13b-2. fresh tab with unset LIBSH_MODE restores saved dir state" "dir|$CUSTOM_TREE|0" "$out"
 
 # 13c. `cleanshell`-style LIBSH_MODE=none env override does not clobber saved state
 out="$(LIBSH_MODE=none run_env_subshell "$STATE_HOME" "$CUSTOM_TREE/sub" <<'EOF'
@@ -368,8 +353,8 @@ out="$(LIBSH_MODE=none run_env_subshell "$STATE_HOME" "$CUSTOM_TREE/sub" <<'EOF'
 	printf "%s|%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-<unset>}" "${LIBSH_DIRTY:-0}"
 EOF
 )"
-assert_eq "$out" "none|<unset>|0" "13c-1. LIBSH_MODE=none env override skips loading LibSH"
-assert_eq "$(cat "$STATE_FILE")" "dir" "13c-2. LIBSH_MODE=none env override preserves saved XDG state"
+assert_eq "13c-1. LIBSH_MODE=none env override skips loading LibSH" "none|<unset>|0" "$out"
+assert_eq "13c-2. LIBSH_MODE=none env override preserves saved XDG state" "dir" "$(cat "$STATE_FILE")"
 
 status_override="$(LIBSH_MODE=none run_env_subshell "$STATE_HOME" "$CUSTOM_TREE/sub" <<'EOF'
 	export LIBSH_MODE="none"
@@ -377,24 +362,24 @@ status_override="$(LIBSH_MODE=none run_env_subshell "$STATE_HOME" "$CUSTOM_TREE/
 	libsh-env status
 EOF
 )"
-assert_eq "$(printf '%s\n' "$status_override" | sed -n 's/^LIBSH_MODE:[[:space:]]*//p')" \
+assert_eq "13c-3. status displays persisted XDG state when LIBSH_MODE env overrides it" \
 	"none (persisted: dir)" \
-	"13c-3. status displays persisted XDG state when LIBSH_MODE env overrides it"
+	"$(printf '%s\n' "$status_override" | sed -n 's/^LIBSH_MODE:[[:space:]]*//p')"
 
 # 13d. `libsh-env none` persists `none` so subsequent D-Bus tabs start clean with no warnings via `init -q`
 err_none="$(run_env_subshell "$STATE_HOME" "$CUSTOM_TREE/sub" 2>&1 >/dev/null <<'EOF'
 	libsh-env none
 EOF
 )"
-assert_eq "$err_none" "" "13d-1. libsh-env none in clean shell emits no warning"
-assert_eq "$(cat "$STATE_FILE")" "none" "13d-2. libsh-env none writes none to XDG state file"
+assert_eq "13d-1. libsh-env none in clean shell emits no warning" "" "$err_none"
+assert_eq "13d-2. libsh-env none writes none to XDG state file" "none" "$(cat "$STATE_FILE")"
 
 out="$(run_env_subshell "$STATE_HOME" "$CUSTOM_TREE/sub" 2>&1 <<'EOF'
 	libsh-env init -q
 	printf "%s|%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-<unset>}" "${LIBSH_DIRTY:-0}"
 EOF
 )"
-assert_eq "$out" "none|<unset>|0" "13d-3. fresh tab after libsh-env none starts clean and silent via init -q"
+assert_eq "13d-3. fresh tab after libsh-env none starts clean and silent via init -q" "none|<unset>|0" "$out"
 
 # 13e. `libsh-env init <default_mode>` uses preferred default when no env or state file exists
 FRESH_INIT_HOME="$TMP_SANDBOX/fresh-init-home"
@@ -406,8 +391,9 @@ out="$(run_env_subshell "$FRESH_INIT_HOME" "$GIT_TREE/sub/dir" <<'EOF'
 	printf "%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}"
 EOF
 )"
-assert_eq "$out" "local|$LOCAL_TREE" \
-	"13e. fresh libsh-env init <default> uses preferred default over auto"
+assert_eq "13e. fresh libsh-env init <default> uses preferred default over auto" \
+	"local|$LOCAL_TREE" \
+	"$out"
 
 # 13f. Persisted XDG state overrides `init <default_mode>`
 out="$(run_env_subshell "$FRESH_INIT_HOME" "$GIT_TREE/sub/dir" <<'EOF'
@@ -417,8 +403,9 @@ out="$(run_env_subshell "$FRESH_INIT_HOME" "$GIT_TREE/sub/dir" <<'EOF'
 	printf "%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}"
 EOF
 )"
-assert_eq "$out" "dev|$GIT_TREE" \
-	"13f. saved XDG state takes precedence over init <default_mode>"
+assert_eq "13f. saved XDG state takes precedence over init <default_mode>" \
+	"dev|$GIT_TREE" \
+	"$out"
 
 # 13g. `libsh-env init none` starts clean without writing state file
 NONE_INIT_HOME="$TMP_SANDBOX/none-init-home"
@@ -428,17 +415,18 @@ out="$(run_env_subshell "$NONE_INIT_HOME" "$CUSTOM_TREE" <<'EOF'
 	printf "%s|%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-<unset>}" "$([[ -e "$HOME/.local/state/libsh/mode" ]] && echo exists || echo missing)"
 EOF
 )"
-assert_eq "$out" "none|<unset>|missing" \
-	"13g. libsh-env init none starts clean without persisting state"
+assert_eq "13g. libsh-env init none starts clean without persisting state" \
+	"none|<unset>|missing" \
+	"$out"
 
 # 13h. Interactive `libsh-env init` (without -q) prints INFO hint when mode is `none`
 err_init_none="$(run_env_subshell "$STATE_HOME" "$CUSTOM_TREE/sub" 2>&1 >/dev/null <<'EOF'
 	libsh-env init
 EOF
 )"
-assert_eq "$err_init_none" \
+assert_eq "13h. interactive libsh-env init without -q prints INFO hint when mode is none" \
 	"INFO:  libsh-env: mode is \"none\" (run 'libsh-env [load] <mode>' to load LibSH)" \
-	"13h. interactive libsh-env init without -q prints INFO hint when mode is none"
+	"$err_init_none"
 
 # ---------------------------------------------------------------------------
 # 14. Top-level shorthand `libsh-env <mode|.|dir>` (without explicit `load`)
@@ -449,7 +437,7 @@ out="$(run_env_subshell "$FAKE_HOME" "$CUSTOM_TREE/sub" <<'EOF'
 	printf "%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}"
 EOF
 )"
-assert_eq "$out" "$CUSTOM_TREE|$CUSTOM_TREE" "14a-1. top-level 'libsh-env .' pins canonical LibSH root"
+assert_eq "14a-1. top-level 'libsh-env .' pins canonical LibSH root" "$CUSTOM_TREE|$CUSTOM_TREE" "$out"
 
 # 14a2. FHS prefix directories (<prefix>/share/libsh and <prefix>/libsh) resolve to canonical root
 PREFIX_USR="$TMP_SANDBOX/prefix-usr"
@@ -462,16 +450,18 @@ out="$(run_env_subshell "$FAKE_HOME" "$FAKE_HOME" "$PREFIX_USR" <<'EOF'
 	printf "%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}"
 EOF
 )"
-assert_eq "$out" "$PREFIX_USR/share/libsh|$PREFIX_USR/share/libsh" \
-	"14a-2. prefix path resolves <prefix>/share/libsh to canonical LIBSH_MODE"
+assert_eq "14a-2. prefix path resolves <prefix>/share/libsh to canonical LIBSH_MODE" \
+	"$PREFIX_USR/share/libsh|$PREFIX_USR/share/libsh" \
+	"$out"
 
 out="$(run_env_subshell "$FAKE_HOME" "$FAKE_HOME" "$PREFIX_OPT" <<'EOF'
 	libsh-env -q "$1"
 	printf "%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}"
 EOF
 )"
-assert_eq "$out" "$PREFIX_OPT/libsh|$PREFIX_OPT/libsh" \
-	"14a-3. prefix path resolves <prefix>/libsh to canonical LIBSH_MODE"
+assert_eq "14a-3. prefix path resolves <prefix>/libsh to canonical LIBSH_MODE" \
+	"$PREFIX_OPT/libsh|$PREFIX_OPT/libsh" \
+	"$out"
 
 # 14b. `libsh-env dev` inside Git repo loads dev mode
 out="$(run_env_subshell "$FAKE_HOME" "$GIT_TREE/sub/dir" <<'EOF'
@@ -479,7 +469,7 @@ out="$(run_env_subshell "$FAKE_HOME" "$GIT_TREE/sub/dir" <<'EOF'
 	printf "%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}"
 EOF
 )"
-assert_eq "$out" "dev|$GIT_TREE" "14b. top-level 'libsh-env dev' loads dev mode"
+assert_eq "14b. top-level 'libsh-env dev' loads dev mode" "dev|$GIT_TREE" "$out"
 
 # 14c. `libsh-env -q <relative_dir>` loads and canonicalizes custom path
 out="$(run_env_subshell "$FAKE_HOME" "$REL_CALLER" <<'EOF'
@@ -487,7 +477,7 @@ out="$(run_env_subshell "$FAKE_HOME" "$REL_CALLER" <<'EOF'
 	printf "%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}"
 EOF
 )"
-assert_eq "$out" "$CUSTOM_TREE|$CUSTOM_TREE" "14c. top-level 'libsh-env -q <dir>' canonicalizes custom path"
+assert_eq "14c. top-level 'libsh-env -q <dir>' canonicalizes custom path" "$CUSTOM_TREE|$CUSTOM_TREE" "$out"
 
 # 14d. Unknown non-directory command fails with FATAL diagnostic
 err_bad=""
@@ -495,17 +485,14 @@ if err_bad="$(run_env_subshell "$FAKE_HOME" "$FAKE_HOME" 2>&1 >/dev/null <<'EOF'
 	libsh-env bogus-subcmd
 EOF
 )"; then
-	printf '  [FAIL]: 14d. unknown subcommand should exit non-zero\n' >&2
-	((FAIL_COUNT += 1))
+	test_fail "14d. unknown subcommand should exit non-zero"
 else
 	case "$err_bad" in
 		*"FATAL: libsh-env: unknown command or target \"bogus-subcmd\""*)
-			printf '  [PASS]: 14d. unknown non-directory subcommand exits non-zero with FATAL\n'
-			((PASS_COUNT += 1))
+			test_pass "14d. unknown non-directory subcommand exits non-zero with FATAL"
 			;;
 		*)
-			printf '  [FAIL]: 14d. unexpected stderr for unknown subcommand: %s\n' "$err_bad" >&2
-			((FAIL_COUNT += 1))
+			test_fail "14d. unexpected stderr for unknown subcommand: $err_bad"
 			;;
 	esac
 fi
@@ -517,12 +504,10 @@ EOF
 )"
 case "$err_load_help" in
 	*"Usage:"*"libsh-env [load]"*)
-		printf '  [PASS]: 14e. libsh-env load help prints usage and exits 0\n'
-		((PASS_COUNT += 1))
+		test_pass "14e. libsh-env load help prints usage and exits 0"
 		;;
 	*)
-		printf '  [FAIL]: 14e. libsh-env load help did not print expected usage: %s\n' "$err_load_help" >&2
-		((FAIL_COUNT += 1))
+		test_fail "14e. libsh-env load help did not print expected usage: $err_load_help"
 		;;
 esac
 
@@ -535,12 +520,10 @@ EOF
 )"
 case "$out" in
 	*"Usage:"*"Usage:"*"HOME=<unset>"*)
-		printf '  [PASS]: 14f. help after mode prints usage without loading LibSH\n'
-		((PASS_COUNT += 1))
+		test_pass "14f. help after mode prints usage without loading LibSH"
 		;;
 	*)
-		printf '  [FAIL]: 14f. help after mode behaved unexpectedly: %s\n' "$out" >&2
-		((FAIL_COUNT += 1))
+		test_fail "14f. help after mode behaved unexpectedly: $out"
 		;;
 esac
 
@@ -588,8 +571,9 @@ out="$(run_bashrc_subshell "$RAW_HOME" "$RAW_REPO/sub" "$RAW_REPO/etc/libsh.bash
 	printf "%s|%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}" "${LIBSH_PATH:-}"
 EOF
 )"
-assert_eq "$out" "auto|$LOCAL_TREE|/raw-hook:$LOCAL_TREE/lib" \
-	"15a. etc/libsh.bashrc resolves sibling ../bin/libsh-env in raw repo layout and runs hook"
+assert_eq "15a. etc/libsh.bashrc resolves sibling ../bin/libsh-env in raw repo layout and runs hook" \
+	"auto|$LOCAL_TREE|/raw-hook:$LOCAL_TREE/lib" \
+	"$out"
 
 # 15b. FHS prefix install (<prefix>/share/libsh/etc/libsh.bashrc -> <prefix>/bin/libsh-env, not in PATH)
 FHS_HOME="$TMP_SANDBOX/fhs-home"
@@ -605,8 +589,9 @@ out="$(run_bashrc_subshell "$FHS_HOME" "$FHS_HOME" "$FHS_PREFIX/share/libsh/etc/
 	printf "%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}"
 EOF
 )"
-assert_eq "$out" "auto|$FHS_PREFIX/share/libsh" \
-	"15b. etc/libsh.bashrc resolves <prefix>/bin/libsh-env in FHS layout without PATH"
+assert_eq "15b. etc/libsh.bashrc resolves <prefix>/bin/libsh-env in FHS layout without PATH" \
+	"auto|$FHS_PREFIX/share/libsh" \
+	"$out"
 
 # 15c. Standalone etc/libsh.bashrc fallback via `command -v libsh-env`
 STANDALONE_ETC="$TMP_SANDBOX/standalone-etc"
@@ -619,8 +604,9 @@ out="$(run_bashrc_subshell "$FHS_HOME" "$FHS_HOME" "$STANDALONE_ETC/libsh.bashrc
 	printf "%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}"
 EOF
 )"
-assert_eq "$out" "auto|$FHS_PREFIX/share/libsh" \
-	"15c. etc/libsh.bashrc falls back to command -v libsh-env when copied standalone"
+assert_eq "15c. etc/libsh.bashrc falls back to command -v libsh-env when copied standalone" \
+	"auto|$FHS_PREFIX/share/libsh" \
+	"$out"
 
 # 15d. Leading-dash directory and non-empty CDPATH (without `cd --`)
 DASH_BASHRC_ROOT="$TMP_SANDBOX/-dash-bashrc-repo"
@@ -635,8 +621,9 @@ out="$(CDPATH="/tmp:/var" run_bashrc_subshell "$RAW_HOME" "$TMP_SANDBOX" "./-das
 	printf "%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}"
 EOF
 )"
-assert_eq "$out" "auto|$LOCAL_TREE" \
-	"15d. etc/libsh.bashrc resolves leading-dash directory with CDPATH set without cd --"
+assert_eq "15d. etc/libsh.bashrc resolves leading-dash directory with CDPATH set without cd --" \
+	"auto|$LOCAL_TREE" \
+	"$out"
 
 # ---------------------------------------------------------------------------
 # 16. `libsh-env upgrade` / `reload` in-place self-upgrade and downgrade protection
@@ -648,9 +635,10 @@ out="$(run_env_subshell "$FAKE_HOME" "$UPGRADE_TREE/sub" "$UPGRADE_TREE" 2>&1 <<
 	printf "%s|%s" "${LIBSH_ENV_VERSION:-}" "${LIBSH_DIRTY:-0}"
 EOF
 )"
-assert_eq "$out" "INFO:  libsh-env: upgraded in-place (libsh-env ${EXPECTED_LIBSH_ENV_VERSION} -> 99.0.0) from $UPGRADE_TREE/bin/libsh-env
+assert_eq "16a. libsh-env upgrade updates in-place without setting LIBSH_DIRTY=1" \
+	"INFO:  libsh-env: upgraded in-place (libsh-env ${EXPECTED_LIBSH_ENV_VERSION} -> 99.0.0) from $UPGRADE_TREE/bin/libsh-env
 99.0.0|0" \
-	"16a. libsh-env upgrade updates in-place without setting LIBSH_DIRTY=1"
+	"$out"
 
 # 16b. `libsh-env reload` reports already up to date when version matches
 out="$(run_env_subshell "$FAKE_HOME" "$UPGRADE_TREE/sub" "$UPGRADE_TREE" 2>&1 <<'EOF'
@@ -659,8 +647,9 @@ out="$(run_env_subshell "$FAKE_HOME" "$UPGRADE_TREE/sub" "$UPGRADE_TREE" 2>&1 <<
 	libsh-env reload
 EOF
 )"
-assert_eq "$out" "INFO:  libsh-env: already up to date (libsh-env 99.0.0) at $UPGRADE_TREE/bin/libsh-env" \
-	"16b. libsh-env reload reports already up to date when version matches"
+assert_eq "16b. libsh-env reload reports already up to date when version matches" \
+	"INFO:  libsh-env: already up to date (libsh-env 99.0.0) at $UPGRADE_TREE/bin/libsh-env" \
+	"$out"
 
 # 16c. Downgrade without -f fails; with -f succeeds
 DOWNGRADE_TREE="$TMP_SANDBOX/downgrade-libsh"
@@ -674,18 +663,20 @@ err_down="$(run_env_subshell "$FAKE_HOME" "$FAKE_HOME" "$DOWNGRADE_TREE" 2>&1 >/
 	libsh-env upgrade "$1"
 EOF
 )" || rc=$?
-assert_eq "$rc" "1" "16c-1. libsh-env upgrade refuses downgrade without --force"
-assert_eq "$err_down" "FATAL: libsh-env upgrade: refusing to downgrade (libsh-env ${EXPECTED_LIBSH_ENV_VERSION} -> 0.0.1) from $DOWNGRADE_TREE/bin/libsh-env (use -f|--force to override)" \
-	"16c-2. libsh-env upgrade prints downgrade refusal diagnostic"
+assert_eq "16c-1. libsh-env upgrade refuses downgrade without --force" "1" "$rc"
+assert_eq "16c-2. libsh-env upgrade prints downgrade refusal diagnostic" \
+	"FATAL: libsh-env upgrade: refusing to downgrade (libsh-env ${EXPECTED_LIBSH_ENV_VERSION} -> 0.0.1) from $DOWNGRADE_TREE/bin/libsh-env (use -f|--force to override)" \
+	"$err_down"
 
 out_force="$(run_env_subshell "$FAKE_HOME" "$FAKE_HOME" "$DOWNGRADE_TREE" 2>&1 <<'EOF'
 	libsh-env upgrade -f "$1"
 	printf "%s" "${LIBSH_ENV_VERSION:-}"
 EOF
 )"
-assert_eq "$out_force" "INFO:  libsh-env: upgraded in-place (libsh-env ${EXPECTED_LIBSH_ENV_VERSION} -> 0.0.1) from $DOWNGRADE_TREE/bin/libsh-env
+assert_eq "16c-3. libsh-env upgrade -f allows forced downgrade" \
+	"INFO:  libsh-env: upgraded in-place (libsh-env ${EXPECTED_LIBSH_ENV_VERSION} -> 0.0.1) from $DOWNGRADE_TREE/bin/libsh-env
 0.0.1" \
-	"16c-3. libsh-env upgrade -f allows forced downgrade"
+	"$out_force"
 
 # ---------------------------------------------------------------------------
 # 17. Bash tab-completion (`__libsh_env_complete`) for modes and `<dir>` paths
@@ -702,8 +693,8 @@ out="$(run_env_subshell "$FAKE_HOME" "$CUSTOM_TREE" <<'EOF'
 	printf "c4=%s" "${COMPREPLY[*]:-empty}"
 EOF
 )"
-assert_eq "$out" "c2=empty|c4=empty" \
-	"17. __libsh_env_complete delegates directory completion to readline dirnames/filenames at cword 2 and 4"
+assert_eq "17. __libsh_env_complete delegates directory completion to readline dirnames/filenames at cword 2 and 4" \
+	"c2=empty|c4=empty" \
+	"$out"
 
-printf 'Summary: %d passed, %d failed\n\n' "$PASS_COUNT" "$FAIL_COUNT"
-(( FAIL_COUNT == 0 ))
+test_summary

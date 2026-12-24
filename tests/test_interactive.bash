@@ -4,86 +4,18 @@
 
 set -euo pipefail
 
-VERBOSE=0
-while (( $# > 0 )); do
-	case "$1" in
-		-v|--verbose)
-			VERBOSE=1
-			shift
-			;;
-		-h|--help)
-			printf 'Usage: %s [-v|--verbose]\n' "${0##*/}"
-			exit 0
-			;;
-		*)
-			printf 'Unknown option: %s\n' "$1" >&2
-			exit 1
-			;;
-	esac
-done
-
 _SELF="${BASH_SOURCE[0]}"
-[[ -L "$_SELF" ]] && _SELF="$(readlink -f -- "$_SELF")"
+[[ -L "$_SELF" ]] && _SELF="$(command readlink -f -- "$_SELF")"
 [[ "$_SELF" != */* ]] && _SELF="./$_SELF"
-_SELF_DIR="${_SELF%/*}/.."
-[[ "$_SELF_DIR" == -* ]] && _SELF_DIR="./$_SELF_DIR"
-PROJECT_ROOT="$(unset CDPATH; builtin cd -P "$_SELF_DIR" >/dev/null 2>&1 && printf '%s' "$PWD")"
-unset _SELF _SELF_DIR
+_TESTS_DIR="${_SELF%/*}"
+_PROJECT_DIR="${_TESTS_DIR}/.."
+[[ "$_PROJECT_DIR" == -* ]] && _PROJECT_DIR="./$_PROJECT_DIR"
+PROJECT_ROOT="$(unset CDPATH; builtin cd -P "$_PROJECT_DIR" >/dev/null 2>&1 && builtin printf '%s' "$PWD")"
+# shellcheck source=tests/_test_helpers.bash
+. "$_TESTS_DIR/_test_helpers.bash"
+unset _SELF _TESTS_DIR _PROJECT_DIR
 
-PASS_COUNT=0
-FAIL_COUNT=0
-
-log_verbose() {
-	(( VERBOSE )) || return 0
-	printf '  [INFO]: %s\n' "$1"
-}
-
-log_verbose_output() {
-	(( VERBOSE )) || return 0
-	local label="$1" text="$2"
-	printf '  [OUT]:  %s:\n' "$label"
-	if [[ -z "$text" ]]; then
-		printf '         <empty>\n'
-	else
-		printf '%s\n' "$text" | sed 's/^/         | /'
-	fi
-}
-
-assert_eq() {
-	local desc="$1" expected="$2" actual="$3"
-	if [[ "$expected" == "$actual" ]]; then
-		printf '  [PASS]: %s\n' "$desc"
-		((PASS_COUNT += 1))
-	else
-		printf '  [FAIL]: %s\n         expected: %q\n         actual:   %q\n' \
-			"$desc" "$expected" "$actual" >&2
-		((FAIL_COUNT += 1))
-	fi
-}
-
-assert_contains() {
-	local desc="$1" needle="$2" haystack="$3"
-	if [[ "$haystack" == *"$needle"* ]]; then
-		printf '  [PASS]: %s\n' "$desc"
-		((PASS_COUNT += 1))
-	else
-		printf '  [FAIL]: %s\n         missing substring: %q\n         actual output:\n%s\n' \
-			"$desc" "$needle" "$haystack" >&2
-		((FAIL_COUNT += 1))
-	fi
-}
-
-assert_not_contains() {
-	local desc="$1" needle="$2" haystack="$3"
-	if [[ "$haystack" != *"$needle"* ]]; then
-		printf '  [PASS]: %s\n' "$desc"
-		((PASS_COUNT += 1))
-	else
-		printf '  [FAIL]: %s\n         unexpected substring: %q\n         actual output:\n%s\n' \
-			"$desc" "$needle" "$haystack" >&2
-		((FAIL_COUNT += 1))
-	fi
-}
+test_parse_args "$@"
 
 # Create isolated sandbox mirroring libsh structure
 SANDBOX="$(mktemp -d)"
@@ -247,7 +179,7 @@ fi
 # ==============================================================================
 
 if command -v python3 >/dev/null 2>&1 && [[ -x "$SANDBOX/proj/bin/libsh-env" ]]; then
-	log_verbose "Test 6: Spawning interactive PTY (bash --norc --noprofile -i) with custom cd() hook and libsh-env"
+	log_verbose "Test 8: Spawning interactive PTY (bash --norc --noprofile -i) with custom cd() hook and libsh-env"
 	pty_out="$(python3 - "$SANDBOX/proj" "$SANDBOX/state" <<'PYEOF'
 import os, pty, select, subprocess, sys, termios, time
 
@@ -255,7 +187,6 @@ proj = sys.argv[1]
 state_home = sys.argv[2]
 master, slave = pty.openpty()
 
-# Disable kernel PTY echo before starting bash so input never echoes into output
 attrs = termios.tcgetattr(slave)
 attrs[3] &= ~termios.ECHO
 termios.tcsetattr(slave, termios.TCSANOW, attrs)
@@ -295,7 +226,6 @@ def read_until(marker, timeout=4.0):
                 break
     return buf.decode("utf-8", errors="replace")
 
-# Wait until interactive bash finishes startup and displays initial prompt
 read_until("READY> ")
 
 step = 0
@@ -350,7 +280,7 @@ for label, content in [
         print(f"[{label}] {content.strip()}")
 PYEOF
 )"
-	log_verbose_output "Test 6 (PTY transcript)" "$pty_out"
+	log_verbose_output "Test 8 (PTY transcript)" "$pty_out"
 	assert_contains '8a. PTY REPL: libsh-env load + ", . core" works with interactive cd() hook' \
 		"PTY_UTIL=core-util-ok" "$pty_out"
 	assert_contains "8b. PTY REPL: Interactive shell survives non-zero exit (no leaked set -e)" \
@@ -358,8 +288,7 @@ PYEOF
 	assert_contains "8c. PTY REPL: libsh-env none unloads cleanly and sets LIBSH_DIRTY=1" \
 		"PTY_DIRTY=1" "$pty_out"
 else
-	printf '  [SKIP] 8. PTY REPL tests skipped (python3 or bin/libsh-env unavailable)\n'
+	printf '  [SKIP]: 8. PTY REPL tests skipped (python3 or bin/libsh-env unavailable)\n'
 fi
 
-printf 'Summary: %d passed, %d failed\n\n' "$PASS_COUNT" "$FAIL_COUNT"
-(( FAIL_COUNT == 0 ))
+test_summary

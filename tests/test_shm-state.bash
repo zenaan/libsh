@@ -6,36 +6,17 @@ set -euo pipefail
 
 # Locate project root relative to this test script
 _SELF="${BASH_SOURCE[0]}"
-[[ -L "$_SELF" ]] && _SELF="$(readlink -f -- "$_SELF")"
+[[ -L "$_SELF" ]] && _SELF="$(command readlink -f -- "$_SELF")"
 [[ "$_SELF" != */* ]] && _SELF="./$_SELF"
-PROJECT_ROOT="$(cd -P "${_SELF%/*}/.." && printf '%s' "$PWD")"
+_TESTS_DIR="${_SELF%/*}"
+_PROJECT_DIR="${_TESTS_DIR}/.."
+[[ "$_PROJECT_DIR" == -* ]] && _PROJECT_DIR="./$_PROJECT_DIR"
+PROJECT_ROOT="$(unset CDPATH; builtin cd -P "$_PROJECT_DIR" >/dev/null 2>&1 && builtin printf '%s' "$PWD")"
+# shellcheck source=tests/_test_helpers.bash
+. "$_TESTS_DIR/_test_helpers.bash"
+unset _SELF _TESTS_DIR _PROJECT_DIR
 
-PASS_COUNT=0
-FAIL_COUNT=0
-
-assert_eq() {
-	local desc="$1" expected="$2" actual="$3"
-	if [[ "$expected" == "$actual" ]]; then
-		printf '  [PASS]: %s\n' "$desc"
-		((PASS_COUNT += 1))
-	else
-		printf '  [FAIL]: %s\n         expected: %q\n         actual:   %q\n' \
-			"$desc" "$expected" "$actual" >&2
-		((FAIL_COUNT += 1))
-	fi
-}
-
-assert_contains() {
-	local desc="$1" needle="$2" haystack="$3"
-	if [[ "$haystack" == *"$needle"* ]]; then
-		printf '  [PASS]: %s\n' "$desc"
-		((PASS_COUNT += 1))
-	else
-		printf '  [FAIL]: %s\n         missing substring: %q\n         actual output:\n%s\n' \
-			"$desc" "$needle" "$haystack" >&2
-		((FAIL_COUNT += 1))
-	fi
-}
+test_parse_args "$@"
 
 # Create isolated temp sandbox and clean up on exit
 SANDBOX="$(mktemp -d)"
@@ -126,6 +107,4 @@ EOF
 assert_eq "7a. shm_state_set exits with code 91 on write failure" "91" "$rc"
 assert_contains "7b. shm_state_set emits FATAL message on write failure" "FATAL: shm/state shm_state_set(): could not write state '1.0' to '$UNWRITABLE_PATH'." "$RUN_OUT"
 
-printf 'Summary: %d passed, %d failed\n\n' "$PASS_COUNT" "$FAIL_COUNT"
-(( FAIL_COUNT == 0 ))
-
+test_summary

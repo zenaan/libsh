@@ -5,28 +5,19 @@
 set -euo pipefail
 
 # Bootstrap LibSH relative to this test script
-_self="${BASH_SOURCE[0]}"
-[[ -L "$_self" ]] && _self="$(readlink -f -- "$_self")"
-[[ "$_self" != */* ]] && _self="./$_self"
-. "${_self%/*}/../libsh.bash" && unset _self
+_SELF="${BASH_SOURCE[0]}"
+[[ -L "$_SELF" ]] && _SELF="$(command readlink -f -- "$_SELF")"
+[[ "$_SELF" != */* ]] && _SELF="./$_SELF"
+_TESTS_DIR="${_SELF%/*}"
+# shellcheck source=/dev/null
+. "${_TESTS_DIR}/../libsh.bash"
+# shellcheck source=tests/_test_helpers.bash
+. "${_TESTS_DIR}/_test_helpers.bash"
+unset _SELF _TESTS_DIR
+
+test_parse_args "$@"
 
 libsh source core/trap vcs/ignore
-
-PASS_COUNT=0
-FAIL_COUNT=0
-
-assert_eq() {
-	local actual="$1"
-	local expected="$2"
-	local label="$3"
-	if [[ "$actual" == "$expected" ]]; then
-		printf '  [PASS]: %s\n' "$label"
-		((PASS_COUNT += 1))
-	else
-		printf '  [FAIL]: %s (expected %q, got %q)\n' "$label" "$expected" "$actual" >&2
-		((FAIL_COUNT += 1))
-	fi
-}
 
 TMP_SANDBOX="$(mktemp -d "${TMPDIR:-/tmp}/libsh-vcs-ignore-test.XXXXXX")"
 _cleanup_sandbox() {
@@ -68,9 +59,9 @@ out="$(
 		| vcs_filter_ignored "$REPO_DIR" \
 		| collect_nul
 )"
-assert_eq "$out" \
+assert_eq "1. filters ignored absolute paths under repo root" \
 	"$REPO_DIR/lib/core/msg.bash,$REPO_DIR/libsh.bash" \
-	"1. filters ignored absolute paths under repo root"
+	"$out"
 
 # ---------------------------------------------------------------------------
 # 2. Absolute paths under an exported/staged directory prefix ($2 != $1)
@@ -86,9 +77,9 @@ out="$(
 		| vcs_filter_ignored "$REPO_DIR" "$STAGED_DIR" \
 		| collect_nul
 )"
-assert_eq "$out" \
+assert_eq "2. filters ignored paths under separate staged base_dir" \
 	"$STAGED_DIR/lib/core/msg.bash" \
-	"2. filters ignored paths under separate staged base_dir"
+	"$out"
 
 # ---------------------------------------------------------------------------
 # 3. Relative paths without leading './' (e.g. lib/...)
@@ -102,9 +93,9 @@ out="$(
 		| vcs_filter_ignored "$REPO_DIR" \
 		| collect_nul
 )"
-assert_eq "$out" \
+assert_eq "3. filters ignored relative paths without leading ./ and preserves format" \
 	"lib/core/msg.bash,bin/check-libsh" \
-	"3. filters ignored relative paths without leading ./ and preserves format"
+	"$out"
 
 # ---------------------------------------------------------------------------
 # 4. Relative paths with leading './' (e.g. ./lib/...)
@@ -118,15 +109,15 @@ out="$(
 		| vcs_filter_ignored "$REPO_DIR" "." \
 		| collect_nul
 )"
-assert_eq "$out" \
+assert_eq "4. filters ignored relative paths with leading ./ and preserves format" \
 	"./lib/core/msg.bash,./bin/check-libsh" \
-	"4. filters ignored relative paths with leading ./ and preserves format"
+	"$out"
 
 # ---------------------------------------------------------------------------
 # 5. Empty stdin returns 0 with empty output
 # ---------------------------------------------------------------------------
 out="$(printf '' | vcs_filter_ignored "$REPO_DIR" | collect_nul)"
-assert_eq "$out" "" "5. empty stdin succeeds with empty stdout"
+assert_eq "5. empty stdin succeeds with empty stdout" "" "$out"
 
 # ---------------------------------------------------------------------------
 # 6. Non-VCS directory passes all paths through unchanged
@@ -142,12 +133,11 @@ out="$(
 		| vcs_filter_ignored "$PLAIN_DIR" \
 		| collect_nul
 )"
-assert_eq "$out" \
+assert_eq "6. non-VCS directory passes stream through unchanged" \
 	"$PLAIN_DIR/lib/core/msg.bash,$PLAIN_DIR/lib/core/.msg.bash.swp,$PLAIN_DIR/old/legacy.bash" \
-	"6. non-VCS directory passes stream through unchanged"
+	"$out"
 
 # ---------------------------------------------------------------------------
 # Summary
 # ---------------------------------------------------------------------------
-printf 'Results: %d passed, %d failed\n\n' "$PASS_COUNT" "$FAIL_COUNT"
-(( FAIL_COUNT == 0 ))
+test_summary

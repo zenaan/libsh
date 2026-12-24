@@ -5,30 +5,23 @@
 set -euo pipefail
 
 _SELF="${BASH_SOURCE[0]}"
-[[ -L "$_SELF" ]] && _SELF="$(readlink -f -- "$_SELF")"
+[[ -L "$_SELF" ]] && _SELF="$(command readlink -f -- "$_SELF")"
 [[ "$_SELF" != */* ]] && _SELF="./$_SELF"
-PROJECT_ROOT="$(cd -P "${_SELF%/*}/.." && printf '%s' "$PWD")"
+_TESTS_DIR="${_SELF%/*}"
+_PROJECT_DIR="${_TESTS_DIR}/.."
+[[ "$_PROJECT_DIR" == -* ]] && _PROJECT_DIR="./$_PROJECT_DIR"
+PROJECT_ROOT="$(unset CDPATH; builtin cd -P "$_PROJECT_DIR" >/dev/null 2>&1 && builtin printf '%s' "$PWD")"
+# shellcheck source=tests/_test_helpers.bash
+. "$_TESTS_DIR/_test_helpers.bash"
+unset _SELF _TESTS_DIR _PROJECT_DIR
+
+test_parse_args "$@"
 
 export LIBSH_HOME="$PROJECT_ROOT"
 export LIBSH_PATH="$PROJECT_ROOT/lib"
 
 . "$PROJECT_ROOT/libsh.bash"
 libsh source core/yaml
-
-PASS_COUNT=0
-FAIL_COUNT=0
-
-assert_eq() {
-	local desc="$1" expected="$2" actual="$3"
-	if [[ "$expected" == "$actual" ]]; then
-		printf '  [PASS]: %s\n' "$desc"
-		((PASS_COUNT += 1))
-	else
-		printf '  [FAIL]: %s\n         expected: %q\n         actual:   %q\n' \
-			"$desc" "$expected" "$actual" >&2
-		((FAIL_COUNT += 1))
-	fi
-}
 
 SANDBOX="$(mktemp -d)"
 trap 'rm -rf -- "$SANDBOX"' EXIT
@@ -118,5 +111,4 @@ else
 	assert_eq "4. yaml_lint rejects unassigned_button_led: toggle" "rejected" "rejected"
 fi
 
-printf 'Summary: %d passed, %d failed\n\n' "$PASS_COUNT" "$FAIL_COUNT"
-(( FAIL_COUNT == 0 ))
+test_summary
