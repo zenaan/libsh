@@ -753,47 +753,63 @@ libsh-env() {
 }
 
 __libsh_env_complete() {
-	local cur="${COMP_WORDS[COMP_CWORD]}"
-	local cword=$COMP_CWORD
+	local cur="${COMP_WORDS[COMP_CWORD]:-}"
+	local modes="auto dev local opt usr dir none clean help"
+	local subcmd="" i=1 word=""
 
-	if [[ $cword -eq 1 ]]; then
-		builtin mapfile -t COMPREPLY < <(compgen -W "load init upgrade reload unload none status env version --version -V help --help -h -q --quiet auto dev local opt usr dir" -- "$cur")
-		builtin compopt -o dirnames -o filenames 2>/dev/null || true
+	while (( i < COMP_CWORD )); do
+		word="${COMP_WORDS[i]}"
+		case "$word" in
+			-*) ;;
+			*) subcmd="$word"; break ;;
+		esac
+		(( i += 1 ))
+	done
+
+	if [[ -z "$subcmd" ]]; then
+		if [[ "$cur" == -* ]]; then
+			builtin mapfile -t COMPREPLY < <(builtin compgen -W "-q --quiet --version -V --help -h" -- "$cur")
+		else
+			builtin mapfile -t COMPREPLY < <(builtin compgen -W "load init upgrade reload unload none clean status env version --version -V help --help -h -q --quiet auto dev local opt usr dir" -- "$cur")
+			builtin compopt -o dirnames -o filenames 2>/dev/null || true
+		fi
 		return 0
 	fi
 
-	local first="${COMP_WORDS[1]}"
-	local prev="${COMP_WORDS[cword - 1]}"
-	if [[ "$first" == "load" ]]; then
-		if [[ $cword -eq 2 || ( $cword -eq 3 && ( "$prev" == "-q" || "$prev" == "--quiet" ) ) ]]; then
-			local opts="auto dev local opt usr dir none help"
-			[[ $cword -eq 2 ]] && opts="-q --quiet $opts"
-			builtin mapfile -t COMPREPLY < <(compgen -W "$opts" -- "$cur")
-		fi
-		builtin compopt -o dirnames -o filenames 2>/dev/null || true
-		return 0
-	elif [[ "$first" == "upgrade" || "$first" == "reload" ]]; then
-		if [[ $cword -eq 2 || ( $cword -eq 3 && ( "$prev" == "-f" || "$prev" == "--force" || "$prev" == "-q" || "$prev" == "--quiet" ) ) ]]; then
-			local opts="-f --force -q --quiet auto dev local opt usr dir help"
-			builtin mapfile -t COMPREPLY < <(compgen -W "$opts" -- "$cur")
-		fi
-		builtin compopt -o dirnames -o filenames 2>/dev/null || true
-		return 0
-	elif [[ "$first" == "init" ]]; then
-		if [[ $cword -eq 2 || ( $cword -eq 3 && ( "$prev" == "-q" || "$prev" == "--quiet" ) ) ]]; then
-			local opts="auto dev local opt usr dir none help"
-			[[ $cword -eq 2 ]] && opts="-q --quiet $opts"
-			builtin mapfile -t COMPREPLY < <(compgen -W "$opts" -- "$cur")
-		fi
-		builtin compopt -o dirnames -o filenames 2>/dev/null || true
-		return 0
-	elif [[ "$first" == "-q" || "$first" == "--quiet" ]]; then
-		if [[ $cword -eq 2 ]]; then
-			builtin mapfile -t COMPREPLY < <(compgen -W "auto dev local opt usr dir none help" -- "$cur")
-		fi
-		builtin compopt -o dirnames -o filenames 2>/dev/null || true
-		return 0
-	fi
+	case "$subcmd" in
+		load|init)
+			if [[ "$cur" == -* ]]; then
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W "-q --quiet --help -h" -- "$cur")
+			else
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W "$modes" -- "$cur")
+				builtin compopt -o dirnames -o filenames 2>/dev/null || true
+			fi
+			;;
+		upgrade|reload)
+			if [[ "$cur" == -* ]]; then
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W "-f --force -q --quiet --help -h" -- "$cur")
+			else
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W "auto dev local opt usr dir help" -- "$cur")
+				builtin compopt -o dirnames -o filenames 2>/dev/null || true
+			fi
+			;;
+		auto|dev|local|opt|usr|dir)
+			if [[ "$cur" == -* ]]; then
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W "-q --quiet --help -h" -- "$cur")
+			fi
+			;;
+		unload|none|clean|status|env|version|help)
+			if [[ "$cur" == -* ]]; then
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W "--help -h" -- "$cur")
+			fi
+			;;
+		*)
+			if [[ -d "$subcmd" && "$cur" == -* ]]; then
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W "-q --quiet --help -h" -- "$cur")
+			fi
+			;;
+	esac
+	return 0
 }
 
 if [[ $- == *i* ]]; then
