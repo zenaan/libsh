@@ -562,17 +562,29 @@ assert_eq "19i-dir. Uninstall removes share/libsh directory tree" "no" "$([[ -d 
 # ---------------------------------------------------------------------------
 # Test 20: `help` and `version` accepted in any position before `--` (while preserving `install`/`uninstall` help)
 # ---------------------------------------------------------------------------
-out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh source --help; , . core/msg -h' 2>&1)"
-assert_contains "20a. libsh source --help prints core usage" "Usage: libsh <.|source|" "$out"
+out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh source --help; , . core/msg -h')"
+assert_contains "20a. libsh source --help / -h prints source-specific usage" "Usage: libsh source|.|" "$out"
 
-out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh status --version' 2>&1)"
-assert_eq "20b. libsh status --version prints version string" "$EXPECTED_LIBSH_VERSION" "$out"
+out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh ls help; libsh ls paths -h')"
+assert_contains "20b. libsh ls help / -h prints list-specific usage and subcommands" "Usage: libsh list|ls" "$out"
 
-out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh install --help' 2>&1)"
-assert_contains "20c. libsh install --help preserves subcommand-specific usage" "Usage: libsh install [--prefix DIR]" "$out"
+out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh install --help')"
+assert_contains "20c. libsh install --help prints install-specific usage" "Usage: libsh install [--prefix DIR]" "$out"
 
-out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh uninstall --help' 2>&1)"
-assert_contains "20d. libsh uninstall --help preserves subcommand-specific usage" "Usage: libsh uninstall [--prefix DIR]" "$out"
+out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh uninstall help')"
+assert_contains "20d. libsh uninstall help prints uninstall-specific usage" "Usage: libsh uninstall [--prefix DIR]" "$out"
+
+out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh search utils help; libsh doc core/msg -h; libsh status core/msg help')"
+assert_contains "20e-1. libsh search help prints search usage" "Usage: libsh search" "$out"
+assert_contains "20e-2. libsh doc -h prints doc|info usage" "Usage: libsh doc|info" "$out"
+assert_contains "20e-3. libsh status help prints status usage" "Usage: libsh status" "$out"
+
+rc=0
+bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh locate -- help' >/dev/null 2>&1 || rc=$?
+assert_eq "20f. '--' stops help interception and treats 'help' as a literal target (exits 2)" "2" "$rc"
+
+out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh --version')"
+assert_eq "20g. libsh --version prints expected version string" "$EXPECTED_LIBSH_VERSION" "$out"
 
 # ---------------------------------------------------------------------------
 # Test 21: `bin/check-libsh` auto-dispatches test paths to `test` mode and non-test paths to `lint` mode

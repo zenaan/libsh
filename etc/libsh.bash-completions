@@ -81,9 +81,11 @@ __libsh_complete() {
 				builtin mapfile -t COMPREPLY < <(builtin compgen -W "-r --recurse --rel -o --optional --if-exists --help -h --version -V" -- "$cur")
 				return 0
 			fi
-			local -a mods=()
-			builtin mapfile -t mods < <(__libsh_collect_candidates 0 1 0 0)
-			(( ${#mods[@]} > 0 )) && builtin mapfile -t COMPREPLY < <(builtin compgen -W "${mods[*]}" -- "$cur")
+			local -a mods=("help")
+			local -a found=()
+			builtin mapfile -t found < <(__libsh_collect_candidates 0 1 0 0)
+			mods+=("${found[@]}")
+			builtin mapfile -t COMPREPLY < <(builtin compgen -W "${mods[*]}" -- "$cur")
 			return 0
 			;;
 		locate)
@@ -91,9 +93,11 @@ __libsh_complete() {
 				builtin mapfile -t COMPREPLY < <(builtin compgen -W "-r --recurse --rel -f --fuzzy -i --ignore-case -0 --null --help -h --version -V" -- "$cur")
 				return 0
 			fi
-			local -a assets=()
-			builtin mapfile -t assets < <(__libsh_collect_candidates 0 0 1 1)
-			(( ${#assets[@]} > 0 )) && builtin mapfile -t COMPREPLY < <(builtin compgen -W "${assets[*]}" -- "$cur")
+			local -a assets=("help")
+			local -a found=()
+			builtin mapfile -t found < <(__libsh_collect_candidates 0 0 1 1)
+			assets+=("${found[@]}")
+			builtin mapfile -t COMPREPLY < <(builtin compgen -W "${assets[*]}" -- "$cur")
 			return 0
 			;;
 		doc|info)
@@ -101,9 +105,11 @@ __libsh_complete() {
 				builtin mapfile -t COMPREPLY < <(builtin compgen -W "-v --verbose --full -a --all --rel --help -h --version -V" -- "$cur")
 				return 0
 			fi
-			local -a docs=()
-			builtin mapfile -t docs < <(__libsh_collect_candidates 1 1 0 1)
-			(( ${#docs[@]} > 0 )) && builtin mapfile -t COMPREPLY < <(builtin compgen -W "${docs[*]}" -- "$cur")
+			local -a docs=("help")
+			local -a found=()
+			builtin mapfile -t found < <(__libsh_collect_candidates 1 1 0 1)
+			docs+=("${found[@]}")
+			builtin mapfile -t COMPREPLY < <(builtin compgen -W "${docs[*]}" -- "$cur")
 			return 0
 			;;
 		search)
@@ -111,9 +117,11 @@ __libsh_complete() {
 				builtin mapfile -t COMPREPLY < <(builtin compgen -W "-r --recurse -a --all -d --doc -v --verbose --full -i --ignore-case -0 --null --help -h --version -V" -- "$cur")
 				return 0
 			fi
-			local -a srch=()
-			builtin mapfile -t srch < <(__libsh_collect_candidates 0 1 0 0)
-			(( ${#srch[@]} > 0 )) && builtin mapfile -t COMPREPLY < <(builtin compgen -W "${srch[*]}" -- "$cur")
+			local -a srch=("help")
+			local -a found=()
+			builtin mapfile -t found < <(__libsh_collect_candidates 0 1 0 0)
+			srch+=("${found[@]}")
+			builtin mapfile -t COMPREPLY < <(builtin compgen -W "${srch[*]}" -- "$cur")
 			return 0
 			;;
 		reload)
@@ -121,7 +129,7 @@ __libsh_complete() {
 				builtin mapfile -t COMPREPLY < <(builtin compgen -W "--core --all --help -h --version -V" -- "$cur")
 				return 0
 			fi
-			local -a loaded_items=("libsh")
+			local -a loaded_items=("libsh" "help")
 			if (( ${#_LIBSH_LOAD_ORDER[@]} > 0 )); then
 				local -a search_paths=()
 				if [[ -n "${LIBSH_PATH:-}" ]]; then
@@ -154,7 +162,7 @@ __libsh_complete() {
 				builtin mapfile -t COMPREPLY < <(builtin compgen -W "-r --recurse -d --doc -v --verbose --full -0 --null --help -h --version -V" -- "$cur")
 				return 0
 			fi
-			local -a candidates=(. sourced loaded tree paths all)
+			local -a candidates=(. sourced loaded tree paths all help)
 			local -a mods=()
 			builtin mapfile -t mods < <(__libsh_collect_candidates 0 1 0 0)
 			candidates+=("${mods[@]}")
@@ -166,15 +174,25 @@ __libsh_complete() {
 				builtin mapfile -t COMPREPLY < <(builtin compgen -W "-d --doc -v --verbose --full -r --recurse --help -h --version -V" -- "$cur")
 				return 0
 			fi
-			local -a st_items=()
-			builtin mapfile -t st_items < <(__libsh_collect_candidates 1 1 0 0)
-			(( ${#st_items[@]} > 0 )) && builtin mapfile -t COMPREPLY < <(builtin compgen -W "${st_items[*]}" -- "$cur")
+			local -a st_items=("help")
+			local -a found=()
+			builtin mapfile -t found < <(__libsh_collect_candidates 1 1 0 0)
+			st_items+=("${found[@]}")
+			builtin mapfile -t COMPREPLY < <(builtin compgen -W "${st_items[*]}" -- "$cur")
+			return 0
+			;;
+		guard)
+			if [[ "$cur" == -* ]]; then
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W "--help -h --version -V" -- "$cur")
+			else
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W "help" -- "$cur")
+			fi
 			return 0
 			;;
 		env)
 			if [[ "$cur" == -* ]]; then
 				builtin mapfile -t COMPREPLY < <(builtin compgen -W "--help -h --version -V" -- "$cur")
-			elif [[ $COMP_CWORD -eq 2 ]]; then
+			else
 				builtin mapfile -t COMPREPLY < <(builtin compgen -W "help version" -- "$cur")
 			fi
 			return 0
@@ -203,11 +221,12 @@ __libsh_complete() {
 			if [[ "$cur" == -* ]]; then
 				builtin mapfile -t COMPREPLY < <(builtin compgen -W "--prefix --destdir --quiet -q help --help -h --version -V" -- "$cur")
 			else
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W "help" -- "$cur")
 				compopt -o default 2>/dev/null || true
 			fi
 			return 0
 			;;
-		version)
+		version|min-version)
 			if [[ "$cur" == -* ]]; then
 				builtin mapfile -t COMPREPLY < <(builtin compgen -W "--min --help -h" -- "$cur")
 			else

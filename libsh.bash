@@ -558,10 +558,6 @@ _libsh_reload() {
 		case "$1" in
 			--all)  all=1; shift ;;
 			--core) core=1; shift ;;
-			help|--help|-h)
-				builtin printf 'Usage: libsh reload <--core | libsh | <lib_name_or_path> | --all>\n' >&2
-				return 0
-				;;
 			--) shift; args+=("$@"); break ;;
 			-*)
 				builtin printf 'FATAL: libsh reload: unknown option "%s"\n' "$1" >&2
@@ -968,8 +964,6 @@ _libsh_install() {
 				force=1; shift ;;
 			--dry-run|-n)
 				dry_run=1; shift ;;
-			help|--help|-h)
-				_libsh_install_usage; return 0 ;;
 			--)
 				shift; req_components+=("$@"); break ;;
 			-*)
@@ -1171,9 +1165,6 @@ _libsh_uninstall() {
 				destdir="${1#*=}"; shift ;;
 			--quiet|-q)
 				quiet=1; shift ;;
-			help|--help|-h)
-				builtin printf 'Usage: libsh uninstall [--prefix DIR] [--destdir DIR] [/path/to/.libsh-manifest]\n' >&2
-				return 0 ;;
 			--)
 				shift; args+=("$@"); break ;;
 			-*)
@@ -1238,10 +1229,6 @@ _libsh_status() {
 			-d|--doc)            show_doc=1; shift ;;
 			-v|--verbose|--full) full=1; shift ;;
 			-r|--recurse)        recurse=1; shift ;;
-			help|--help|-h)
-				builtin printf 'Usage: libsh status [-d|--doc] [-v|--verbose|--full] [-r|--recurse] [library_or_module...]\n' >&2
-				return 0
-				;;
 			--) shift; targets+=("$@"); break ;;
 			-*)
 				builtin printf 'FATAL: libsh status: unknown option "%s"\n' "$1" >&2
@@ -1501,10 +1488,6 @@ _libsh_search() {
 			-v|--verbose|--full) full=1; shift ;;
 			-i|--ignore-case)    ignore_case=1; shift ;;
 			-0|--null)           null_sep=1; shift ;;
-			help|--help|-h)
-				builtin printf 'Usage: libsh search [-r|--recurse] [-a|--all] [-d|--doc] [-v|--verbose|--full] [-i|--ignore-case] [-0|--null] [query...]\n' >&2
-				return 0
-				;;
 			--) shift; queries+=("$@"); break ;;
 			-*)
 				builtin printf 'FATAL: libsh search: unknown option "%s"\n' "$1" >&2
@@ -1631,10 +1614,6 @@ _libsh_info() {
 			-v|--verbose|--full) full=1; shift ;;
 			-a|--all)            include_private=1; shift ;;
 			--rel)               rel=1; shift ;;
-			help|--help|-h)
-				builtin printf 'Usage: libsh doc|info [-v|--verbose|--full] [-a|--all] [--rel] <module_or_lib>\n' >&2
-				return 0
-				;;
 			--) shift; args+=("$@"); break ;;
 			-*)
 				builtin printf 'FATAL: libsh info: unknown option "%s"\n' "$1" >&2
@@ -1763,11 +1742,178 @@ _libsh_info() {
 	fi
 }
 
+# Return 0 if `help`, `-h`, or `--help` appears anywhere before `--`.
+_libsh_has_help() {
+	local arg=""
+	for arg in "$@"; do
+		[[ "$arg" == "--" ]] && return 1
+		case "$arg" in
+			help|-h|--help) return 0 ;;
+		esac
+	done
+	return 1
+}
+
+# Print detailed help for a specific subcommand to stdout.
+_libsh_subcmd_help() {
+	case "${1:-}" in
+		.|source)
+			builtin printf '%s\n' \
+				"Usage: libsh source|.| [-r|--recurse] [--rel] [-o|--optional|--if-exists] <library_or_module>..." \
+				"" \
+				"Load one or more libraries (.bash -> .sh fallback) or module directories." \
+				"" \
+				"Options:" \
+				"  -r, --recurse                Recursively load all libraries under a module directory" \
+				"      --rel                    Resolve target relative to the calling file's directory" \
+				"  -o, --optional, --if-exists  Skip missing targets cleanly (still fails on load errors)" \
+				"  -h, --help, help             Show this subcommand help"
+			;;
+		locate)
+			builtin printf '%s\n' \
+				"Usage: libsh locate [-r|--recurse] [--rel] [-f|--fuzzy] [-i|--ignore-case] [-0|--null] <asset_or_module>" \
+				"" \
+				"Resolve the canonical physical path of an asset or module across LIBSH_PATH." \
+				"" \
+				"Options:" \
+				"  -r, --recurse       Search subdirectories recursively (flat by default)" \
+				"      --rel           Resolve target relative to the calling file's directory" \
+				"  -f, --fuzzy         Match substring against relative paths across LIBSH_PATH" \
+				"  -i, --ignore-case   Case-insensitive matching (with -f|--fuzzy)" \
+				"  -0, --null          Emit NUL-delimited paths (compatible with xargs -0)" \
+				"  -h, --help, help    Show this subcommand help"
+			;;
+		search)
+			builtin printf '%s\n' \
+				"Usage: libsh search [-r|--recurse] [-a|--all] [-d|--doc] [-v|--verbose|--full] [-i|--ignore-case] [-0|--null] [query...]" \
+				"" \
+				"Browse available libraries across LIBSH_PATH respecting shadow precedence." \
+				"" \
+				"Options:" \
+				"  -r, --recurse          Search subdirectories recursively (flat by default)" \
+				"  -a, --all              Include private underscore-prefixed (_*) files" \
+				"  -d, --doc              Show @brief summary line for each library" \
+				"  -v, --verbose, --full  Show LIBSH_PATH origin, shadowed files, @description, and functions" \
+				"  -i, --ignore-case      Case-insensitive substring filtering" \
+				"  -0, --null             Emit NUL-delimited canonical paths" \
+				"  -h, --help, help       Show this subcommand help"
+			;;
+		doc|info)
+			builtin printf '%s\n' \
+				"Usage: libsh doc|info [-v|--verbose|--full] [-a|--all] [--rel] <module_or_lib>" \
+				"" \
+				"Print zero-fork shdoc metadata, load state, and function signatures." \
+				"" \
+				"Options:" \
+				"  -v, --verbose, --full  Expand @description and per-function @arg/@stdout/@stderr/@exitcode" \
+				"  -a, --all              Include private underscore-prefixed (_*) functions/files" \
+				"      --rel              Resolve target relative to the calling file's directory" \
+				"  -h, --help, help       Show this subcommand help"
+			;;
+		list|ls)
+			builtin printf '%s\n' \
+				"Usage: libsh list|ls [-r|--recurse] [-d|--doc] [-v|--verbose|--full] [-0|--null] <.|sourced|loaded|tree|paths|all>... [prefix...]" \
+				"" \
+				"Inspect loaded libraries, dependency edges, and LIBSH_PATH origins/shadows." \
+				"" \
+				"Subcommands:" \
+				"  .|sourced|loaded  Loaded libraries in chronological load order" \
+				"  paths             LIBSH_PATH search order, origins, and shadowed overrides" \
+				"  tree              Dependency graph edges (caller -> target)" \
+				"  all               Show loaded, paths, and tree sections" \
+				"" \
+				"Options:" \
+				"  -r, --recurse          Include nested modules (>1 level deep)" \
+				"  -d, --doc              Show @brief summary line for each loaded library" \
+				"  -v, --verbose, --full  Expand @description and public function names" \
+				"  -0, --null             Emit NUL-delimited paths (loaded only)" \
+				"  -h, --help, help       Show this subcommand help"
+			;;
+		status)
+			builtin printf '%s\n' \
+				"Usage: libsh status [-d|--doc] [-v|--verbose|--full] [-r|--recurse] [library_or_module...]" \
+				"" \
+				"Print LIBSH_* runtime summary, or inspect specific libraries/modules and versions." \
+				"" \
+				"Options:" \
+				"  -d, --doc              Show @brief summary line for each target" \
+				"  -v, --verbose, --full  Expand @description and public function names" \
+				"  -r, --recurse          Include nested modules when inspecting a directory" \
+				"  -h, --help, help       Show this subcommand help"
+			;;
+		guard)
+			builtin printf '%s\n' \
+				"Usage: libsh guard" \
+				"" \
+				"Zero-fork include guard placed at the top of library files:" \
+				"  libsh guard && return 0" \
+				"" \
+				"Exit Codes:" \
+				"  0  Library already included (caller should return 0)" \
+				"  1  First load (guard recorded; caller should proceed)"
+			;;
+		reload)
+			builtin printf '%s\n' \
+				"Usage: libsh reload <--core | libsh | <lib_name_or_path> | --all>" \
+				"" \
+				"Hot-reload libsh.bash core, a single library, or all loaded libraries (sets LIBSH_DIRTY=1)." \
+				"" \
+				"Options:" \
+				"      --core          Reload libsh.bash core in-place (same as 'libsh reload libsh')" \
+				"      --all           Reload core followed by every loaded library in load order" \
+				"  -h, --help, help    Show this subcommand help"
+			;;
+		install)
+			builtin printf '%s\n' \
+				"Usage: libsh install [--prefix DIR] [--destdir DIR] [-f|--force] [-n|--dry-run] [all|core|zudio|fob]..." \
+				"" \
+				"Install LibSH components (default: all) into PREFIX (default: ~/.local) with manifest tracking." \
+				"" \
+				"Options:" \
+				"      --prefix DIR    Target installation prefix (env: PREFIX, default: ~/.local)" \
+				"      --destdir DIR   Staging root prepended to PREFIX (env: DESTDIR)" \
+				"  -f, --force         Allow downgrading over a newer installed version" \
+				"  -n, --dry-run       Preview install actions without modifying files" \
+				"  -h, --help, help    Show this subcommand help"
+			;;
+		uninstall)
+			builtin printf '%s\n' \
+				"Usage: libsh uninstall [--prefix DIR] [--destdir DIR] [-q|--quiet] [/path/to/.libsh-manifest]" \
+				"" \
+				"Remove installed files recorded in .libsh-manifest and prune empty directories." \
+				"" \
+				"Options:" \
+				"      --prefix DIR    Target installation prefix (env: PREFIX, default: ~/.local)" \
+				"      --destdir DIR   Staging root prepended to PREFIX (env: DESTDIR)" \
+				"  -q, --quiet         Suppress summary output" \
+				"  -h, --help, help    Show this subcommand help"
+			;;
+		env)
+			builtin printf '%s\n' \
+				"Usage: libsh env" \
+				"" \
+				"Print machine-readable LIBSH_VERSION, LIBSH_DIRTY, LIBSH_HOME, and LIBSH_PATH KEY=VALUE lines."
+			;;
+		version|min-version)
+			builtin printf '%s\n' \
+				"Usage: libsh version [--min <min_version>]" \
+				"       libsh min-version <min_version>" \
+				"" \
+				"Print \$LIBSH_VERSION, or assert that the loaded version is >= <min_version>." \
+				"" \
+				"Options:" \
+				"      --min <ver>     Exit 0 if LIBSH_VERSION >= <ver>, else print FATAL and exit 1" \
+				"  -h, --help, help    Show this subcommand help"
+			;;
+		*)
+			_libsh_usage
+			;;
+	esac
+}
+
 _libsh_usage() {
-	{
-		builtin printf 'libsh %s (GNU Bash %s)\n' "$LIBSH_VERSION" "$BASH_VERSION"
-		builtin printf 'Usage: libsh <.|source|guard|locate|reload|ls|list|search|status|env|doc|info|install|uninstall> [sub-cmd...|args...]\n'
-	} >&2
+    builtin printf 'libsh %s (GNU Bash %s)\n' "$LIBSH_VERSION" "$BASH_VERSION"
+    builtin printf 'Usage: libsh <.|source|guard|locate|reload|ls|list|search|status|env|doc|info|install|uninstall> [sub-cmd...|args...]\n'
 }
 
 _libsh_version() {
@@ -1779,10 +1925,6 @@ _libsh_version() {
 			--min)
 				has_min=1
 				shift
-				;;
-			help|--help|-h)
-				builtin printf 'Usage: libsh version [--min <min_version>]\n' >&2
-				return 0
 				;;
 			--)
 				shift
@@ -1877,33 +2019,30 @@ _libsh_version() {
 # @exitcode 3 Circular dependency detected while sourcing modules.
 # @exitcode 4 Sourced library exited or returned non-zero during load.
 libsh() {
-	if [[ $# -eq 0 ]]; then
-		_libsh_usage
+    if [[ $# -eq 0 ]]; then
+		_libsh_usage >&2
 		return 1
 	fi
 
-	local arg=""
-	for arg in "$@"; do
-		[[ "$arg" == "--" ]] && break
-		case "$arg" in
-            --version|-V)
-				builtin printf '%s\n' "$LIBSH_VERSION"
-				return 0
-				;;
-			help|--help|-h)
-				case "${1:-}" in
-					install|uninstall) ;;
-					*)
-						_libsh_usage
-						return 0
-						;;
-				esac
-				;;
-		esac
-	done
+	case "${1:-}" in
+		help|--help|-h)
+			_libsh_usage
+			return 0
+			;;
+		--version|-V)
+			builtin printf '%s\n' "$LIBSH_VERSION"
+			return 0
+			;;
+	esac
 
 	local subcmd="$1"
 	shift
+
+	if _libsh_has_help "$@"; then
+		_libsh_subcmd_help "$subcmd"
+		return 0
+	fi
+
 	case "$subcmd" in
 		.|source)  _libsh_source "$@" ;;
 		guard)     _libsh_guard  "$@" ;;
