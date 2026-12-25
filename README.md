@@ -127,9 +127,16 @@ libsh_env_post_load() {
 LibSH is ready at your fingertips with full tab-completion (`<Tab>`):
 
 ```bash
-# If not yet in your .bashrc, grab it:
-. ~/dev/libsh/bin/libsh-env
-libsh-env init .
+# Download it if you haven't yet:
+DL_DIR="$HOME/dev/libsh"
+mkdir -p "$DL_DIR"
+git clone https://github.com/zenaan/libsh/ "$DL_DIR"
+
+# If not yet in your .bashrc, slurp it right into your shell:
+. "$DL_DIR"/bin/libsh-env
+
+# Gimme dat LibSH:
+libsh-env "$DL_DIR"
 
 # Where we at?
 libsh-env
@@ -165,6 +172,10 @@ msg_warn "Cache miss" "falling back to upstream"
 
 # Inspect or switch your active LibSH environment across shells/terms
 libsh-env status
+
+# If you like it and you want it then you really oughta have it:
+, install core        # by default installs in FHS format to `~/.local/{bin, share/libsh}`
+, install core help   # details, details
 ```
 
 ### 2. `libsh` Subcommand Quick Reference
