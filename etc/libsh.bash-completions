@@ -221,13 +221,19 @@ __libsh_complete() {
 __libsh_check_complete() {
 	local cur="${COMP_WORDS[COMP_CWORD]}"
 	local mode="" word=""
+	local tests_dir="${LIBSH_HOME:-.}/tests"
 
 	for word in "${COMP_WORDS[@]:1:COMP_CWORD-1}"; do
 		case "$word" in
 			lint|-l|--lint-only) mode="lint" ;;
 			docs|-d|--docs-only) mode="docs" ;;
 			reuse|spdx|-r|--reuse-only) mode="reuse" ;;
-			test|tests|-t|--tests-only) mode="test" ;;
+			test|tests|-t|--tests-only|tests/*|*/tests/*|test_*.bash) mode="test" ;;
+			*)
+				if [[ -z "$mode" && -f "$tests_dir/$word" ]]; then
+					mode="test"
+				fi
+				;;
 		esac
 	done
 
@@ -237,7 +243,6 @@ __libsh_check_complete() {
 				builtin mapfile -t COMPREPLY < <(builtin compgen -W "-F --fast --strict --staged -h --help" -- "$cur")
 				return 0
 			fi
-			local tests_dir="${LIBSH_HOME:-.}/tests"
 			if [[ -d "$tests_dir" ]]; then
 				local -a suites=()
 				local f=""
@@ -266,10 +271,9 @@ __libsh_check_complete() {
 	esac
 
 	if [[ "$cur" == -* ]]; then
-		builtin mapfile -t COMPREPLY < <(builtin compgen -W "-l --lint-only -d --docs-only -r --reuse-only -t --tests-only -K --keep-shadow-dir --strict --staged --skip-reuse -h --help" -- "$cur")
+		builtin mapfile -t COMPREPLY < <(builtin compgen -W "-l --lint-only -d --docs-only -r --reuse-only -t --tests-only -F --fast -K --keep-shadow-dir --strict --staged --skip-reuse -h --help" -- "$cur")
 	else
 		local -a top_words=(lint docs reuse test help)
-		local tests_dir="${LIBSH_HOME:-.}/tests"
 		if [[ -d "$tests_dir" ]]; then
 			local f=""
 			for f in "$tests_dir"/test_*; do

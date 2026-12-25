@@ -111,7 +111,9 @@ The following scripts in `bin/` are repository development and CI utilities (not
 ./bin/check-libsh --staged --strict
 
 # Run individual stages (test paths auto-select `test` mode)
+bin/check-libsh -<TAB>  # Tab complete options by typing a hyphen/dash then <TAB>
 ./bin/check-libsh test
+./bin/check-libsh test -<TAB>
 ./bin/check-libsh test_shm-state.bash
 ./bin/check-libsh tests/test_libsh-env.bash
 ./bin/check-libsh lint bin/fob lib/core/msg.bash

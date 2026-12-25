@@ -103,6 +103,26 @@ if [[ -r "$LIBSH_HOME/etc/libsh.bash-completions" ]]; then
 	comp_srch_flags="${COMPREPLY[*]}"
 	assert_contains "5f. libsh search flag completion includes --doc" "--doc" "$comp_srch_flags"
 	assert_contains "5g. libsh search flag completion includes --full" "--full" "$comp_srch_flags"
+
+	COMP_WORDS=(bin/check-libsh "-")
+	COMP_CWORD=1
+	__libsh_check_complete
+	comp_chk_top="${COMPREPLY[*]}"
+	assert_contains "5h. check-libsh top-level flag completion includes -F" "-F" "$comp_chk_top"
+	assert_contains "5i. check-libsh top-level flag completion includes --fast" "--fast" "$comp_chk_top"
+
+	COMP_WORDS=(bin/check-libsh test "-")
+	COMP_CWORD=2
+	__libsh_check_complete
+	comp_chk_test="${COMPREPLY[*]}"
+	assert_contains "5j. check-libsh test flag completion includes -F" "-F" "$comp_chk_test"
+	assert_contains "5k. check-libsh test flag completion includes --fast" "--fast" "$comp_chk_test"
+
+	COMP_WORDS=(bin/check-libsh test_libsh.bash "-")
+	COMP_CWORD=2
+	__libsh_check_complete
+	comp_chk_auto="${COMPREPLY[*]}"
+	assert_contains "5l. check-libsh auto-dispatched test suite flag completion includes --fast" "--fast" "$comp_chk_auto"
 fi
 
 # ---------------------------------------------------------------------------
