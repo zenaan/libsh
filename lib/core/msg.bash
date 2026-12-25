@@ -1,8 +1,14 @@
 # SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
-libsh guard && return 0
-[[ -v CORE_MSG_VERSION ]] || readonly CORE_MSG_VERSION="0.1.0"
+# @file lib/core/msg.bash
+# @version 0.1.0
+# @brief Stream-aware, theme-adaptive structured diagnostic logging for LibSH.
+# @description
+#   Provides zero-subshell diagnostic logging (`msg_info`, `msg_warn`, `msg_error`,
+#   `msg_debug`, `msg_cmd`), usage formatting (`msg_usage`), plain output (`msg_text`),
+#   and clean fatal termination (`msg_fatal`). Automatically resolves dark/light
+#   ANSI themes via `MSG_THEME` or `COLORFGBG` and respects `NO_COLOR` and `FORCE_COLOR`.
 
 # LibSH core/msg - output messages:
 #  - text, usage, cmd, debug, info, warn, error, fatal
@@ -20,14 +26,8 @@ libsh guard && return 0
 #  - Stream-aware TTY checks (fd 2 for diagnostics, fd 1 for msg_usage).
 #  - Consistent 7-column prefix alignment across all diagnostic levels.
 
-# @file lib/core/msg.bash
-# @version 0.1.0
-# @brief Stream-aware, theme-adaptive structured diagnostic logging for LibSH.
-# @description
-#   Provides zero-subshell diagnostic logging (`msg_info`, `msg_warn`, `msg_error`,
-#   `msg_debug`, `msg_cmd`), usage formatting (`msg_usage`), plain output (`msg_text`),
-#   and clean fatal termination (`msg_fatal`). Automatically resolves dark/light
-#   ANSI themes via `MSG_THEME` or `COLORFGBG` and respects `NO_COLOR` and `FORCE_COLOR`.
+libsh guard && return 0
+[[ -v CORE_MSG_VERSION ]] || readonly CORE_MSG_VERSION="0.1.0"
 
 # Resolve whether color should be enabled for a given file descriptor.
 # Priority: FORCE_COLOR=1 > NO_COLOR (non-empty) > interactive TTY check.

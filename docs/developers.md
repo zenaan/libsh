@@ -167,6 +167,7 @@ git config core.hooksPath etc/git-hooks
 * **Nameref variable naming (`local -n`):** Name every `local -n` reference variable `_<funcname>_out` (or `_<modname>_<funcname>_out` when `<funcname>` is short) to prevent GNU Bash circular nameref `SIGSEGV` collisions without runtime string comparisons.
 * **Shell compatibility (`cd` and `CDPATH`):** Avoid `cd --` (unsupported in Bash < 5.3); normalize leading-dash paths (`[[ "$dir" == -* ]] && dir="./$dir"`) and `unset CDPATH` inside subshells that capture `cd` output.
 * **Reload-friendly guards:** Use `libsh guard && return 0` at the top of modules and guard `readonly` constants with `[[ -v VAR ]] || readonly VAR=...` so `libsh reload` works cleanly.
+* **Module `shdoc` headers & versioning (`@brief`, `@version`, `<MOD>_VERSION`):** Start every library under `lib/` with `# @file`, `# @version X.Y.Z`, and `# @brief ...` lines followed by a reload-safe version constant (`[[ -v CORE_MSG_VERSION ]] || readonly CORE_MSG_VERSION="0.1.0"`). Both `shdoc` (`docs/reference.md`) and `libsh`'s built-in zero-fork introspection (`libsh doc`, `libsh search -d`, `libsh list -d`, and `libsh status <lib>`) read these headers directly.
 * **On-demand completions without sourcing `libsh.bash`:** If you do not load `libsh.bash` in `~/.bashrc` but still want `bash-completion` to autoload completions on `<Tab>`:
 
 ```bash

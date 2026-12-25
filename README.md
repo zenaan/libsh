@@ -26,7 +26,7 @@ Motivated by yearnings (and prior years' test implementations) of and for Bash m
 * **Pure-Bash canonicalization & symlink deduplication:** Resolves symlinks across directory and file components via built-in `cd -P` only when symlinks or `.`/`..` segments are present — avoiding external `realpath` forks while ensuring two symlinked paths to the same physical file are never parsed twice.
 * **Nested hierarchies & safe path handling:** Supports arbitrary folder trees (`core/`, `audio/`) alongside caller-relative imports (`libsh source --rel`), safely handling leading-dash paths across every cd and path operation.
 * **Zero-subshell circular dependency detection:** Tracks in-flight imports via an active load stack (`_LIBSH_LOADING` & `_LIBSH_LOAD_STACK`) separate from completed loads, aborting immediately with the exact import chain (e.g., `alpha.bash -> beta.bash -> alpha.bash`) and cleaning up stack state on failure.
-* **Dependency introspection & live hot-reloading:** Inspect exact chronological load order (`libsh list loaded`), view parent-to-child import trees (`libsh list tree`), audit `LIBSH_PATH` search priority and shadowed module overrides (`libsh list paths`), or reload modified modules live during development (`libsh reload`).
+* **Zero-fork discovery, `shdoc` introspection & live hot-reloading:** Browse available modules across `LIBSH_PATH` (`libsh search -r -d`), inspect `@brief` summaries and full per-function `@arg`/`@exitcode` signatures in pure Bash without external forks (`libsh doc` / `libsh info`), audit exact chronological load order (`libsh list loaded -d`), view parent-to-child import trees (`libsh list tree`), inspect `LIBSH_PATH` search priority and shadowed module overrides (`libsh list paths` / `libsh search -v`), check per-library versions (`libsh status <lib>`), or reload modified modules live during development (`libsh reload`).
 * **POSIX `.sh` support:** Defaults to `.bash` module load and falls back cleanly to `.sh`.
 * **Hostile-shell & interactive REPL hardened:** Verified against custom interactive `cd()` wrappers, `CDPATH` collisions, active aliases (`expand_aliases`), custom `IFS`/`shopt` settings, and live `bash -i` PTY sessions (`tests/test_interactive.bash`).
 * **GPLv3 / LGPLv3 / MIT triple licensed:** Our intention is clear, our conscience knows good from evil, and we choose to do good, and not evil.
@@ -135,24 +135,29 @@ LibSH is ready at your fingertips with full tab-completion (`<Tab>`):
 # Where we at?
 libsh-env
 libsh-env init
-libsh-env
 libsh-env auto
 libsh-env status
 , status
 
-# Import structured messages and inspect what's loaded (plus LIBSH_PATH origins & shadows)
+# Discover available modules across LIBSH_PATH and inspect shdoc metadata
+, search -r -d
+, doc core/msg
+, info core/msg --full
+, status core/msg -d
+
+# Import structured messages and inspect what's loaded (with @brief docs, origins & shadows)
 , . core/msg
-, ls .
+, ls . -d
 , ls paths
 
 # Emit theme-aware status & diagnostic messages right from your prompt
 msg_info "Deploying" "staging cluster"
 msg_warn "Cache miss" "falling back to upstream"
 
-# Locate a bundled asset or module path across LIBSH_PATH (exact or fuzzy substring)
+# Locate a bundled asset or module path across LIBSH_PATH (flat by default, -r recursive, -f fuzzy)
 , locate audio/fob-out.py
-, locate -f fob-out.py
-, locate -f -i FOB-OUT   # -f fuzzy substring match with -i ignore case
+, locate -r -f fob-out.py
+, locate -r -f -i FOB-OUT   # -f fuzzy substring match with -i ignore case
 
 # Inspect loaded libraries (flat by default, -r recursive, or filtered by module prefix)
 , ls .
@@ -163,9 +168,27 @@ msg_warn "Cache miss" "falling back to upstream"
 libsh-env status
 ```
 
+### 2. `libsh` Subcommand Quick Reference
+*(All options are position-independent before `--`; `,` is a built-in alias for `libsh` and `.` is an alias for `source`.)*
+
+| Subcommand | Options | Description |
+| :--- | :--- | :--- |
+| **`source` (`.`)** | `-r`, `--rel`, `-o` | Load libraries (`.bash` -> `.sh` fallback) or module directories (flat by default, `-r\|--recurse` recursive, `--rel` caller-relative, `-o\|--optional` skip missing). |
+| **`locate`** | `-r`, `--rel`, `-f`, `-i`, `-0` | Resolve an asset or module path across `LIBSH_PATH` (flat by default, `-r\|--recurse`, `--rel`); `-f\|--fuzzy` matches substrings (`-i` ignore-case, `-0` NUL-delimited). |
+| **`search`** | `-r`, `-a`, `-d`, `-v`, `-i`, `-0` | Browse available libraries across `LIBSH_PATH` respecting shadow precedence (`-r` recursive, `-a\|--all` includes `_*`, `-d\|--doc` `@brief`, `-v\|--verbose\|--full` shadows & functions). |
+| **`doc` / `info`** | `-v`, `-a`, `--rel` | Print zero-fork `shdoc` metadata, `@brief` summary, load state, and function list for `libsh`, a library, or a module directory (`-v\|--verbose\|--full` expands args/exitcodes). |
+| **`list` (`ls`)** | `-r`, `-d`, `-v`, `-0` | Inspect loaded files (`.`\|`sourced`), dependency edges (`tree`), or `LIBSH_PATH` origins and shadows (`paths`), or `all` (`-d\|--doc` `@brief`, `-v\|--verbose\|--full` expanded). |
+| **`status`** | `-d`, `-v`, `-r` | Print `LIBSH_*` runtime summary, or inspect specific libraries/modules (load state, `@version` / `<MOD>_VERSION`, path, and `-d\|--doc` / `-v\|--verbose\|--full` metadata). |
+| **`guard`** | — | Zero-fork include guard placed at the top of libraries (`libsh guard && return 0`). |
+| **`reload`** | `--core`, `--all` | Hot-reload core (`--core`\|`libsh`), a single library (`<lib>`), or core followed by all loaded libraries (`--all`), setting `LIBSH_DIRTY=1`. |
+| **`install`** | `--prefix`, `--destdir`, `-f`, `-n` | Install components (`all`, `core`, `zudio`, `fob`) into `--prefix` (default `~/.local`), tracking `.libsh-manifest` and requiring `-f\|--force` on downgrades. |
+| **`uninstall`** | `--prefix`, `--destdir`, `-q` | Remove installed files recorded in `.libsh-manifest` and prune empty directories. |
+| **`env`** | — | Print `LIBSH_VERSION`, `LIBSH_DIRTY`, `LIBSH_HOME`, and `LIBSH_PATH` `KEY=VALUE` lines. |
+| **`version`** | `--min` | Print `$LIBSH_VERSION`, or assert a minimum required version (`libsh version --min <ver>` / `libsh min-version <ver>`). |
+
 ---
 
-### 2. Simple "Quick Hack" Script
+### 3. Simple "Quick Hack" Script
 
 ```bash
 #!/usr/bin/env bash
@@ -182,7 +205,7 @@ msg_text "Ooh, it's about to get interesting.."
 
 ---
 
-### 3. Production & Distributed Scripts (Standard Fallback Chain)
+### 4. Production & Distributed Scripts (Standard Fallback Chain)
 For distributed apps or root/`udev` scripts that may run without an interactive `~/.bashrc` (and also do not need `libsh-env`), use the standard fallback chain:
 
 ```bash
@@ -216,7 +239,7 @@ msg_info "Starting cool encoder" "v1.0"
 
 ---
 
-### 4. Bundled Repo & FHS Prefix Apps (`bin/`)
+### 5. Bundled Repo & FHS Prefix Apps (`bin/`)
 For executables shipped inside a LibSH checkout (`<repo>/bin/<app>`) or installed into an FHS prefix (`<prefix>/bin/<app>` + `<prefix>/share/libsh`), resolve `libsh.bash` relative to `${BASH_SOURCE[0]}` (see [`etc/templates/app-script-template.bash`](etc/templates/app-script-template.bash) for a complete starter template):
 
 ```bash
@@ -242,7 +265,7 @@ unset _self
 
 ---
 
-### 5. Composable Cleanup Traps (`core/trap`)
+### 6. Composable Cleanup Traps (`core/trap`)
 In Bash, setting `trap 'cleanup_a' EXIT` followed later by `trap 'cleanup_b' EXIT` silently overwrites the first handler. `core/trap` provides a LIFO (last-in, first-out) cleanup stack with automatic `INT`/`TERM` signal forwarding:
 
 ```bash
@@ -262,15 +285,18 @@ msg_error "Well well," "well, how the things," "cool..."
 
 ---
 
-### 6. Writing Your Own Library Modules
+### 7. Writing Your Own Library Modules
 > **Terminology:** In LibSH, a **library** is a single `.bash` or `.sh` file (e.g., `core/msg`), whereas a **module** is a directory of libraries (e.g., `core`, `audio`).
 
 Place `libsh guard && return 0` at the top of every library file so it can never be parsed twice. Use `libsh source` for public cross-folder modules and `libsh source --rel` for private sibling helpers (`_helper.bash`):
 
 ```bash
-# audio/convert_ding.bash
+# @file lib/audio/convert_ding.bash
+# @version 0.1.0
+# @brief Basic LibSH library example "Convert audio tracks using bundled codecs"
 
 libsh guard && return 0                 # LibSH loader library re-load guard boilerplate
+[[ -v AUDIO_CONVERT_DING_VERSION ]] || readonly AUDIO_CONVERT_DING_VERSION="0.1.0"  # reload-safe readonly var
 
 libsh source core/msg                   # load public cross-folder dependency
 , . --rel _codecs                       # load private sibling helper (audio/_codecs.bash or .sh)
