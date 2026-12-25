@@ -1,33 +1,21 @@
 # SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
-# LibSH shm/state - zero-subshell state file initialization and atomic updates
-#
-# Functions:
-#  - shm_state_get <out_var> <state_file> <default_val>
-#  - shm_state_set <state_file> <value>
-#
-# Usage example:
-#   STATE_FILE="${XDG_RUNTIME_DIR:-/dev/shm}/faderport-vol.state"
-#   shm_state_get cur_vol "$STATE_FILE" "1.0"
-#   shm_state_set "$STATE_FILE" "$new_vol"
-
 # @file lib/shm/state.bash
 # @version 0.1.0
 # @brief Atomic file-backed state persistence (designed for `/dev/shm` or tmpfs).
 # @description
 #   Provides lightweight key-free state file helpers (`shm_state_get` and `shm_state_set`)
-#   using temporary file creation and atomic rename so concurrent readers never
-#   observe half-written state files.
+#   with zero subshells on normal reads, using temporary file creation and atomic
+#   rename so concurrent readers never observe half-written state files.
 
 libsh guard && return 0
 [[ -v SHM_STATE_VERSION ]] || readonly SHM_STATE_VERSION="0.1.0"
 
 libsh source core/msg
 
-# Read state from <state_file> into <out_var>, initializing with <default_val>
-# if missing or empty. Zero subshells on normal reads.
-# @description Read a state file into a caller nameref variable, initializing with a default if missing or empty.
+# @description Read a state file into a caller nameref variable with zero subshells on normal reads,
+#   initializing with a default value if the file is missing or empty.
 #
 # @example
 #   shm_state_get current_vol "/dev/shm/zudio.vol" "0.75"
@@ -58,8 +46,7 @@ shm_state_get() {
 	_shm_state_get_out="${val:-$default}"
 }
 
-# Atomically write <value> to <state_file> (safe for concurrent readers in tmpfs).
-# @description Atomically write a value to a state file via temp-file rename.
+# @description Atomically write a value to a state file via temp-file rename (safe for concurrent readers in tmpfs).
 #
 # @example
 #   shm_state_set "/dev/shm/zudio.vol" "0.42"

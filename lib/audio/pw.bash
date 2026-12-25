@@ -1,13 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
-# @file lib/audio/pw.bash
-# @version 0.1.0
-# @brief Zero-subshell PipeWire & WirePlumber node, port, and metadata helpers.
-# @description
-#   Queries and links PipeWire audio/MIDI nodes and ports via `pw-cli`, `pw-link`,
-#   `pw-metadata`, and `wpctl` using pure-Bash stream parsing without `grep`/`awk`/`sed` forks.
-
 # Functions:
 #  - get_hardware_sink_id <out_var> [filter]
 #  - get_carla_sink_id <out_var>
@@ -60,42 +53,8 @@ get_hardware_sink_id() {
 	return 1
 }
 
-# old version 1:
-## Check if Carla's PipeWire MIDI input port is active and ensure Midi Through is linked
-#carla_check_port() {
-#	if pw-link -i 2>/dev/null | grep -qx "Carla:events-in"; then
-#		pw-link "Midi-Bridge:Midi Through Port-0 (capture)" "Carla:events-in" 2>/dev/null || true
-#		return 0
-#	fi
-#	_CARLA_SINK_ID=""
-#	return 1
-#}
-
-# new version 2. re `pw-link -i`, note port.alias vs port.name in `pw-cli ls Port` varies across PipeWire versions, whereas pw-link -i always prints the exact Carla:events-in alias.
-#carla_check_port() {
-#	local line="" has_name=0 is_in=0
-#	while IFS= read -r line; do
-#		if [[ "$line" == *"id "* && "$line" == *", type PipeWire:Interface:Port/"* ]]; then
-#			has_name=0
-#			is_in=0
-#		else
-#			if [[ "$line" == *'port.alias = "Carla:events-in"'* || "$line" == *'port.name = "events-in"'* && "$line" == *'Carla'* ]]; then
-#				has_name=1
-#			elif [[ "$line" == *'port.direction = "in"'* ]]; then
-#				is_in=1
-#			fi
-#			if (( has_name && is_in )); then
-#				pw-link "Midi-Bridge:Midi Through Port-0 (capture)" "Carla:events-in" 2>/dev/null || true
-#				return 0
-#			fi
-#		fi
-#	done < <(pw-cli ls Port)
-#
-#	_CARLA_SINK_ID=""
-#	return 1
-#}
-
 # @description Check whether `Carla:events-in` is active and ensure `Midi-Bridge:Midi Through Port-0 (capture)` is linked.
+#   Uses `pw-link -i` because `port.alias` vs `port.name` in `pw-cli ls Port` varies across PipeWire versions.
 # @exitcode 0 Carla MIDI input port is active.
 # @exitcode 1 Carla MIDI input port not found (`_CARLA_SINK_ID` cleared).
 carla_check_port() {

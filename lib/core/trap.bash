@@ -1,18 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
-# LibSH core/trap - composable LIFO EXIT cleanup stack with signal forwarding
-#
-# Functions:
-#  - trap_on_exit <callback_fn>   Register a function to run on EXIT (LIFO order)
-#  - trap_init                    Install EXIT/INT/TERM handlers - called automatically by trap_on_exit()
-#
-# Usage example:
-#   libsh source core/trap  # (canonical)
-#   , . core/trap           # (alternative short form)
-#   cleanup_tmp() { rm -rf -- "$TMP_DIR"; }
-#   trap_on_exit cleanup_tmp
-
 # @file lib/core/trap.bash
 # @version 0.1.0
 # @brief Composable LIFO EXIT cleanup stack with INT/TERM signal forwarding.
@@ -40,7 +28,8 @@ _trap_run_exit() {
 	exit "$rc"
 }
 
-# Install unified EXIT, INT, and TERM traps once - called automatically by trap_on_exit()
+# @description Install unified `EXIT`, `INT`, and `TERM` traps once (called automatically by `trap_on_exit`).
+# @exitcode 0 Always succeeds.
 trap_init() {
 	(( _TRAP_INSTALLED )) && return 0
 	trap _trap_run_exit EXIT

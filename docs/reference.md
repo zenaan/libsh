@@ -14,7 +14,7 @@ SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
     * **lib/audio/ctrl/**
       * [lib/audio/ctrl/faderport_v1.bash](#libaudioctrlfaderport-v1bash) — Multi-instance PreSonus FaderPort Classic V1 hardware driver.
     * [lib/audio/faderport.bash](#libaudiofaderportbash) — PreSonus FaderPort Classic V1 hardware control, LEDs, motor fader, and PipeWire USB-MIDI keepalive.
-    * [lib/audio/pw.bash](#libaudiopwbash) — Zero-subshell PipeWire & WirePlumber node, port, and metadata helpers.
+    * [lib/audio/pw.bash](#libaudiopwbash)
   * **lib/core/**
     * [lib/core/msg.bash](#libcoremsgbash) — Stream-aware, theme-adaptive structured diagnostic logging for LibSH.
     * [lib/core/trap.bash](#libcoretrapbash) — Composable LIFO EXIT cleanup stack with INT/TERM signal forwarding.
@@ -210,6 +210,19 @@ ctrl_fp_bind_port "fp1" "FaderPort"
 #### ctrl_fp_keepalive_usb_out
 
 Keep PipeWire's USB-MIDI OUT stream awake for `<dev_id>` by linking `Midi Through Port-0` to its playback port.
+Required so FaderPort LEDs, motor fader, and Native Mode SysEx initialization work reliably
+whether Carla (host) is open or closed:
+- On cold USB power-up, the PreSonus FaderPort Classic V1 boots into HUI mode (`Write` LED lit)
+and ignores button/fader/pan events (emitting only CC 15 / CC 47 capacitive touch) until it
+receives the Native Mode wake-up sequence (`91 00 64` + SysEx `F0 00 01 06 02 01 01 F7`).
+- Under PipeWire, `Midi-Bridge:FaderPort MIDI 1 (playback)` leaves the underlying `snd-usb-audio`
+USB-MIDI OUT URB stream closed (silently dropping outbound ALSA sequencer traffic) until at
+least one PipeWire MIDI capture port is linked to it.
+- PipeWire's `Midi-Bridge` ignores ALSA ports tagged `PORT_TYPE_APPLICATION`, so `fob-out.py`
+exposes a silent `PORT_TYPE_MIDI_GENERIC` port (`fob-keepalive`) whose link keeps the USB-MIDI
+OUT endpoint open continuously without leaked Carla CCs or kernel modprobe tweaks.
+- Note: holding `Stop` ~2s -> `Output` enters Ableton LIVE/MCU mode (different note numbers);
+holding `Stop` ~2s -> `Undo` exits back to normal mode.
 
 ##### Arguments
 
@@ -366,15 +379,6 @@ Native Mode initialization (`ctrl_init`), full 5-parameter state synchronization
 
 <a id="libaudiopwbash"></a>
 
-## lib/audio/pw.bash
-
-Zero-subshell PipeWire & WirePlumber node, port, and metadata helpers.
-
-### Overview
-
-Queries and links PipeWire audio/MIDI nodes and ports via `pw-cli`, `pw-link`,
-`pw-metadata`, and `wpctl` using pure-Bash stream parsing without `grep`/`awk`/`sed` forks.
-
 ### Index
 
 * [get_hardware_sink_id](#get-hardware-sink-id)
@@ -407,6 +411,7 @@ Resolve the PipeWire node ID of the first hardware `Audio/Sink` matching an opti
 #### carla_check_port
 
 Check whether `Carla:events-in` is active and ensure `Midi-Bridge:Midi Through Port-0 (capture)` is linked.
+Uses `pw-link -i` because `port.alias` vs `port.name` in `pw-cli ls Port` varies across PipeWire versions.
 
 ##### Exit codes
 
@@ -517,9 +522,12 @@ Stream-aware, theme-adaptive structured diagnostic logging for LibSH.
 ### Overview
 
 Provides zero-subshell diagnostic logging (`msg_info`, `msg_warn`, `msg_error`,
-`msg_debug`, `msg_cmd`), usage formatting (`msg_usage`), plain output (`msg_text`),
-and clean fatal termination (`msg_fatal`). Automatically resolves dark/light
-ANSI themes via `MSG_THEME` or `COLORFGBG` and respects `NO_COLOR` and `FORCE_COLOR`.
+`msg_debug`, `msg_cmd`) with consistent 7-column prefix alignment, usage
+formatting (`msg_usage`), plain output (`msg_text`), and clean fatal termination
+(`msg_fatal -e <0-255>`). Resolves dark/light 16-color ANSI themes via
+`MSG_THEME` ("light"|"dark") > `COLORFGBG` > "dark", and color activation via
+`FORCE_COLOR=1` > `NO_COLOR` > stream-aware TTY checks (fd 2 for diagnostics,
+fd 1 for `msg_usage`).
 
 ### Index
 
@@ -756,7 +764,18 @@ code, and forwards `INT` (130) and `TERM` (143) signals through the stack.
 
 ### Index
 
+* [trap_init](#trap-init)
 * [trap_on_exit](#trap-on-exit)
+
+<a id="trap-init"></a>
+
+#### trap_init
+
+Install unified `EXIT`, `INT`, and `TERM` traps once (called automatically by `trap_on_exit`).
+
+##### Exit codes
+
+* **0**: Always succeeds.
 
 <a id="trap-on-exit"></a>
 
@@ -853,8 +872,8 @@ Atomic file-backed state persistence (designed for `/dev/shm` or tmpfs).
 ### Overview
 
 Provides lightweight key-free state file helpers (`shm_state_get` and `shm_state_set`)
-using temporary file creation and atomic rename so concurrent readers never
-observe half-written state files.
+with zero subshells on normal reads, using temporary file creation and atomic
+rename so concurrent readers never observe half-written state files.
 
 ### Index
 
@@ -865,7 +884,8 @@ observe half-written state files.
 
 #### shm_state_get
 
-Read a state file into a caller nameref variable, initializing with a default if missing or empty.
+Read a state file into a caller nameref variable with zero subshells on normal reads,
+initializing with a default value if the file is missing or empty.
 
 ##### Example
 
@@ -892,7 +912,7 @@ shm_state_get current_vol "/dev/shm/zudio.vol" "0.75"
 
 #### shm_state_set
 
-Atomically write a value to a state file via temp-file rename.
+Atomically write a value to a state file via temp-file rename (safe for concurrent readers in tmpfs).
 
 ##### Example
 

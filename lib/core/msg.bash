@@ -6,25 +6,12 @@
 # @brief Stream-aware, theme-adaptive structured diagnostic logging for LibSH.
 # @description
 #   Provides zero-subshell diagnostic logging (`msg_info`, `msg_warn`, `msg_error`,
-#   `msg_debug`, `msg_cmd`), usage formatting (`msg_usage`), plain output (`msg_text`),
-#   and clean fatal termination (`msg_fatal`). Automatically resolves dark/light
-#   ANSI themes via `MSG_THEME` or `COLORFGBG` and respects `NO_COLOR` and `FORCE_COLOR`.
-
-# LibSH core/msg - output messages:
-#  - text, usage, cmd, debug, info, warn, error, fatal
-#
-# Optional -e <exit_code> (0-255) as first arg of msg_fatal.
-#
-# Key design properties:
-#  - Zero subshells: _msg_fmt writes directly to _MSG_OUT instead of $(...).
-#  - Clean namespace: _MSG_THEME is unset immediately after setting readonly
-#    color constants to minimize caller namespace pollution.
-#  - Robust msg_fatal -e <exit_code> parsing with shift guarding and integer validation.
-#  - Pure 16-color ANSI palette with "dark" (default) and "light" themes.
-#  - Theme resolution: MSG_THEME ("light"|"dark") > COLORFGBG fallback > "dark".
-#  - Color resolution: FORCE_COLOR=1 > NO_COLOR (non-empty) > interactive TTY check.
-#  - Stream-aware TTY checks (fd 2 for diagnostics, fd 1 for msg_usage).
-#  - Consistent 7-column prefix alignment across all diagnostic levels.
+#   `msg_debug`, `msg_cmd`) with consistent 7-column prefix alignment, usage
+#   formatting (`msg_usage`), plain output (`msg_text`), and clean fatal termination
+#   (`msg_fatal -e <0-255>`). Resolves dark/light 16-color ANSI themes via
+#   `MSG_THEME` ("light"|"dark") > `COLORFGBG` > "dark", and color activation via
+#   `FORCE_COLOR=1` > `NO_COLOR` > stream-aware TTY checks (fd 2 for diagnostics,
+#   fd 1 for `msg_usage`).
 
 libsh guard && return 0
 [[ -v CORE_MSG_VERSION ]] || readonly CORE_MSG_VERSION="0.1.0"

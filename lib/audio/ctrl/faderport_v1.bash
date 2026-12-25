@@ -110,32 +110,20 @@ ctrl_fp_bind_port() {
 	_fp_port["$dev_id"]="$port"
 }
 
-# Keep PipeWire's USB-MIDI OUT stream awake for <dev_id>
-#
-# We're now in transition to a clean host <> fob <> surface architecture.
-# TODO: once transition is done, the following comment may better live elsewhere.
-#
-# This is so FaderPort LEDs, motor fader, and Native Mode SysEx initialization
-# work reliably whether Carla (host) is open or closed.
-#
-# Why this is required (PipeWire Midi-Bridge + FaderPort Classic V1 behavior):
-#   1. On cold USB power-up, the PreSonus FaderPort Classic V1 always boots into
-#      HUI mode (`Write` LED lit) and ignores button/fader/pan events (emitting
-#      only CC 15 / CC 47 capacitive touch) until it receives the Native Mode
-#      wake-up sequence (`91 00 64` + SysEx `F0 00 01 06 02 01 01 F7`).
-#   2. Under PipeWire, `Midi-Bridge:FaderPort MIDI 1 (playback)` leaves the
-#      underlying `snd-usb-audio` USB-MIDI OUT URB stream closed (silently
-#      dropping all outbound ALSA sequencer traffic to `24:0`) until at least
-#      one PipeWire MIDI capture port is linked to it.
-#   3. PipeWire's `Midi-Bridge` ignores ALSA ports tagged `PORT_TYPE_APPLICATION`,
-#      so `fob-out.py` exposes a silent `PORT_TYPE_MIDI_GENERIC` port named
-#      `fob-keepalive` (`Midi-Bridge:fob-keepalive (capture)`). Linking it to
-#      `Midi-Bridge:FaderPort MIDI 1 (playback)` keeps the USB-MIDI OUT endpoint
-#      open continuously with zero leaked Carla CCs and zero kernel modprobe
-#      tweaks. (Note: holding `Stop` ~2s -> `Output` enters Ableton LIVE/MCU
-#      mode, which uses different note numbers; `Stop` ~2s -> `Undo` exits it.)
-
 # @description Keep PipeWire's USB-MIDI OUT stream awake for `<dev_id>` by linking `Midi Through Port-0` to its playback port.
+#   Required so FaderPort LEDs, motor fader, and Native Mode SysEx initialization work reliably
+#   whether Carla (host) is open or closed:
+#   - On cold USB power-up, the PreSonus FaderPort Classic V1 boots into HUI mode (`Write` LED lit)
+#     and ignores button/fader/pan events (emitting only CC 15 / CC 47 capacitive touch) until it
+#     receives the Native Mode wake-up sequence (`91 00 64` + SysEx `F0 00 01 06 02 01 01 F7`).
+#   - Under PipeWire, `Midi-Bridge:FaderPort MIDI 1 (playback)` leaves the underlying `snd-usb-audio`
+#     USB-MIDI OUT URB stream closed (silently dropping outbound ALSA sequencer traffic) until at
+#     least one PipeWire MIDI capture port is linked to it.
+#   - PipeWire's `Midi-Bridge` ignores ALSA ports tagged `PORT_TYPE_APPLICATION`, so `fob-out.py`
+#     exposes a silent `PORT_TYPE_MIDI_GENERIC` port (`fob-keepalive`) whose link keeps the USB-MIDI
+#     OUT endpoint open continuously without leaked Carla CCs or kernel modprobe tweaks.
+#   - Note: holding `Stop` ~2s -> `Output` enters Ableton LIVE/MCU mode (different note numbers);
+#     holding `Stop` ~2s -> `Undo` exits back to normal mode.
 #
 # @arg $1 string Surface instance ID (e.g. `fp1`).
 # @exitcode 0 Always succeeds.
