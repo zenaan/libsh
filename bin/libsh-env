@@ -97,7 +97,14 @@
 #        to load (skipped for `none`). WARNING: Normally not needed, use
 #        `libsh_env_post_load()` to customize LIBSH_PATH!
 
-LIBSH_ENV_VERSION="0.6.9"
+# Why bin/libsh-env Must NOT Have Top-Level set -euo pipefail:
+# bin/libsh-env is designed to be sourced inside interactive ~/.bashrc shells.
+# Just like libsh.bash (tests/test_interactive.bash Test 5), putting set -euo pipefail at the
+# top level of a sourced file leaks errexit (-e) and nounset (-u) into the user's interactive
+# shell, causing the terminal to close whenever any interactive command returns non-zero or an
+# unset variable is referenced.
+
+LIBSH_ENV_VERSION="0.6.10"
 
 _libsh_env_usage() {
 	command cat >&2 <<'EOF'
@@ -501,15 +508,32 @@ _libsh_env_git_suffix() {
 # Load or switch LibSH environment for a given mode
 _libsh_env_load() {
 	local quiet=0
+	local -a args=()
 	while (( $# > 0 )); do
 		case "$1" in
 			-q|--quiet) quiet=1; shift ;;
-			--)         shift; break ;;
-			*)          break ;;
+			--)         shift; args+=("$@"); break ;;
+			-*)
+				if [[ -d "$1" ]]; then
+					args+=("$1")
+					shift
+				else
+					builtin printf 'FATAL: libsh-env load: unknown option "%s"\n' "$1" >&2
+					_libsh_env_usage
+					return 1
+				fi
+				;;
+			*) args+=("$1"); shift ;;
 		esac
 	done
 
-	local mode="${1:-auto}"
+	if (( ${#args[@]} > 1 )); then
+		builtin printf 'FATAL: libsh-env load: expected at most one mode or directory, got %d\n' "${#args[@]}" >&2
+		_libsh_env_usage
+		return 1
+	fi
+
+	local mode="${args[0]:-auto}"
 
 	if [[ "$mode" == "none" ]]; then
 		_libsh_env_unload
@@ -593,55 +617,99 @@ _libsh_env_load() {
 
 # Handle `libsh-env init [-q|--quiet] [default_mode]`
 _libsh_env_init() {
-	local quiet=0 init_fallback="auto" init_mode=""
+	local quiet=0 init_fallback="auto" init_mode="" source_note=""
+	local -a args=()
 	while (( $# > 0 )); do
 		case "$1" in
 			-q|--quiet) quiet=1; shift ;;
-			--)         shift; break ;;
+			--)         shift; args+=("$@"); break ;;
 			-*)
 				builtin printf 'FATAL: libsh-env init: unknown option "%s"\n' "$1" >&2
 				_libsh_env_usage
 				return 1
 				;;
-			*)          break ;;
+			*) args+=("$1"); shift ;;
 		esac
 	done
 
-	if (( $# > 1 )); then
-		builtin printf 'FATAL: libsh-env init: expected at most one default mode, got %d\n' "$#" >&2
+	if (( ${#args[@]} > 1 )); then
+		builtin printf 'FATAL: libsh-env init: expected at most one default mode, got %d\n' "${#args[@]}" >&2
 		_libsh_env_usage
 		return 1
 	fi
 
-	(( $# == 1 )) && init_fallback="$1"
-	init_mode="$(_libsh_env_default_mode "$init_fallback")"
+	(( ${#args[@]} == 1 )) && init_fallback="${args[0]}"
+
+	local state_file="" saved=""
+	state_file="$(_libsh_env_state_file)"
+	if [[ -r "$state_file" ]]; then
+		IFS= builtin read -r saved < "$state_file" || true
+	fi
+
+	if [[ -n "${LIBSH_MODE:-}" ]]; then
+		init_mode="$LIBSH_MODE"
+		source_note="inherited LIBSH_MODE env (${LIBSH_MODE})"
+	elif [[ -n "$saved" ]]; then
+		init_mode="$saved"
+		source_note="saved state (${state_file}: ${saved})"
+	else
+		init_mode="$init_fallback"
+		source_note="fallback default (${init_fallback}; no LIBSH_MODE env or saved state)"
+	fi
+
+	if (( ! quiet )); then
+		builtin printf 'INFO:  libsh-env init: resolved startup mode "%s" from %s\n' \
+			"$init_mode" "$source_note" >&2
+		if [[ -n "$init_fallback" && "$init_mode" != "$init_fallback" ]]; then
+			builtin printf 'INFO:  libsh-env init: ignoring fallback "%s" because higher-priority state exists (to switch modes, run: libsh-env load %s)\n' \
+				"$init_fallback" "$init_fallback" >&2
+		fi
+	fi
+
 	if [[ "$init_mode" != "none" ]]; then
-		_libsh_env_load --quiet "$init_mode"
+		if (( quiet )); then
+			_libsh_env_load --quiet "$init_mode"
+		else
+			_libsh_env_load "$init_mode"
+		fi
 	else
 		export LIBSH_MODE="none"
-		(( quiet )) || builtin printf 'INFO:  libsh-env: mode is "none" (run '\''libsh-env [load] <mode>'\'' to load LibSH)\n' >&2
+		if (( ! quiet )); then
+			builtin printf 'INFO:  libsh-env init: leaving LibSH unloaded (LIBSH_MODE=none; saved state untouched)\n' >&2
+			builtin printf 'INFO:  libsh-env init: to load LibSH now and persist a mode, run: libsh-env load <mode> (e.g. auto, dev, local, <dir>)\n' >&2
+		fi
 	fi
 }
-
 
 # Re-source bin/libsh-env in-place from the active or specified target without setting LIBSH_DIRTY
 _libsh_env_upgrade() {
 	local force=0 quiet=0
+	local -a args=()
 	while (( $# > 0 )); do
 		case "$1" in
 			-f|--force) force=1; shift ;;
 			-q|--quiet) quiet=1; shift ;;
-			help|--help|-h) _libsh_env_usage; return 0 ;;
-			--) shift; break ;;
+			--)         shift; args+=("$@"); break ;;
 			-*)
-				builtin printf 'FATAL: libsh-env upgrade: unknown option "%s"\n' "$1" >&2
-				return 1
+				if [[ -d "$1" ]]; then
+					args+=("$1")
+					shift
+				else
+					builtin printf 'FATAL: libsh-env upgrade: unknown option "%s"\n' "$1" >&2
+					return 1
+				fi
 				;;
-			*) break ;;
+			*) args+=("$1"); shift ;;
 		esac
 	done
 
-	local target_mode="${1:-}"
+	if (( ${#args[@]} > 1 )); then
+		builtin printf 'FATAL: libsh-env upgrade: expected at most one target mode or directory, got %d\n' "${#args[@]}" >&2
+		_libsh_env_usage
+		return 1
+	fi
+
+	local target_mode="${args[0]:-}"
 	local target_dir=""
 
 	if [[ -n "$target_mode" ]]; then

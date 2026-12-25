@@ -26,7 +26,7 @@ if [[ ! -r "$LIBSH_ENV_SCRIPT" ]]; then
 	exit 1
 fi
 
-EXPECTED_LIBSH_ENV_VERSION="0.6.9"
+EXPECTED_LIBSH_ENV_VERSION="0.6.10"
 
 # Helper: create a minimal valid LibSH tree (libsh.bash + lib/)
 make_mock_libsh() {
@@ -329,7 +329,7 @@ STATE_FILE="$STATE_HOME/.local/state/libsh/mode"
 
 # 13a. Fresh `init` (no env, no state file) defaults to `auto` -> `local`
 out="$(run_env_subshell "$STATE_HOME" "$STATE_HOME" <<'EOF'
-	libsh-env init
+	libsh-env init -q
 	printf "%s|%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}" "${LIBSH_DIRTY:-0}"
 EOF
 )"
@@ -342,7 +342,7 @@ EOF
 assert_eq "13b-1. load dir writes mode to XDG state file" "dir" "$(cat "$STATE_FILE")"
 
 out="$(run_env_subshell "$STATE_HOME" "$CUSTOM_TREE/sub" <<'EOF'
-	libsh-env init
+	libsh-env init -q
 	printf "%s|%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}" "${LIBSH_DIRTY:-0}"
 EOF
 )"
@@ -389,7 +389,7 @@ mkdir -p "$FRESH_INIT_HOME/.local/share"
 ln -s "$LOCAL_TREE" "$FRESH_INIT_HOME/.local/share/libsh"
 
 out="$(run_env_subshell "$FRESH_INIT_HOME" "$GIT_TREE/sub/dir" <<'EOF'
-	libsh-env init local
+	libsh-env init -q local
 	printf "%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}"
 EOF
 )"
@@ -401,7 +401,7 @@ assert_eq "13e. fresh libsh-env init <default> uses preferred default over auto"
 out="$(run_env_subshell "$FRESH_INIT_HOME" "$GIT_TREE/sub/dir" <<'EOF'
 	libsh-env load -q dev >/dev/null 2>&1
 	unset LIBSH_MODE LIBSH_HOME LIBSH_PATH _LIBSH_CORE_LOADED
-	libsh-env init local
+	libsh-env init -q local
 	printf "%s|%s" "${LIBSH_MODE:-}" "${LIBSH_HOME:-}"
 EOF
 )"
@@ -426,9 +426,10 @@ err_init_none="$(run_env_subshell "$STATE_HOME" "$CUSTOM_TREE/sub" 2>&1 >/dev/nu
 	libsh-env init
 EOF
 )"
-assert_eq "13h. interactive libsh-env init without -q prints INFO hint when mode is none" \
-	"INFO:  libsh-env: mode is \"none\" (run 'libsh-env [load] <mode>' to load LibSH)" \
-	"$err_init_none"
+assert_contains "13h-1. interactive libsh-env init without -q reports leaving LibSH unloaded" \
+	"INFO:  libsh-env init: leaving LibSH unloaded (LIBSH_MODE=none; saved state untouched)" "$err_init_none"
+assert_contains "13h-2. interactive libsh-env init without -q hints libsh-env load <mode>" \
+	"INFO:  libsh-env init: to load LibSH now and persist a mode, run: libsh-env load <mode>" "$err_init_none"
 
 # ---------------------------------------------------------------------------
 # Test 14: Top-level shorthand `libsh-env <mode|.|dir>` (without explicit `load`)
@@ -797,6 +798,32 @@ assert_contains "18c. libsh-env init --help prints init usage" "Usage: libsh-env
 
 out_env_ver="$(bash -c '. "'"$REPO_ROOT"'/bin/libsh-env"; libsh-env version')"
 assert_eq "18d. libsh-env version prints expected version cleanly" "$EXPECTED_LIBSH_ENV_VERSION" "$out_env_ver"
+
+# ---------------------------------------------------------------------------
+# Test 19: Non-quiet `libsh-env init` explains resolution precedence and hints `load`
+# ---------------------------------------------------------------------------
+out_init_explain="$(LIBSH_MODE=dev bash -c '. "'"$REPO_ROOT"'/bin/libsh-env"; libsh-env init none' 2>&1)"
+assert_contains "19a. non-quiet init reports resolved source" \
+	'resolved startup mode "dev" from inherited LIBSH_MODE env' "$out_init_explain"
+assert_contains "19b. non-quiet init explains ignored fallback and hints libsh-env load" \
+	'to switch modes, run: libsh-env load none' "$out_init_explain"
+
+# ---------------------------------------------------------------------------
+# Test 20: Position-independent `-q|--quiet` and `-f|--force` in `load`, `init`, and `upgrade`
+# ---------------------------------------------------------------------------
+pos_state="$(mktemp -d)"
+out_env_pos="$(XDG_STATE_HOME="$pos_state" env -u LIBSH_MODE -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY bash -s -- "$REPO_ROOT" <<'EOF' 2>&1
+	set -euo pipefail
+	. "$1/bin/libsh-env"
+	libsh-env init none -q
+	libsh-env load dev -q
+	libsh-env upgrade dev -f -q
+	printf 'POS_MODE=%s\n' "${LIBSH_MODE:-unset}"
+EOF
+)"
+rm -rf -- "$pos_state"
+assert_eq "20. init, load, and upgrade accept trailing -q and -f flags silently" \
+	"POS_MODE=dev" "$out_env_pos"
 
 # ---------------------------------------------------------------------------
 test_summary
