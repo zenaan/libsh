@@ -39,6 +39,7 @@ unset _libsh_etc_dir
 if [[ -n "$_libsh_env_bin" ]]; then
 	# shellcheck source=/dev/null
 	. "$_libsh_env_bin"                 # load LibSH environment manager
+	# declare environment hooks (if you use them) prior to sourcing this file:
 	#libsh_env_post_load() { ...; }     # post load hook - customize LIBSH_PATH, custom env
 	#libsh_env_post_unload() { ...; }   # post unload hook - clean up custom env
 	#libsh_env_pre_load() { ...; }      # pre LibSH load hook

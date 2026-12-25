@@ -61,52 +61,50 @@ libsh install core
 libsh install all
 ```
 
-*(Supports `--prefix /opt/libsh`, `--destdir`, `-f|--force`, `-n|--dry-run`, and `libsh uninstall`. The install manifest tracks # libsh-env:, `# version:` and `# components:` headers to report fresh installs, upgrades, and component changes, and requires `-f|--force` before downgrading; see [docs/reference.md](docs/reference.md) for full options).*
+*(Supports `--prefix /opt/libsh`, `--destdir`, `-f|--force`, `-n|--dry-run`, and `libsh uninstall`. The install manifest tracks `# libsh-env:` (environment manager version), `# version:` (LibSH version) and `# components:` headers to report fresh installs, upgrades, and component changes, and requires `-f|--force` before downgrading; see [docs/reference.md](docs/reference.md) for full options).*
 
 ---
 
 ## Shell Setup (`~/.bashrc` / `~/.profile`)
 
-One-liners to load LibSH in `.bashrc`:
+Optional lifecycle hooks (not invoked if you don't use `libsh-env`):
 
 ```bash
-# Optionally customize LIBSH_PATH (add before loading LibSH!):
-#libsh_env_post_load()     { export LIBSH_PATH="$HOME/dev/my-modules:$LIBSH_PATH"; MYVAR=1; }
-#libsh_env_post_unload()   { unset MYVAR; }
-# Optionally customize LIBSH_PATH _before_ LibSH is loaded!:
-#libsh_env_pre_load()      { export LIBSH_PATH="$HOME/dev/my-modules:$2/lib"; }
+# Optional lifecycle hooks (only invoked when using `libsh-env`):
+#libsh_env_post_load()     { export LIBSH_PATH="$HOME/dev/my-modules:$LIBSH_PATH"; MYVAR=1; }   # use
+#libsh_env_post_unload()   { unset MYVAR; }   # clean up custom env on unload/switch
+# Optionally customize LIBSH_PATH _before_ LibSH is loaded (don't use it!):
+#libsh_env_pre_load()      { export LIBSH_PATH="$HOME/dev/my-modules:/.$2/lib"; }   # don't use!
+```
 
+One-liners to load LibSH (via `libsh-env`) in `.bashrc`:
+
+```bash
 # Choose 1:
-[[ -r "$HOME/.local/share/libsh/etc/libsh.bashrc" ]] && { . "$HOME/.local/share/libsh/etc/libsh.bashrc"; }
+[[ -r "$HOME/.local/share/libsh/etc/libsh.bashrc" ]] && { . "$HOME/.local/share/libsh/etc/libsh.bashrc"; }   # robust version
 . ~/.local/share/libsh/etc/libsh.bashrc   # Installed to ~/.local, just load it thanks
 . ~/dev/libsh/etc/libsh.bashrc            # Repo at ~/dev/libsh, just load it thanks
 ```
 
-Longer alternative if you prefer managing `LIBSH_NO_AUTO` directly:
+Alternative if you prefer invoking `bin/libsh-env` directly (without sourcing `etc/libsh.bashrc`):
 
 ```bash
-# post load hook - customize LIBSH_PATH, and add custom env:
-#libsh_env_post_load() { export LIBSH_PATH="$HOME/dev/my-modules:$LIBSH_PATH"; }
-
-# post unload hook - clean up custom env:
-#libsh_env_post_unload() { ...; }
-
-# pre load hook (modify LIBSH_PATH and/or LIBSH_HOME _before_ LibSH is loaded):
-#libsh_env_pre_load() { export LIBSH_PATH="$HOME/dev/my-modules:$2/lib"; }
-
-# Load installed LibSH in normal interactive shells (unless LIBSH_NO_AUTO=1)
-LIBSH_INSTALL="$HOME/.local/share/libsh/libsh.bash"
-if [[ -z "${LIBSH_NO_AUTO:-}" && -r "$LIBSH_INSTALL" ]]; then
-	. "$LIBSH_INSTALL"
+if [[ -r "$HOME/.local/bin/libsh-env" ]]; then
+	. "$HOME/.local/bin/libsh-env"
+	libsh-env init -q "$@"
 fi
+```
 
+Add optional `cleanshell` aliases to `.bashrc`:
+
+```bash
 # Open a fresh, completely clean sub-shell with no preloaded LibSH (without altering saved state):
 alias cleanshell='env -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY LIBSH_MODE=none bash'
 # Replace the current shell process with a clean shell:
 alias cleanshell-replace='exec env -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY LIBSH_MODE=none bash'
 ```
 
-See `{libsh_dir}/etc/libsh.bashrc-verbose` for alternative versions with some explanations.
+See `{libsh_dir/}etc/libsh.bashrc-verbose` for alternative versions with some explanations.
 
 ### How `LIBSH_HOME` and `LIBSH_PATH` Work
 * **Automatic detection & export:** Loading `libsh.bash` (e.g via `libsh-env` bootstrap) automatically resolves `LIBSH_HOME` to the physical directory containing `libsh.bash`, initializes `LIBSH_PATH="$LIBSH_HOME/lib"`, and **exports both** into your environment.

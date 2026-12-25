@@ -3,12 +3,16 @@
 # shellcheck shell=bash
 
 
-# A. To customize LIBSH_PATH or environment variables, define hook functions in ~/.bashrc
-#    before sourcing `{libsh_dir}/etc/libsh.bashrc` (or before calling `libsh-env init`):
+# A. To customize LIBSH_PATH or environment variables when using `libsh-env`
+#    (e.g. via `{libsh_dir/}etc/libsh.bashrc`), define hook functions in ~/.bashrc
+#    before either a) sourcing `etc/libsh.bashrc` or b) calling `libsh-env init`;
+#    (these hooks are called by `libsh-env`, not when sourcing `libsh.bash` directly):
 #
 #    libsh_env_post_load()   { export LIBSH_PATH="$HOME/dev/my-modules:$LIBSH_PATH"; MYVAR=1; }
 #    libsh_env_post_unload() { unset MYVAR; }
 #    libsh_env_pre_load()    { export LIBSH_PATH="$HOME/dev/my-modules:$2/lib"; }
+#
+#	 NOTICE: The `libsh_env_*` hooks are only invoked by `libsh-env`, not standalone `libsh.bash`.
 
 
 # Examples - pick one below (`libsh-env` is not useful for scripts.)
