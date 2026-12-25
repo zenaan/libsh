@@ -26,7 +26,7 @@ if [[ ! -r "$LIBSH_ENV_SCRIPT" ]]; then
 	exit 1
 fi
 
-EXPECTED_LIBSH_ENV_VERSION="0.6.8"
+EXPECTED_LIBSH_ENV_VERSION="0.6.9"
 
 # Helper: create a minimal valid LibSH tree (libsh.bash + lib/)
 make_mock_libsh() {
@@ -500,12 +500,12 @@ else
 fi
 
 # 14e. `libsh-env load help` prints usage and exits 0
-err_load_help="$(run_env_subshell "$FAKE_HOME" "$FAKE_HOME" 2>&1 >/dev/null <<'EOF'
+err_load_help="$(run_env_subshell "$FAKE_HOME" "$FAKE_HOME" <<'EOF'
 	libsh-env load help
 EOF
 )"
 case "$err_load_help" in
-	*"Usage:"*"libsh-env [load]"*)
+	*"Usage: libsh-env [load]"*)
 		test_pass "14e. libsh-env load help prints usage and exits 0"
 		;;
 	*)
@@ -786,6 +786,17 @@ EOF
 assert_eq "17. __libsh_env_complete delegates directory completion to readline dirnames/filenames at cword 2 and 4" \
 	"c2=empty|c4=empty" \
 	"$out"
+
+# ---------------------------------------------------------------------------
+# Test 18: Subcommand-specific, position-independent help & version
+# ---------------------------------------------------------------------------
+out_env_help="$(bash -c '. "'"$REPO_ROOT"'/bin/libsh-env"; libsh-env load help; libsh-env upgrade -f -h; libsh-env init --help')"
+assert_contains "18a. libsh-env load help prints load usage" "Usage: libsh-env [load]" "$out_env_help"
+assert_contains "18b. libsh-env upgrade -f -h prints upgrade usage" "Usage: libsh-env upgrade|reload" "$out_env_help"
+assert_contains "18c. libsh-env init --help prints init usage" "Usage: libsh-env init" "$out_env_help"
+
+out_env_ver="$(bash -c '. "'"$REPO_ROOT"'/bin/libsh-env"; libsh-env version')"
+assert_eq "18d. libsh-env version prints expected version cleanly" "$EXPECTED_LIBSH_ENV_VERSION" "$out_env_ver"
 
 # ---------------------------------------------------------------------------
 test_summary

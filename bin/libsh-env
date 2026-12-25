@@ -97,7 +97,7 @@
 #        to load (skipped for `none`). WARNING: Normally not needed, use
 #        `libsh_env_post_load()` to customize LIBSH_PATH!
 
-LIBSH_ENV_VERSION="0.6.8"
+LIBSH_ENV_VERSION="0.6.9"
 
 _libsh_env_usage() {
 	command cat >&2 <<'EOF'
@@ -128,6 +128,93 @@ Modes: (mode is persisted so new shells/terminal tabs start with the chosen mode
 EOF
 }
 
+# Return 0 if `help`, `-h`, or `--help` appears anywhere before `--`.
+_libsh_env_has_help() {
+	local arg=""
+	for arg in "$@"; do
+		[[ "$arg" == "--" ]] && return 1
+		case "$arg" in
+			help|-h|--help) return 0 ;;
+		esac
+	done
+	return 1
+}
+
+# Print detailed help for a specific libsh-env subcommand to stdout.
+_libsh_env_subcmd_help() {
+	case "${1:-}" in
+		load|auto|dev|local|opt|usr|dir)
+			builtin printf '%s\n' \
+				"Usage: libsh-env [load] [-q|--quiet] [auto|dev|local|opt|usr|dir|<dir>]" \
+				"" \
+				"Load or switch the active LibSH environment and persist LIBSH_MODE for future shells." \
+				"" \
+				"Modes:" \
+				"  auto     Load from current Git checkout if inside one, else local -> opt -> usr (default)" \
+				"  dev      Load from current Git checkout (via git rev-parse --show-toplevel)" \
+				"  local    Load from ~/.local/share/libsh" \
+				"  opt      Load from /opt/libsh" \
+				"  usr      Load from /usr/local/share/libsh or /usr/share/libsh" \
+				"  dir      Walk up from PWD to find LibSH; sets matching standard mode or LIBSH_MODE=dir" \
+				"  <dir>    Resolve custom directory/prefix (e.g. '.' or '/opt') to canonical LibSH root" \
+				"" \
+				"Options:" \
+				"  -q, --quiet         Suppress informational status output" \
+				"  -h, --help, help    Show this subcommand help"
+			;;
+		init)
+			builtin printf '%s\n' \
+				"Usage: libsh-env init [-q|--quiet] [default_mode]" \
+				"" \
+				"Restore saved LIBSH_MODE (or fall back to [default_mode], default: auto) on shell startup." \
+				"" \
+				"Precedence: LIBSH_MODE env -> XDG state file -> [default_mode] -> auto" \
+				"" \
+				"Options:" \
+				"  -q, --quiet         Suppress informational hint when resolved mode is 'none'" \
+				"  -h, --help, help    Show this subcommand help"
+			;;
+		upgrade|reload)
+			builtin printf '%s\n' \
+				"Usage: libsh-env upgrade|reload [-f|--force] [-q|--quiet] [mode|dir]" \
+				"" \
+				"Re-source bin/libsh-env in-place from the active or specified target without setting LIBSH_DIRTY=1." \
+				"" \
+				"Options:" \
+				"  -f, --force         Allow downgrading or re-sourcing the same version" \
+				"  -q, --quiet         Suppress informational status output" \
+				"  -h, --help, help    Show this subcommand help"
+			;;
+		unload|none|clean)
+			builtin printf '%s\n' \
+				"Usage: libsh-env unload|none|clean" \
+				"" \
+				"Unload active LibSH core state/completions and persist LIBSH_MODE=none (exports LIBSH_DIRTY=1 if loaded)."
+			;;
+		status)
+			builtin printf '%s\n' \
+				"Usage: libsh-env status" \
+				"" \
+				"Display active libsh-env version, LIBSH_MODE (plus persisted state), LIBSH_VERSION, paths, and LIBSH_DIRTY."
+			;;
+		env)
+			builtin printf '%s\n' \
+				"Usage: libsh-env env" \
+				"" \
+				"Print machine-readable LIBSH_VERSION, LIBSH_DIRTY, LIBSH_HOME, and LIBSH_PATH KEY=VALUE lines (works un-sourced)."
+			;;
+		version)
+			builtin printf '%s\n' \
+				"Usage: libsh-env version" \
+				"" \
+				"Print the active LIBSH_ENV_VERSION string."
+			;;
+		*)
+			_libsh_env_usage
+			;;
+	esac
+}
+
 _libsh_env_print_env() {
 	builtin printf 'LIBSH_VERSION=%s\n' "${LIBSH_VERSION:-}"
 	builtin printf 'LIBSH_DIRTY=%s\n'   "${LIBSH_DIRTY:-0}"
@@ -139,6 +226,7 @@ _libsh_env_print_env() {
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
 	case "${1:-}" in
 		env)
+			_libsh_env_has_help "${@:2}" && { _libsh_env_subcmd_help env; exit 0; }
 			_libsh_env_print_env
 			exit 0
 			;;
@@ -687,22 +775,24 @@ _libsh_env_upgrade() {
 # @exitcode 0 Subcommand succeeded.
 # @exitcode 1 Unknown subcommand or requested `libsh.bash` target could not be found.
 libsh-env() {
-	local arg=""
-	for arg in "$@"; do
-		[[ "$arg" == "--" ]] && break
-		case "$arg" in
-			help|--help|-h)
-				_libsh_env_usage
-				return 0
-				;;
-			version|--version|-V)
-				builtin printf '%s\n' "$LIBSH_ENV_VERSION"
-				;;
-		esac
-	done
+	case "${1:-}" in
+		help|--help|-h)
+			_libsh_env_usage
+			return 0
+			;;
+		version|--version|-V)
+			builtin printf '%s\n' "$LIBSH_ENV_VERSION"
+			return 0
+			;;
+	esac
 
 	local cmd="${1:-status}"
 	shift || true
+
+	if _libsh_env_has_help "$@"; then
+		_libsh_env_subcmd_help "$cmd"
+		return 0
+	fi
 
 	case "$cmd" in
 		-q|--quiet|auto|dev|local|opt|usr|dir)
