@@ -1381,10 +1381,11 @@ _libsh_parse_doc() {
 						cur_tag=""
 						;;
 					*)
+                        stripped="${stripped#"${stripped%%[![:space:]]*}"}"
 						if [[ "$cur_tag" == "desc" && -n "$stripped" ]]; then
 							_LIBSH_DOC_DESC+="${_LIBSH_DOC_DESC:+ }${stripped}"
 						elif [[ "$cur_tag" == "brief" && -n "$stripped" ]]; then
-							_LIBSH_DOC_BRIEF+=" ${stripped}"
+							_LIBSH_DOC_BRIEF+="${_LIBSH_DOC_BRIEF:+ }${stripped}"
 						fi
 						;;
 				esac
@@ -1422,6 +1423,7 @@ _libsh_parse_doc() {
 						buf_tag=""
 						;;
 					*)
+                        stripped="${stripped#"${stripped%%[![:space:]]*}"}"
 						if [[ "$buf_tag" == "desc" && -n "$stripped" ]]; then
 							buf_desc+="${buf_desc:+ }${stripped}"
 						fi
