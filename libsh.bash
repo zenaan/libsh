@@ -29,7 +29,7 @@ fi
 # Guard against double sourcing
 [[ -n "${_LIBSH_CORE_LOADED:-}" ]] && return 0
 _LIBSH_CORE_LOADED=1
-LIBSH_VERSION="0.4.8"
+LIBSH_VERSION="0.4.9"
 _LIBSH_CORE_MTIME="$(command date -u -r "${BASH_SOURCE[0]}" +%s 2>/dev/null || builtin printf '0')"
 
 # Resolve the canonical physical file path (directory + filename) into a nameref variable.
