@@ -261,25 +261,35 @@ unset LIBSH_PATH
 
 printf 'Running libsh end-to-end test suite...\n'
 
+# ---------------------------------------------------------------------------
 # Test 1: Direct execution from project root
+# ---------------------------------------------------------------------------
 out="$("$SANDBOX/proj/bin/app.bash" 2>&1)" || true
 assert_contains "1. Direct execution runs cleanly" "plain-stdout-line" "$out"
 
+# ---------------------------------------------------------------------------
 # Test 2: Execution via 'bash app.bash' (no slash in $0 / BASH_SOURCE) from inside bin/
+# ---------------------------------------------------------------------------
 out="$(cd "$SANDBOX/proj/bin" && bash app.bash 2>&1)" || true
 assert_contains "2. 'bash app.bash' without slash works" "plain-stdout-line" "$out"
 
+# ---------------------------------------------------------------------------
 # Test 3: Execution via symlinked binary in another directory
+# ---------------------------------------------------------------------------
 ln -s "$SANDBOX/proj/bin/app.bash" "$SANDBOX/symlinked-app"
 out="$("$SANDBOX/symlinked-app" 2>&1)" || true
 assert_contains "3. Symlinked binary resolves LIBSH_HOME" "plain-stdout-line" "$out"
 
+# ---------------------------------------------------------------------------
 # Test 4: Execution through a symlinked parent directory (both stdout & stderr piped)
+# ---------------------------------------------------------------------------
 ln -s "$SANDBOX/proj" "$SANDBOX/proj-link"
 out="$("$SANDBOX/proj-link/bin/app.bash" 2>&1)" || true
 assert_contains "4. Symlinked parent directory resolves cleanly" "plain-stdout-line" "$out"
 
+# ---------------------------------------------------------------------------
 # Test 5: Deduplication (each module parsed strictly once despite multiple requires + direct source)
+# ---------------------------------------------------------------------------
 assert_contains "5. Modules sourced only once" "AUDIO_LOADS=1 CODEC_LOADS=1" "$out"
 
 # Test 5b: Deeply nested (>1 level) module loading, relative helper, and hierarchical guard
@@ -287,22 +297,30 @@ out="$(TEST_DEEP=1 "$SANDBOX/proj/bin/app.bash" 2>&1)" || true
 assert_contains "5b. Deep (>1 level) module loads with relative helper and guard" \
 	"DEEP=eq:lowpass LOADS=1 GUARD=1" "$out"
 
+# ---------------------------------------------------------------------------
 # Test 6: Non-TTY pipe strips ANSI escape codes automatically
+# ---------------------------------------------------------------------------
 if [[ "$out" == *$'\033'* ]]; then
 	assert_eq "6. Non-TTY output contains no ANSI escapes" "no-ansi" "has-ansi"
 else
 	assert_eq "6. Non-TTY output contains no ANSI escapes" "no-ansi" "no-ansi"
 fi
 
+# ---------------------------------------------------------------------------
 # Test 7: Trailing whitespace stripped when optional args omitted
+# ---------------------------------------------------------------------------
 single_arg_out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , source core/msg; msg_info "OnlyOneArg"' 2>&1)"
 assert_eq "7. No trailing whitespace on single-arg msg_info" "INFO:  OnlyOneArg" "$single_arg_out"
 
+# ---------------------------------------------------------------------------
 # Test 8: LIBSH_PATH lookup (with extensionless request)
+# ---------------------------------------------------------------------------
 out="$(LIBSH_PATH="$SANDBOX/proj/lib:$SANDBOX/ext_lib" TEST_EXT=1 "$SANDBOX/proj/bin/app.bash" 2>&1)" || true
 assert_contains "8. LIBSH_PATH resolves external library" "EXT=hello-from-ext" "$out"
 
+# ---------------------------------------------------------------------------
 # Test 9: Introspection helpers (libsh list loaded & libsh list tree)
+# ---------------------------------------------------------------------------
 out="$(TEST_TREE=1 "$SANDBOX/proj/bin/app.bash" 2>&1)" || true
 assert_contains "9a. libsh list loaded reports 3 loaded modules" "Loaded libraries (3):" "$out"
 assert_contains "9b. Full dependency graph records app -> msg edge" "app.bash -> $SANDBOX/proj/lib/core/msg.bash" "$out"
@@ -353,7 +371,9 @@ assert_eq "9j. libsh ls -0 rejects non-loaded subcommands (tree/paths) with code
 out_pfx_rec="$(LIBSH_HOME="$SANDBOX/proj" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , . core/msg media/audio/dsp/eq; libsh ls -r . media')"
 assert_contains "9h. libsh ls -r . <parent_prefix> includes nested sub-modules under <parent_prefix>" "media/audio/dsp/eq.bash" "$out_pfx_rec"
 
+# ---------------------------------------------------------------------------
 # Test 10: Extensionless .sh POSIX fallback inference (when no .bash exists)
+# ---------------------------------------------------------------------------
 out="$(TEST_POSIX=1 "$SANDBOX/proj/bin/app.bash" 2>&1)" || true
 assert_contains "10. Extensionless source falls back to .sh when no .bash exists" "POSIX=posix-ok" "$out"
 
@@ -362,7 +382,9 @@ out="$(TEST_STEM_WARN=1 "$SANDBOX/proj/bin/app.bash" 2>&1)" || true
 assert_contains "11. Cross-extension stem collision emits warning" "WARN:  libsh skipping" "$out"
 assert_contains "12. Extensionless source prefers .bash over .sh and preserves it" "DUAL=bash-impl" "$out"
 
+# ---------------------------------------------------------------------------
 # Test 13: Interactive module hot-reloading via libsh reload (with libsh guard)
+# ---------------------------------------------------------------------------
 out="$(TEST_RELOAD=1 "$SANDBOX/proj/bin/app.bash" 2>&1)" || true
 assert_contains "13. libsh reload hot-reloads updated function and sets LIBSH_DIRTY=1" "RELOAD=v1->v2 DIRTY=1" "$out"
 
@@ -396,7 +418,9 @@ out="$(TEST_SAME_BASENAME=1 "$SANDBOX/proj/bin/app.bash" 2>&1)" || true
 assert_contains "14. Same-basename modules in different folders both load" "UTILS=core-util+audio-util" "$out"
 assert_contains "15. Hierarchical guard variables set independently" "GUARDS=1,1" "$out"
 
+# ---------------------------------------------------------------------------
 # Test 16: Asset & module path resolution via `libsh locate` (LIBSH_PATH precedence, extensions, --rel, missing)
+# ---------------------------------------------------------------------------
 out="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" TEST_LOCATE=1 "$SANDBOX/proj/bin/app.bash" 2>&1)" || true
 assert_contains "16a. libsh locate respects LIBSH_PATH override order" "LOC_PY=$SANDBOX/ext_lib/audio/fob-out.py" "$out"
 assert_contains "16b. libsh locate resolves extensionless raw assets" "LOC_RAW=$SANDBOX/proj/lib/core/manifest" "$out"
@@ -434,13 +458,17 @@ out_loc_nul="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '
 assert_eq "16l. libsh locate -0 -r -f emits NUL-terminated paths for mapfile -d ''" \
 	"N=2|0=$SANDBOX/proj/lib/audio/utils.bash|1=$SANDBOX/proj/lib/core/utils.bash" "$out_loc_nul"
 
+# ---------------------------------------------------------------------------
 # Test 17: Directory module sourcing (flat & -r|--recurse)
+# ---------------------------------------------------------------------------
 out="$(TEST_DIR_MOD=1 "$SANDBOX/proj/bin/app.bash" 2>&1)" || true
 assert_contains "17a. Flat directory module import loads libraries in folder" "DIR_FLAT=core-util" "$out"
 assert_contains "17b. Recursive module import (-r) traverses subdirectories" "DIR_REC=eq:lowpass" "$out"
 assert_contains "17c. Recursive flag (-r) rejects non-directory library file" "DIR_REC_FILE=failed-cleanly" "$out"
 
+# ---------------------------------------------------------------------------
 # Test 18: Circular dependency detection and load-stack cleanup
+# ---------------------------------------------------------------------------
 cat > "$SANDBOX/proj/lib/alpha.bash" <<'EOF'
 libsh guard && return 0
 libsh source beta
@@ -459,7 +487,9 @@ assert_contains "18b. Reports circular dependency chain" \
 out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh source alpha 2>/dev/null || true; printf "%d:%d:%d" "${#_LIBSH_LOADING[@]}" "${#_LIBSH_LOAD_STACK[@]}" "${#_LIBSH_LOADED[@]}"')"
 assert_eq "18c. Active load stack and caches stay clean after cycle abort" "0:0:0" "$out"
 
+# ---------------------------------------------------------------------------
 # Test 19: libsh install & uninstall (component selection, DESTDIR, manifest, cleanup)
+# ---------------------------------------------------------------------------
 printf '#!/usr/bin/env bash\nLIBSH_ENV_VERSION="0.6.1"\necho libsh-env-installed-ok\n' > "$SANDBOX/proj/bin/libsh-env"
 chmod +x "$SANDBOX/proj/bin/libsh-env"
 
@@ -529,7 +559,9 @@ bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh uninstall --prefix /opt/libsh -
 assert_eq "19i-bin. Uninstall removes libsh-env binary" "no" "$([[ -e "$SANDBOX/stage/opt/libsh/bin/libsh-env" ]] && echo yes || echo no)"
 assert_eq "19i-dir. Uninstall removes share/libsh directory tree" "no" "$([[ -d "$SANDBOX/stage/opt/libsh/share/libsh" ]] && echo yes || echo no)"
 
+# ---------------------------------------------------------------------------
 # Test 20: `help` and `version` accepted in any position before `--` (while preserving `install`/`uninstall` help)
+# ---------------------------------------------------------------------------
 out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh source --help; , . core/msg -h' 2>&1)"
 assert_contains "20a. libsh source --help prints core usage" "Usage: libsh <.|source|" "$out"
 
@@ -542,7 +574,9 @@ assert_contains "20c. libsh install --help preserves subcommand-specific usage" 
 out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh uninstall --help' 2>&1)"
 assert_contains "20d. libsh uninstall --help preserves subcommand-specific usage" "Usage: libsh uninstall [--prefix DIR]" "$out"
 
+# ---------------------------------------------------------------------------
 # Test 21: `bin/check-libsh` auto-dispatches test paths to `test` mode and non-test paths to `lint` mode
+# ---------------------------------------------------------------------------
 mkdir -p "$SANDBOX/proj/tests"
 cat > "$SANDBOX/proj/tests/test_auto_dispatch.bash" <<'EOF'
 #!/usr/bin/env bash
@@ -581,7 +615,9 @@ if command -v shellcheck >/dev/null 2>&1; then
 	assert_eq "21c. bin/shellcheck passes with 0 warnings on multi-argument 'libsh source a b' imports" "0" "$sc_rc"
 fi
 
+# ---------------------------------------------------------------------------
 # Test 22: `libsh list paths` displays LIBSH_PATH search order, module origins, and shadowed overrides
+# ---------------------------------------------------------------------------
 mkdir -p "$SANDBOX/ext_lib/core"
 cat > "$SANDBOX/ext_lib/core/utils.bash" <<'EOF'
 libsh guard && return 0
@@ -601,7 +637,9 @@ assert_contains "22f. libsh ls paths tree includes dependency graph section" "De
 out_all="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , . core/utils core/msg; libsh ls all')"
 assert_contains "22g. libsh ls all prints loaded, paths, and tree sections" "Loaded libraries (2):" "$out_all"
 
+# ---------------------------------------------------------------------------
 # Test 23: Optional module loading (`-o` | `--optional` | `--if-exists`)
+# ---------------------------------------------------------------------------
 out="$(bash -c '
 	set -euo pipefail
 	. "'"$SANDBOX"'/proj/libsh.bash"
@@ -645,7 +683,9 @@ bash -c '
 ' >/dev/null 2>&1 || rc=$?
 assert_eq "23d. libsh source -o still fails with code 4 when an existing optional file errors on source" "4" "$rc"
 
+# ---------------------------------------------------------------------------
 # Test 24: Structured exit codes (1=usage/args, 2=not found, 3=circular dep, 4=source crash)
+# ---------------------------------------------------------------------------
 rc=0; bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh --unknown-flag' >/dev/null 2>&1 || rc=$?
 assert_eq "24a. Invalid CLI option exits with code 1" "1" "$rc"
 
@@ -658,7 +698,9 @@ assert_eq "24c. Missing asset on locate exits with code 2" "2" "$rc"
 rc=0; bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh reload no/such/module' >/dev/null 2>&1 || rc=$?
 assert_eq "24d. Missing module on reload exits with code 2" "2" "$rc"
 
+# ---------------------------------------------------------------------------
 # Test 25: Minimum version requirement assertions (`libsh version --min` & `libsh min-version`)
+# ---------------------------------------------------------------------------
 out_ver_ok="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh version --min 0.1.0; , min-version "$LIBSH_VERSION"' 2>&1)"
 assert_eq "25a. libsh version --min and min-version succeed silently when satisfied" "" "$out_ver_ok"
 
@@ -676,7 +718,9 @@ rc=0
 bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh version --min' >/dev/null 2>&1 || rc=$?
 assert_eq "25d. libsh version --min without argument exits 1" "1" "$rc"
 
+# ---------------------------------------------------------------------------
 # Test 26: Position-independent options across all subcommands (`source`, `locate`, `list`, `reload`, `install`, `uninstall`, `version`)
+# ---------------------------------------------------------------------------
 out_pos="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '
 	set -euo pipefail
 	. "'"$SANDBOX"'/proj/libsh.bash"
@@ -708,7 +752,9 @@ assert_contains "26c. list accepts trailing -r flag after subcommand and prefix"
 assert_contains "26d. version accepts trailing --min flag" "VER=ok" "$out_pos"
 assert_contains "26e. install and uninstall accept trailing flags" "INST=ok" "$out_pos"
 
+# ---------------------------------------------------------------------------
 # Test 27: `libsh locate` and `libsh locate -f` are flat by default and recurse only with `-r|--recurse`
+# ---------------------------------------------------------------------------
 rc=0
 bash -c 'LIBSH_PATH="'"$SANDBOX"'/proj/lib"; . "'"$SANDBOX"'/proj/libsh.bash"; , locate -f fob-out.py' >/dev/null 2>&1 || rc=$?
 assert_eq "27a. libsh locate -f is flat by default (omits subdirectory files without -r)" "2" "$rc"
@@ -725,7 +771,9 @@ out_loc_deep="$(LIBSH_PATH="$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/lib
 assert_eq "27d. libsh locate <subpath> -r resolves nested module with extension inference" \
 	"$SANDBOX/proj/lib/media/audio/dsp/eq.bash" "$out_loc_deep"
 
+# ---------------------------------------------------------------------------
 # Test 28: Module & library introspection (`libsh doc` / `libsh info`)
+# ---------------------------------------------------------------------------
 cat > "$SANDBOX/proj/lib/core/documented.bash" <<'EOF'
 # @file core/documented.bash
 # @brief Documented test library for introspection.
@@ -771,7 +819,9 @@ rc=0
 bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh doc no/such/module' >/dev/null 2>&1 || rc=$?
 assert_eq "28n. libsh doc exits with code 2 when module is not found" "2" "$rc"
 
+# ---------------------------------------------------------------------------
 # Test 29: Module & library discovery across LIBSH_PATH (`libsh search`)
+# ---------------------------------------------------------------------------
 out_srch_flat="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh search')"
 assert_contains "29a. libsh search lists top-level libraries in LIBSH_PATH" "ext-mod.bash" "$out_srch_flat"
 assert_not_contains "29b. libsh search is flat by default (omits subdirectory modules without -r)" "core/documented.bash" "$out_srch_flat"
@@ -810,7 +860,9 @@ rc=0
 bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh search does_not_exist_anywhere -r' >/dev/null 2>&1 || rc=$?
 assert_eq "29m. libsh search exits with code 2 when query matches nothing" "2" "$rc"
 
+# ---------------------------------------------------------------------------
 # Test 30: `libsh list` (`ls`) with `-d|--doc` and `-v|--verbose|--full`
+# ---------------------------------------------------------------------------
 out_ls_doc="$(LIBSH_HOME="$SANDBOX/proj" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , . core/documented core/utils; libsh ls . -d')"
 assert_contains "30a. libsh ls . -d attaches @brief summary for documented libraries" \
 	"Documented test library for introspection." "$out_ls_doc"
@@ -827,7 +879,9 @@ rc=0
 bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh ls -0 -d loaded' >/dev/null 2>&1 || rc=$?
 assert_eq "30e. libsh ls -0 rejects -d|--doc with code 1" "1" "$rc"
 
+# ---------------------------------------------------------------------------
 # Test 31: `libsh status <library|module>` with version metadata and `-d` / `-v`
+# ---------------------------------------------------------------------------
 cat > "$SANDBOX/proj/lib/core/versioned.bash" <<'EOF'
 # @file core/versioned.bash
 # @version 1.2.3
@@ -847,4 +901,5 @@ out_st_loaded="$(LIBSH_HOME="$SANDBOX/proj" bash -c '. "'"$SANDBOX"'/proj/libsh.
 assert_contains "31d. libsh status reports loaded state after sourcing" "[loaded    ]" "$out_st_loaded"
 assert_contains "31e. libsh status -v prints public function names" "Funcs: ver_fn" "$out_st_loaded"
 
+# ---------------------------------------------------------------------------
 test_summary

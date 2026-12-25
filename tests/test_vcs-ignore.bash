@@ -46,8 +46,10 @@ cat > "$REPO_DIR/.gitignore" <<'EOF'
 old/
 EOF
 
+printf 'Running vcs/ignore test suite...\n'
+
 # ---------------------------------------------------------------------------
-# 1. Absolute paths under repo root
+# Test 1: Absolute paths under repo root
 # ---------------------------------------------------------------------------
 out="$(
 	printf '%s\0' \
@@ -64,7 +66,7 @@ assert_eq "1. filters ignored absolute paths under repo root" \
 	"$out"
 
 # ---------------------------------------------------------------------------
-# 2. Absolute paths under an exported/staged directory prefix ($2 != $1)
+# Test 2: Absolute paths under an exported/staged directory prefix ($2 != $1)
 # ---------------------------------------------------------------------------
 STAGED_DIR="$TMP_SANDBOX/staged-export"
 mkdir -p "$STAGED_DIR/lib/core" "$STAGED_DIR/old"
@@ -82,7 +84,7 @@ assert_eq "2. filters ignored paths under separate staged base_dir" \
 	"$out"
 
 # ---------------------------------------------------------------------------
-# 3. Relative paths without leading './' (e.g. lib/...)
+# Test 3: Relative paths without leading './' (e.g. lib/...)
 # ---------------------------------------------------------------------------
 out="$(
 	printf '%s\0' \
@@ -98,7 +100,7 @@ assert_eq "3. filters ignored relative paths without leading ./ and preserves fo
 	"$out"
 
 # ---------------------------------------------------------------------------
-# 4. Relative paths with leading './' (e.g. ./lib/...)
+# Test 4: Relative paths with leading './' (e.g. ./lib/...)
 # ---------------------------------------------------------------------------
 out="$(
 	printf '%s\0' \
@@ -114,13 +116,13 @@ assert_eq "4. filters ignored relative paths with leading ./ and preserves forma
 	"$out"
 
 # ---------------------------------------------------------------------------
-# 5. Empty stdin returns 0 with empty output
+# Test 5: Empty stdin returns 0 with empty output
 # ---------------------------------------------------------------------------
 out="$(printf '' | vcs_filter_ignored "$REPO_DIR" | collect_nul)"
 assert_eq "5. empty stdin succeeds with empty stdout" "" "$out"
 
 # ---------------------------------------------------------------------------
-# 6. Non-VCS directory passes all paths through unchanged
+# Test 6: Non-VCS directory passes all paths through unchanged
 # ---------------------------------------------------------------------------
 PLAIN_DIR="$TMP_SANDBOX/not-a-repo"
 mkdir -p "$PLAIN_DIR/old"
@@ -137,7 +139,5 @@ assert_eq "6. non-VCS directory passes stream through unchanged" \
 	"$PLAIN_DIR/lib/core/msg.bash,$PLAIN_DIR/lib/core/.msg.bash.swp,$PLAIN_DIR/old/legacy.bash" \
 	"$out"
 
-# ---------------------------------------------------------------------------
-# Summary
 # ---------------------------------------------------------------------------
 test_summary

@@ -53,7 +53,9 @@ printf 'Running libsh interactive & hostile-shell test suite...\n'
 # PART 1: Hostile Shell Environment (Shadowed builtins/commands, CDPATH, IFS)
 # ==============================================================================
 
+# ---------------------------------------------------------------------------
 # Test 1: Custom interactive cd() function printing directory output (v0.4.5 bug)
+# ---------------------------------------------------------------------------
 log_verbose "Test 1: Defining cd() wrapper printing HIJACKED_LS_OUTPUT, sourcing core & audio/player"
 rc=0
 out="$(bash -c '
@@ -70,7 +72,9 @@ assert_contains "1b. Directory & relative module resolution succeed under cd() w
 assert_not_contains "1c. Custom cd() stdout does not leak into resolved paths" \
 	"HIJACKED_LS_OUTPUT" "$out"
 
+# ---------------------------------------------------------------------------
 # Test 2: Exported CDPATH pointing to a directory with a colliding 'core' folder
+# ---------------------------------------------------------------------------
 log_verbose "Test 2: Exporting CDPATH with colliding core/ directory"
 mkdir -p "$SANDBOX/cdpath_trap/core"
 rc=0
@@ -83,7 +87,9 @@ log_verbose_output "Test 2 (rc=$rc)" "$out"
 assert_eq "2a. Polluted CDPATH does not hijack directory resolution" "0" "$rc"
 assert_contains "2b. Module loads from LIBSH_HOME despite CDPATH collision" "RES=core-util-ok" "$out"
 
+# ---------------------------------------------------------------------------
 # Test 3: Hostile interactive aliases with expand_aliases enabled
+# ---------------------------------------------------------------------------
 log_verbose "Test 3: Enabling expand_aliases with hostile aliases for cd, grep, ls"
 rc=0
 out="$(bash -c '
@@ -99,7 +105,9 @@ log_verbose_output "Test 3 (rc=$rc)" "$out"
 assert_eq "3a. Interactive aliases (cd/grep/ls) do not break libsh" "0" "$rc"
 assert_contains "3b. Core module loads cleanly with expand_aliases active" "RES=core-util-ok" "$out"
 
+# ---------------------------------------------------------------------------
 # Test 4: Non-default shell options (nullglob, nocaseglob) & custom IFS
+# ---------------------------------------------------------------------------
 log_verbose "Test 4: Setting IFS=newline and shopt -s nullglob nocaseglob"
 rc=0
 out="$(bash -c '
@@ -113,7 +121,9 @@ log_verbose_output "Test 4 (rc=$rc)" "$out"
 assert_eq "4a. Custom IFS and glob shopts do not break module loading" "0" "$rc"
 assert_contains "4b. Core module loads cleanly under non-default IFS/shopts" "RES=core-util-ok" "$out"
 
+# ---------------------------------------------------------------------------
 # Test 5: Interactive shell safety — sourcing libsh must NOT enable `set -e` or `set -u`
+# ---------------------------------------------------------------------------
 log_verbose "Test 5: Verifying sourcing libsh does not leak set -e or set -u"
 out="$(bash -c '
 	set +e +u
@@ -126,7 +136,9 @@ log_verbose_output "Test 5" "$out"
 assert_contains "5. Sourcing libsh does not leak set -e or set -u into caller shell" \
 	"SURVIVED_FALSE_AND_UNSET=safe" "$out"
 
+# ---------------------------------------------------------------------------
 # Test 6: Hostile shell functions shadowing external utilities (`find`, `sort`, `readlink`, `sed`, `head`, `rm`, `rmdir`, `install`)
+# ---------------------------------------------------------------------------
 log_verbose "Test 6: Defining hostile shell functions for find, sort, readlink, sed, head, install, rm, rmdir"
 rc=0
 out="$(bash -c '
@@ -152,7 +164,9 @@ assert_contains "6b. Module load, install, and uninstall succeed despite shadowe
 assert_not_contains "6c. No hijacked external command wrapper executed" \
 	"HIJACKED_" "$out"
 
+# ---------------------------------------------------------------------------
 # Test 7: Non-whitespace IFS (`IFS=:`) during `libsh-env none` unload (mapfile + builtin compgen safety)
+# ---------------------------------------------------------------------------
 if [[ -x "$SANDBOX/proj/bin/libsh-env" ]]; then
 	log_verbose "Test 7: Testing libsh-env unload with IFS=: (colon) active"
 	rc=0
@@ -299,4 +313,5 @@ else
 	printf '  [SKIP]: 8. PTY REPL tests skipped (python3 or bin/libsh-env unavailable)\n'
 fi
 
+# ---------------------------------------------------------------------------
 test_summary

@@ -37,7 +37,9 @@ run_trap() {
 
 printf 'Running core/trap test suite...\n'
 
+# ---------------------------------------------------------------------------
 # Test 1: Multiple callbacks execute in strict LIFO order
+# ---------------------------------------------------------------------------
 run_trap '
 	step1() { printf "first\n"; }
 	step2() { printf "second\n"; }
@@ -49,7 +51,9 @@ run_trap '
 '
 assert_eq "1. Registered exit handlers run in reverse (LIFO) order" $'body\nthird\nsecond\nfirst' "$RUN_OUT"
 
+# ---------------------------------------------------------------------------
 # Test 2: Original non-zero exit code is preserved after cleanup stack runs
+# ---------------------------------------------------------------------------
 run_trap '
 	cleanup() { printf "cleaned\n"; }
 	trap_on_exit cleanup
@@ -58,7 +62,9 @@ run_trap '
 assert_eq "2a. Original non-zero exit code (42) is preserved" "42" "$rc"
 assert_eq "2b. Cleanup handler still executes on non-zero exit" "cleaned" "$RUN_OUT"
 
+# ---------------------------------------------------------------------------
 # Test 3: Failing cleanup callback does not abort earlier callbacks under set -e
+# ---------------------------------------------------------------------------
 run_trap '
 	first_cleanup() { printf "first-ran\n"; }
 	failing_cleanup() { printf "failing-ran\n"; return 1; }
@@ -68,7 +74,9 @@ run_trap '
 assert_eq "3a. Exit code 0 is preserved when cleanup callback fails" "0" "$rc"
 assert_eq "3b. All callbacks run even when one fails under set -e" $'failing-ran\nfirst-ran' "$RUN_OUT"
 
+# ---------------------------------------------------------------------------
 # Test 4: SIGTERM triggers EXIT stack and exits with 143
+# ---------------------------------------------------------------------------
 run_trap '
 	on_term_cleanup() { printf "term-cleaned\n"; }
 	trap_on_exit on_term_cleanup
@@ -77,7 +85,9 @@ run_trap '
 assert_eq "4a. SIGTERM exits with 143" "143" "$rc"
 assert_eq "4b. SIGTERM runs the EXIT cleanup stack" "term-cleaned" "$RUN_OUT"
 
+# ---------------------------------------------------------------------------
 # Test 5: SIGINT triggers EXIT stack and exits with 130
+# ---------------------------------------------------------------------------
 run_trap '
 	on_int_cleanup() { printf "int-cleaned\n"; }
 	trap_on_exit on_int_cleanup
@@ -86,7 +96,9 @@ run_trap '
 assert_eq "5a. SIGINT exits with 130" "130" "$rc"
 assert_eq "5b. SIGINT runs the EXIT cleanup stack" "int-cleaned" "$RUN_OUT"
 
+# ---------------------------------------------------------------------------
 # Test 6: Empty callback argument returns 1 safely
+# ---------------------------------------------------------------------------
 run_trap 'trap_on_exit ""'
 assert_eq "6. trap_on_exit rejects empty function name" "1" "$rc"
 

@@ -17,8 +17,10 @@ unset _SELF _TESTS_DIR
 
 test_parse_args "$@"
 
+printf 'Running Test Core CLI test suite...\n'
+
 # ---------------------------------------------------------------------------
-# 1. `libsh env` prints 4 KEY=VALUE lines matching active runtime variables
+# Test 1: `libsh env` prints 4 KEY=VALUE lines matching active runtime variables
 # ---------------------------------------------------------------------------
 env_out="$(libsh env)"
 env_lines="$(printf '%s\n' "$env_out" | wc -l | tr -d ' ')"
@@ -29,7 +31,7 @@ assert_contains "1d. libsh env reports LIBSH_PATH" "LIBSH_PATH=$LIBSH_PATH" "$en
 assert_contains "1e. libsh env reports LIBSH_DIRTY=0" "LIBSH_DIRTY=0" "$env_out"
 
 # ---------------------------------------------------------------------------
-# 2. `libsh status` prints runtime summary, module counts, and `libsh-env` hint
+# Test 2: `libsh status` prints runtime summary, module counts, and `libsh-env` hint
 # ---------------------------------------------------------------------------
 libsh source core/msg
 status_out="$(libsh status)"
@@ -39,7 +41,7 @@ assert_contains "2c. libsh status shows loaded module count" "Loaded modules: 1"
 assert_contains "2d. libsh status includes libsh-env status hint" "libsh-env status" "$status_out"
 
 # ---------------------------------------------------------------------------
-# 3. `libsh load|unload|init` fails with a helpful `libsh-env` redirect warning
+# Test 3: `libsh load|unload|init` fails with a helpful `libsh-env` redirect warning
 # ---------------------------------------------------------------------------
 err_load=""
 if err_load="$(libsh load dev 2>&1 >/dev/null)"; then
@@ -60,7 +62,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 4. `libsh status <target>` inspects specific libraries, modules, and versions
+# Test 4: `libsh status <target>` inspects specific libraries, modules, and versions
 # ---------------------------------------------------------------------------
 status_core="$(libsh status libsh)"
 assert_contains "4a. libsh status libsh shows loaded state and version" "[loaded    ] v$LIBSH_VERSION" "$status_core"
@@ -76,7 +78,7 @@ libsh status no/such/module >/dev/null 2>&1 || rc=$?
 assert_eq "4d. libsh status exits with code 2 on missing target" "2" "$rc"
 
 # ---------------------------------------------------------------------------
-# 5. Programmable completions (`etc/libsh.bash-completions`)
+# Test 5: Programmable completions (`etc/libsh.bash-completions`)
 # ---------------------------------------------------------------------------
 if [[ -r "$LIBSH_HOME/etc/libsh.bash-completions" ]]; then
 	# shellcheck source=/dev/null
@@ -125,8 +127,6 @@ if [[ -r "$LIBSH_HOME/etc/libsh.bash-completions" ]]; then
 	assert_contains "5l. check-libsh auto-dispatched test suite flag completion includes --fast" "--fast" "$comp_chk_auto"
 fi
 
-# ---------------------------------------------------------------------------
-# Summary
 # ---------------------------------------------------------------------------
 test_summary
 

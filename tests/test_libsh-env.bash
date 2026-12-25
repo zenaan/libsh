@@ -80,8 +80,10 @@ run_env_subshell() {
 		bash --noprofile --norc -s -- "$@"
 }
 
+printf 'Running bin/libsh-env test suite...\n'
+
 # ---------------------------------------------------------------------------
-# 1. Parent-directory walk for `dir` in a custom directory
+# Test 1: Parent-directory walk for `dir` in a custom directory
 # ---------------------------------------------------------------------------
 out="$(run_env_subshell "$FAKE_HOME" "$CUSTOM_TREE/sub/deep/dir" <<'EOF'
 	libsh-env load -q dir
@@ -91,7 +93,7 @@ EOF
 assert_eq "1. load dir walks up to LibSH root and sets LIBSH_MODE=dir" "dir|$CUSTOM_TREE" "$out"
 
 # ---------------------------------------------------------------------------
-# 2. `.` walks up to LibSH root and pins LIBSH_MODE to canonical path
+# Test 2: `.` walks up to LibSH root and pins LIBSH_MODE to canonical path
 # ---------------------------------------------------------------------------
 out="$(run_env_subshell "$FAKE_HOME" "$CUSTOM_TREE/sub" <<'EOF'
 	libsh-env load -q .
@@ -101,7 +103,7 @@ EOF
 assert_eq "2. load . walks up to LibSH root and pins canonical LIBSH_MODE" "$CUSTOM_TREE|$CUSTOM_TREE" "$out"
 
 # ---------------------------------------------------------------------------
-# 3. `dir` inside `~/.local/share/libsh` subdir normalizes to `local`
+# Test 3: `dir` inside `~/.local/share/libsh` subdir normalizes to `local`
 # ---------------------------------------------------------------------------
 out="$(run_env_subshell "$FAKE_HOME" "$LOCAL_TREE/lib/core" <<'EOF'
 	libsh-env load -q dir
@@ -111,7 +113,7 @@ EOF
 assert_eq "3. load dir inside local subdir normalizes LIBSH_MODE=local" "local|$LOCAL_TREE" "$out"
 
 # ---------------------------------------------------------------------------
-# 4. `dir` inside a Git repo subdir normalizes to `dev`, while `.` pins canonical path
+# Test 4: `dir` inside a Git repo subdir normalizes to `dev`, while `.` pins canonical path
 # ---------------------------------------------------------------------------
 GIT_TREE="$TMP_SANDBOX/git-libsh"
 make_mock_libsh "$GIT_TREE" "9.9.3-git"
@@ -133,7 +135,7 @@ EOF
 assert_eq "4b. load . inside git repo subdir pins canonical LIBSH_MODE" "$GIT_TREE|$GIT_TREE" "$out"
 
 # ---------------------------------------------------------------------------
-# 5. False-positive rejection (`libsh.bash` without `lib/` directory)
+# Test 5: False-positive rejection (`libsh.bash` without `lib/` directory)
 # ---------------------------------------------------------------------------
 BOGUS_TREE="$TMP_SANDBOX/bogus-libsh"
 mkdir -p "$BOGUS_TREE/nested"
@@ -149,7 +151,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 6. Relative custom path canonicalization
+# Test 6: Relative custom path canonicalization
 # ---------------------------------------------------------------------------
 REL_CALLER="$TMP_SANDBOX/a/b"
 mkdir -p "$REL_CALLER"
@@ -162,7 +164,7 @@ EOF
 assert_eq "6. relative custom path canonicalizes LIBSH_MODE" "$CUSTOM_TREE|$CUSTOM_TREE" "$out"
 
 # ---------------------------------------------------------------------------
-# 7. Symlink custom path canonicalization
+# Test 7: Symlink custom path canonicalization
 # ---------------------------------------------------------------------------
 SYMLINK_TREE="$TMP_SANDBOX/symlink-libsh"
 ln -s "$CUSTOM_TREE" "$SYMLINK_TREE"
@@ -175,7 +177,7 @@ EOF
 assert_eq "7. symlink custom path canonicalizes LIBSH_MODE" "$CUSTOM_TREE|$CUSTOM_TREE" "$out"
 
 # ---------------------------------------------------------------------------
-# 8. Switching modes sets `LIBSH_DIRTY=1`
+# Test 8: Switching modes sets `LIBSH_DIRTY=1`
 # ---------------------------------------------------------------------------
 out="$(run_env_subshell "$FAKE_HOME" "$CUSTOM_TREE/sub" <<'EOF'
 	libsh-env load -q dir >/dev/null
@@ -186,7 +188,7 @@ EOF
 assert_eq "8. switching from dir to local sets LIBSH_DIRTY=1" "local|$LOCAL_TREE|1" "$out"
 
 # ---------------------------------------------------------------------------
-# 9. Lifecycle hooks (`libsh_env_post_load` / `libsh_env_post_unload`)
+# Test 9: Lifecycle hooks (`libsh_env_post_load` / `libsh_env_post_unload`)
 # ---------------------------------------------------------------------------
 out="$(run_env_subshell "$FAKE_HOME" "$CUSTOM_TREE/sub" <<'EOF'
 	HOOK_EVENTS=()
@@ -232,7 +234,7 @@ assert_eq "9. lifecycle hooks fire in order with expected mode/path arguments" \
 	"$out"
 
 # ---------------------------------------------------------------------------
-# 10. In-place self-upgrade when target tree ships newer `LIBSH_ENV_VERSION`
+# Test 10: In-place self-upgrade when target tree ships newer `LIBSH_ENV_VERSION`
 # ---------------------------------------------------------------------------
 UPGRADE_TREE="$TMP_SANDBOX/upgrade-libsh"
 make_mock_libsh "$UPGRADE_TREE" "9.9.4-up"
@@ -258,7 +260,7 @@ assert_eq "10. load upgrades libsh-env in-place with labeled version message whe
 	"$out"
 
 # ---------------------------------------------------------------------------
-# 11. `load` confirmation output (`-q`/`--quiet`), `status` version, and `env` format
+# Test 11: `load` confirmation output (`-q`/`--quiet`), `status` version, and `env` format
 # ---------------------------------------------------------------------------
 out="$(run_env_subshell "$FAKE_HOME" "$CUSTOM_TREE/sub" <<'EOF'
 	err_default="$(libsh-env load 2>&1 >/dev/null || true)"
@@ -295,7 +297,7 @@ assert_eq "11c. load prints old -> new LIBSH_VERSION when switching across diffe
 	"${out##*$'\n'}"
 
 # ---------------------------------------------------------------------------
-# 12. Directories starting with `-` resolve cleanly without `cd --`
+# Test 12: Directories starting with `-` resolve cleanly without `cd --`
 # ---------------------------------------------------------------------------
 DASH_TREE="$TMP_SANDBOX/-dash-libsh"
 make_mock_libsh "$DASH_TREE" "9.9.5-dash"
@@ -318,7 +320,7 @@ EOF
 assert_eq "12b. custom path starting with '-' canonicalizes cleanly" "$DASH_TREE|$DASH_TREE" "$out"
 
 # ---------------------------------------------------------------------------
-# 13. `libsh-env init`, XDG state persistence, and `LIBSH_MODE` env overrides
+# Test 13: `libsh-env init`, XDG state persistence, and `LIBSH_MODE` env overrides
 # ---------------------------------------------------------------------------
 STATE_HOME="$TMP_SANDBOX/state-home"
 mkdir -p "$STATE_HOME/.local/share"
@@ -429,7 +431,7 @@ assert_eq "13h. interactive libsh-env init without -q prints INFO hint when mode
 	"$err_init_none"
 
 # ---------------------------------------------------------------------------
-# 14. Top-level shorthand `libsh-env <mode|.|dir>` (without explicit `load`)
+# Test 14: Top-level shorthand `libsh-env <mode|.|dir>` (without explicit `load`)
 # ---------------------------------------------------------------------------
 # 14a. `libsh-env .` walks up and pins LIBSH_MODE to canonical path
 out="$(run_env_subshell "$FAKE_HOME" "$CUSTOM_TREE/sub" <<'EOF'
@@ -528,7 +530,7 @@ case "$out" in
 esac
 
 # ---------------------------------------------------------------------------
-# 15. `etc/libsh.bashrc` self-discovery across raw repo, FHS prefix, and PATH
+# Test 15: `etc/libsh.bashrc` self-discovery across raw repo, FHS prefix, and PATH
 # ---------------------------------------------------------------------------
 LIBSH_BASHRC="$REPO_ROOT/etc/libsh.bashrc"
 
@@ -626,7 +628,7 @@ assert_eq "15d. etc/libsh.bashrc resolves leading-dash directory with CDPATH set
 	"$out"
 
 # ---------------------------------------------------------------------------
-# 16. `libsh-env upgrade` / `reload` in-place self-upgrade and downgrade protection
+# Test 16: `libsh-env upgrade` / `reload` in-place self-upgrade and downgrade protection
 # ---------------------------------------------------------------------------
 # 16a. `libsh-env upgrade` upgrades from active LIBSH_HOME without setting LIBSH_DIRTY=1
 out="$(run_env_subshell "$FAKE_HOME" "$UPGRADE_TREE/sub" "$UPGRADE_TREE" 2>&1 <<'EOF'
@@ -767,7 +769,7 @@ case "$out_git_ver" in
 esac
 
 # ---------------------------------------------------------------------------
-# 17. Bash tab-completion (`__libsh_env_complete`) for modes and `<dir>` paths
+# Test 17: Bash tab-completion (`__libsh_env_complete`) for modes and `<dir>` paths
 # ---------------------------------------------------------------------------
 out="$(run_env_subshell "$FAKE_HOME" "$CUSTOM_TREE" <<'EOF'
 	COMP_WORDS=(libsh-env load sub)
@@ -785,4 +787,5 @@ assert_eq "17. __libsh_env_complete delegates directory completion to readline d
 	"c2=empty|c4=empty" \
 	"$out"
 
+# ---------------------------------------------------------------------------
 test_summary

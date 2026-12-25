@@ -43,6 +43,9 @@ run_state() {
 
 printf 'Running shm/state test suite...\n'
 
+# ---------------------------------------------------------------------------
+# Test 1: shm_state_get creates missing state file if needed
+# ---------------------------------------------------------------------------
 STATE_A="$SANDBOX/state/vol.state"
 F="$STATE_A" run_state <<'EOF'
 	shm_state_get cur_vol "$F" "0.75"
@@ -50,14 +53,18 @@ F="$STATE_A" run_state <<'EOF'
 EOF
 assert_eq "1. shm_state_get creates missing state file with default value" "VAR=0.75 FILE=0.75" "$RUN_OUT"
 
+# ---------------------------------------------------------------------------
 # Test 2: shm_state_get reads existing non-empty state without overwriting it
+# ---------------------------------------------------------------------------
 F="$STATE_A" run_state <<'EOF'
 	shm_state_get cur_vol "$F" "1.0"
 	printf 'VAR=%s\n' "$cur_vol"
 EOF
 assert_eq "2. shm_state_get preserves existing state over default" "VAR=0.75" "$RUN_OUT"
 
+# ---------------------------------------------------------------------------
 # Test 3: shm_state_get re-initializes empty (0-byte) state file with default
+# ---------------------------------------------------------------------------
 STATE_EMPTY="$SANDBOX/state/empty.state"
 : > "$STATE_EMPTY"
 F="$STATE_EMPTY" run_state <<'EOF'
@@ -66,7 +73,9 @@ F="$STATE_EMPTY" run_state <<'EOF'
 EOF
 assert_eq "3. shm_state_get re-initializes 0-byte file with default" "VAR=muted FILE=muted" "$RUN_OUT"
 
+# ---------------------------------------------------------------------------
 # Test 4: shm_state_set updates value atomically and leaves no leftover .tmp files
+# ---------------------------------------------------------------------------
 F="$STATE_A" run_state <<'EOF'
 	shm_state_set "$F" "0.42"
 	shm_state_get updated "$F" "0.0"
@@ -77,7 +86,9 @@ assert_eq "4a. shm_state_set overwrites state cleanly" "UPDATED=0.42" "$RUN_OUT"
 leftover_tmps="$(find "$SANDBOX/state" -name '*.tmp.*' -print)"
 assert_eq "4b. shm_state_set leaves no leftover temporary files" "" "$leftover_tmps"
 
+# ---------------------------------------------------------------------------
 # Test 5: shm_state_set allows empty string values
+# ---------------------------------------------------------------------------
 F="$STATE_A" run_state <<'EOF'
 	shm_state_set "$F" ""
 	shm_state_get fallback "$F" "default-val"
@@ -85,7 +96,9 @@ F="$STATE_A" run_state <<'EOF'
 EOF
 assert_eq "5. shm_state_set writes empty value and shm_state_get falls back cleanly" "FALLBACK=default-val" "$RUN_OUT"
 
+# ---------------------------------------------------------------------------
 # Test 6: Argument validation errors return 1 without exiting
+# ---------------------------------------------------------------------------
 run_state <<'EOF'
 	shm_state_get
 EOF
@@ -98,7 +111,9 @@ EOF
 assert_eq "6c. shm_state_set with missing args returns 1" "1" "$rc"
 assert_contains "6d. shm_state_set logs usage error" "ERROR: shm/state shm_state_set(): expected <STATE_FILE> <VALUE>." "$RUN_OUT"
 
+# ---------------------------------------------------------------------------
 # Test 7: Unwritable destination triggers msg_fatal -e 91
+# ---------------------------------------------------------------------------
 UNWRITABLE_PATH="$SANDBOX/nonexistent_dir/locked.state"
 F="$UNWRITABLE_PATH" run_state <<'EOF'
 	shm_state_set "$F" "1.0"
@@ -107,4 +122,5 @@ EOF
 assert_eq "7a. shm_state_set exits with code 91 on write failure" "91" "$rc"
 assert_contains "7b. shm_state_set emits FATAL message on write failure" "FATAL: shm/state shm_state_set(): could not write state '1.0' to '$UNWRITABLE_PATH'." "$RUN_OUT"
 
+# ---------------------------------------------------------------------------
 test_summary

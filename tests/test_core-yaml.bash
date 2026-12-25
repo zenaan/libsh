@@ -28,7 +28,9 @@ trap 'rm -rf -- "$SANDBOX"' EXIT
 
 printf 'Running core/yaml unit test suite...\n'
 
-# 1. Validate real repository etc/*.yml specs end-to-end
+# ---------------------------------------------------------------------------
+# Test 1: Validate real repository etc/*.yml specs end-to-end
+# ---------------------------------------------------------------------------
 if yaml_lint \
 	"$PROJECT_ROOT/etc/fob-types.yml" \
 	"$PROJECT_ROOT/etc/fob-defaults.yml" \
@@ -38,7 +40,9 @@ else
 	assert_eq "1. Repo etc/*.yml passes yaml_lint" "0" "1"
 fi
 
-# 2. Layered merge (last-wins) & YAML 1.1 `off` normalization
+# ---------------------------------------------------------------------------
+# Test 2: Layered merge (last-wins) & YAML 1.1 `off` normalization
+# ---------------------------------------------------------------------------
 cat > "$SANDBOX/base.yml" <<'EOF'
 settings:
   state_flush: discrete
@@ -78,7 +82,9 @@ assert_eq "2d. Deep merge overrides target while preserving midi_ch=16" \
 	"carla|Stereo Balance Control|host.volume|linear||||16|20|" \
 	"${CFG_SHADOW_BY_PARAM[master.vol]:-}"
 
-# Test 3 (use future date 2030/2031 so $_YAML_COMPILER_PY is always older than $CACHE_FILE):
+# ---------------------------------------------------------------------------
+# Test 3: use future date 2030/2031 so $_YAML_COMPILER_PY is always older than $CACHE_FILE:
+# ---------------------------------------------------------------------------
 touch -d "2020-01-01 00:00:00" "$SANDBOX/base.yml" "$SANDBOX/user.yml"
 touch -d "2030-01-01 00:00:00" "$CACHE_FILE"
 printf '# sentinel-marker\n' >> "$CACHE_FILE"
@@ -99,7 +105,9 @@ else
 	assert_eq "3b. Updated YAML triggers automatic recompilation" "rebuilt" "stale"
 fi
 
-# 4. Schema validation rejects disallowed unassigned_button_led: toggle
+# ---------------------------------------------------------------------------
+# Test 4: Schema validation rejects disallowed unassigned_button_led: toggle
+# ---------------------------------------------------------------------------
 cat > "$SANDBOX/bad.yml" <<'EOF'
 settings:
   unassigned_button_led: toggle
@@ -111,4 +119,5 @@ else
 	assert_eq "4. yaml_lint rejects unassigned_button_led: toggle" "rejected" "rejected"
 fi
 
+# ---------------------------------------------------------------------------
 test_summary
