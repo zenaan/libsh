@@ -14,7 +14,7 @@ SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
     * **lib/audio/ctrl/**
       * [lib/audio/ctrl/faderport_v1.bash](#libaudioctrlfaderport-v1bash) — Multi-instance PreSonus FaderPort Classic V1 hardware driver.
     * [lib/audio/faderport.bash](#libaudiofaderportbash) — PreSonus FaderPort Classic V1 hardware control, LEDs, motor fader, and PipeWire USB-MIDI keepalive.
-    * [lib/audio/pw.bash](#libaudiopwbash)
+    * [lib/audio/pw.bash](#libaudiopwbash) — Zero-subshell PipeWire & WirePlumber node, port, and metadata helpers.
   * **lib/core/**
     * [lib/core/msg.bash](#libcoremsgbash) — Stream-aware, theme-adaptive structured diagnostic logging for LibSH.
     * [lib/core/trap.bash](#libcoretrapbash) — Composable LIFO EXIT cleanup stack with INT/TERM signal forwarding.
@@ -378,6 +378,18 @@ Native Mode initialization (`ctrl_init`), full 5-parameter state synchronization
 ---
 
 <a id="libaudiopwbash"></a>
+
+## lib/audio/pw.bash
+
+Zero-subshell PipeWire & WirePlumber node, port, and metadata helpers.
+
+### Overview
+
+Pure-Bash stream parsing utilities for inspecting and routing PipeWire audio
+and MIDI graphs (`get_hardware_sink_id`, `carla_check_port`, `get_carla_sink_id`,
+`pw_link_nodes`, `pw_nodes_linked`, `set_default_sink_by_id`,
+`set_default_sink_by_node_name`, and `pw_get_default_sink`) using `pw-cli`,
+`pw-link`, `pw-metadata`, and `wpctl` without `grep`/`awk`/`sed` forks.
 
 ### Index
 

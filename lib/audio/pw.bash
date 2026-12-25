@@ -1,14 +1,15 @@
 # SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
-# Functions:
-#  - get_hardware_sink_id <out_var> [filter]
-#  - get_carla_sink_id <out_var>
-#  - pw_link_nodes [-d] <out_node_id> <in_node_id>
-#  - pw_nodes_linked [-c <min_links>] <out_node_id> <in_node_id>
-#  - set_default_sink_by_id <sink_id>
-#  - set_default_sink_by_node_name <node_name>
-#  - pw_get_default_sink <out_var>
+# @file lib/audio/pw.bash
+# @version 0.1.0
+# @brief Zero-subshell PipeWire & WirePlumber node, port, and metadata helpers.
+# @description
+#   Pure-Bash stream parsing utilities for inspecting and routing PipeWire audio
+#   and MIDI graphs (`get_hardware_sink_id`, `carla_check_port`, `get_carla_sink_id`,
+#   `pw_link_nodes`, `pw_nodes_linked`, `set_default_sink_by_id`,
+#   `set_default_sink_by_node_name`, and `pw_get_default_sink`) using `pw-cli`,
+#   `pw-link`, `pw-metadata`, and `wpctl` without `grep`/`awk`/`sed` forks.
 
 libsh guard && return 0
 [[ -v AUDIO_PW_VERSION ]] || readonly AUDIO_PW_VERSION="0.1.0"
