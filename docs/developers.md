@@ -66,7 +66,7 @@ alias cleanshell='env -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY LIBSH_MODE=none
 > **Note on `LIBSH_DIRTY=1`:** Unloading or hot-swapping LibSH in-place via `libsh-env` sets `LIBSH_DIRTY=1` because Bash cannot automatically unset arbitrary functions or `readonly` globals created by previously sourced libraries. `bin/check-libsh` fails fast when `LIBSH_DIRTY=1` — open a new shell/terminal, or subshell with `cleanshell`, or replace the current shell process in-place with `cleanshell-replace`, before running tests or committing.
 
 ### Option: Minimal Manual `.bashrc` Guard (Without `libsh-env`)
-If you prefer managing `LIBSH_NO_AUTO` directly in `~/.bashrc`:
+If you prefer managing `LIBSH_NO_AUTO` directly in `~/.bashrc`, and NOT including the `libsh-env` LibSH environment manager:
 
 ```bash
 # Load installed LibSH in normal interactive shells (unless LIBSH_NO_AUTO=1)

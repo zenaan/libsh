@@ -86,7 +86,7 @@ One-liners to load LibSH (via `libsh-env`) in `.bashrc`:
 . ~/dev/libsh/etc/libsh.bashrc            # Repo at ~/dev/libsh, just load it thanks
 ```
 
-Alternative if you prefer invoking `bin/libsh-env` directly (without sourcing `etc/libsh.bashrc`):
+Alternative if you prefer invoking `bin/libsh-env` directly (without sourcing `{libsh_dir/}etc/libsh.bashrc`):
 
 ```bash
 if [[ -r "$HOME/.local/bin/libsh-env" ]]; then
@@ -98,7 +98,7 @@ fi
 Add optional `cleanshell` aliases to `.bashrc`:
 
 ```bash
-# Open a fresh, completely clean sub-shell with no preloaded LibSH (without altering saved state):
+# Open a fresh, completely clean sub-shell with no preloaded LibSH (without altering saved `mode`):
 alias cleanshell='env -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY LIBSH_MODE=none bash'
 # Replace the current shell process with a clean shell:
 alias cleanshell-replace='exec env -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY LIBSH_MODE=none bash'
@@ -108,7 +108,7 @@ See `{libsh_dir/}etc/libsh.bashrc-verbose` for alternative versions with some ex
 
 ### How `LIBSH_HOME` and `LIBSH_PATH` Work
 * **Automatic detection & export:** Loading `libsh.bash` (e.g via `libsh-env` bootstrap) automatically resolves `LIBSH_HOME` to the physical directory containing `libsh.bash`, initializes `LIBSH_PATH="$LIBSH_HOME/lib"`, and **exports both** into your environment.
-* **Extend `LIBSH_PATH` to add your external libraries:** Extend your LibSH library with local modules by prepending or appending to `LIBSH_PATH` in `~/.bashrc` after loading LibSH. If using `libsh-env` (e.g by sourcing `etc/libsh.bash`) then customize `LIBSH_PATH` in the post load hook shell function `libsh_env_post_load() { ...; }` in your `.bashrc`:
+* **Extend `LIBSH_PATH` to add your external libraries:** Extend your LibSH library with local modules by prepending or appending to `LIBSH_PATH` in `~/.bashrc` after loading LibSH. If using `libsh-env` (e.g by sourcing `{libsh_dir/}etc/libsh.bash`) then customize `LIBSH_PATH` in the post load hook shell function `libsh_env_post_load() { ...; }` in your `.bashrc`:
 
 ```bash
 # Optional: customize LIBSH_PATH with local/external libs:
@@ -238,7 +238,7 @@ msg_info "Starting cool encoder" "v1.0"
 ---
 
 ### 5. Bundled Repo & FHS Prefix Apps (`bin/`)
-For executables shipped inside a LibSH checkout (`<repo>/bin/<app>`) or installed into an FHS prefix (`<prefix>/bin/<app>` + `<prefix>/share/libsh`), resolve `libsh.bash` relative to `${BASH_SOURCE[0]}` (see [`etc/templates/app-script-template.bash`](etc/templates/app-script-template.bash) for a complete starter template):
+For executables shipped inside LibSH (`{libsh_dir/}bin/<app>`) or installed into an FHS prefix (`<prefix>/bin/<app>` + `<prefix>/share/libsh`), resolve `libsh.bash` relative to `${BASH_SOURCE[0]}` (see [`etc/templates/app-script-template.bash`](etc/templates/app-script-template.bash) for a complete starter template):
 
 ```bash
 #!/usr/bin/env bash
@@ -258,7 +258,9 @@ else
 fi
 unset _self
 
-, . core/msg core/trap
+libsh source core/msg core/trap
+
+...
 ```
 
 ---
@@ -293,12 +295,15 @@ Place `libsh guard && return 0` at the top of every library file so it can never
 # @version 0.1.0
 # @brief Basic LibSH library example "Convert audio tracks using bundled codecs"
 
-libsh guard && return 0                 # LibSH loader library re-load guard boilerplate
-[[ -v AUDIO_CONVERT_DING_VERSION ]] || readonly AUDIO_CONVERT_DING_VERSION="0.1.0"  # reload-safe readonly var
+libsh guard && return 0                   # LibSH loader library re-load guard boilerplate
 
-libsh source core/msg                   # load public cross-folder dependency
-, . --rel _codecs                       # load private sibling helper (audio/_codecs.bash or .sh)
-DING="$(, locate sounds/ding.mp3)"      # locate asset "ding.mp3" in LIBSH_PATH
+# reload-safe readonly vars - useful for rapid/REPL development using `libsh reload audio/convert_ding`
+[[ -v AUDIO_CONVERT_DING_VERSION ]] || readonly AUDIO_CONVERT_DING_VERSION="0.1.0"
+
+libsh source core/msg                     # load public cross-folder dependency (canonical form)
+, . --rel _codecs                         # load private sibling helper (audio/_codecs.bash or .sh) (idiomatic form)
+
+DING="$(libsh locate sounds/ding.mp3)"    # locate asset "ding.mp3" in LIBSH_PATH
 
 audio_convert() {
 	msg_info "Converting track" "$1"    # print a message using core/msg function
