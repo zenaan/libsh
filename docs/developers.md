@@ -59,7 +59,7 @@ alias cleanshell='env -u LIBSH_HOME -u LIBSH_PATH -u LIBSH_DIRTY LIBSH_MODE=none
 * **Working inside a LibSH checkout (`dev` or `auto`):** Detects `git rev-parse --show-toplevel` and loads your dev checkout automatically.
 * **Directory-tracking mode (`libsh-env dir`):** Walks upward from `$PWD` to find a LibSH root (`libsh.bash` + `lib/`), normalizing `LIBSH_MODE` to `dev`, `local`, `opt`, or `usr` if it matches a standard location, or `dir` otherwise.
 * **Cozy shorthand syntax & path pinning (`load` is optional):** You can run `libsh-env dev`, `libsh-env local`, `libsh-env .` (pins the resolved canonical LibSH root for `$PWD`), `libsh-env /opt` (resolves FHS prefixes), `libsh-env ../other-libsh`, or `libsh-env -q dev` directly without typing `load`.
-* **In-place self-upgrade (`libsh-env upgrade` / `reload`):** Re-sources `bin/libsh-env` from the active or specified target without setting `LIBSH_DIRTY=1` (refuses downgrades unless `-f` | `--force` is passed); Note that `libsh-env upgrade` (and `reload`) and `libsh-env status` append `+<commits>-g<sha>[-dirty]` when inspecting a Git checkout ahead of a release tag, and hint when `$PWD` is inside a different LibSH tree or when `libsh.bash` on disk is newer (`libsh reload libsh`).
+* **In-place self-upgrade (`libsh-env upgrade` / `reload`):** Re-sources `bin/libsh-env` from the active or specified target without setting `LIBSH_DIRTY=1` (refuses downgrades unless `-f` | `--force` is passed); Note `libsh-env upgrade` (and `reload`) and `libsh-env status` append `+<commits>-g<sha>[-dirty]` when inspecting a Git checkout ahead of a release tag, and hint when `$PWD` is inside a different LibSH tree or when `libsh.bash` on disk is newer (`libsh reload libsh`), also checked by `libsh install`, override with `-f`|`--force`.
 * **Cross-shell persistence:** `libsh-env` persists the active mode to `${XDG_STATE_HOME:-$HOME/.local/state}/libsh/mode` so new `<Ctrl+Shift+T>` tabs opened via D-Bus terminal daemons inherit the active mode, while per-shell environment overrides (the `cleanshell` and `cleanshell-replace` aliases, or `LIBSH_MODE=opt bash`) take precedence without clobbering saved state.
 * **Option: Pure-shell clean startup:** See section `E.` in `etc/libsh.bashrc-verbose` if you want `LIBSH_MODE=none` to skip sourcing `bin/libsh-env` entirely on shell startup.
 
@@ -186,7 +186,7 @@ ln -s libsh "$DIR/,"
   | :--- | :--- | :--- |
   | **`0`** | Success | Normal completion, `help`/`version`, or `-o|--optional` skipped target. |
   | **`1`** | Usage / Argument Error | Unknown option/subcommand, `--rel` in interactive shell, or downgrade without `--force`. |
-  | **`2`** | Not Found | Missing library/module/asset (`source`, `locate`, `reload`), missing core file, or missing manifest (`uninstall`). |
+  | **`2`** | Not Found | Missing library/module/asset (`source`, `locate`, `reload`, `uninstall`, and `doc`|`info`, `status <target>` and `search <query>` with no matches), missing core file, or missing manifest (`uninstall`). |
   | **`3`** | Circular Dependency | Import cycle detected in `_libsh_commit_and_source`. |
   | **`4`** | Module Load Failure | Syntax error or non-zero `return`/`exit` inside a sourced library. |
 

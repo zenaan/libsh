@@ -10,12 +10,12 @@ SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 [![Bash 4.3+](https://img.shields.io/badge/%23!%2Fusr%2Fbin%2Fenv%20bash-4.3%2B-1f425f.svg?logo=gnubash&logoColor=white)](https://www.gnu.org/software/bash/)
 [![ShellCheck](https://img.shields.io/badge/ShellCheck-passing-brightgreen.svg?logo=gnubash&logoColor=white)](https://www.shellcheck.net/)
 
-**LibSH** zero-fork module/dependency loader and tracker
+**LibSH** zero-fork, cozy module/dependency loader and tracker
 _Another Sound℗ GNU Tech℠ Level Up™ FTFW®™©_
 
 LibSH for GNU Bash 4.3+: load + track shell modules & assets in `LIBSH_PATH` (hierarchical, deterministic, symlink-aware, circular-dependency guarding); fast 0-fork, 0-deps, cozy + lean, performance first; end-to-end test suite.
 
-Motivated by yearnings (and prior years' test implementations) of and for Bash module support, and the immediate itch scratching of connecting a PreSonus FaderPort Classic V1 MIDI control surface device to a Linux Carla effects host rack.
+Motivated by yearnings for "at least half decent" Bash module support, and the immediate itch scratching of connecting a PreSonus FaderPort Classic V1 MIDI control surface device to a Linux Carla effects host rack. LibSH version 1 never made it public - too many rabbit holes enticed me down a POSIX-only implementation, array libs and a shell-syntax function header parser (which naturally turns into a full parse). So after a couple years, that was too big to reign in. So this is effectively LibSH2, with a strict focus on robust and hardened 'core' functionality - and I've been using AI assistance to belt it out quickly as well as learn how to rein in that rabbit-holin', multiple simultaneous path pounding beast! Can be an assist, but ya gotta put a strong leash on it. Be off wid ya now. Go on! Git!
 
 * **Zero-dependency, strict-mode core:** `libsh.bash` requires no external binaries and runs cleanly under fail-fast strict mode (`set -euo pipefail`) by default.
 * **Cozy environment:** Build your `LIBSH_PATH` library hierarchy; defaults to `$LIBSH_HOME/lib` with `LIBSH_HOME` auto-detected on load.
@@ -155,9 +155,9 @@ msg_info "Deploying" "staging cluster"
 msg_warn "Cache miss" "falling back to upstream"
 
 # Locate a bundled asset or module path across LIBSH_PATH (flat by default, -r recursive, -f fuzzy)
-, locate audio/fob-out.py
-, locate -r -f fob-out.py
-, locate -r -f -i FOB-OUT   # -f fuzzy substring match with -i ignore case
+, locate audio/fob-out.py   # simple exact path within in LIBSH_PATH
+, locate -r -f fob-out.py   # -r recurse, -f fuzzy
+, locate -r -f -i FOB-OUT   # ... and -i ignore case
 
 # Inspect loaded libraries (flat by default, -r recursive, or filtered by module prefix)
 , ls .
@@ -169,7 +169,7 @@ libsh-env status
 ```
 
 ### 2. `libsh` Subcommand Quick Reference
-*(All options are position-independent before `--`; `,` is a built-in alias for `libsh` and `.` is an alias for `source`.)*
+*(All options, including `help`|`-h`|`--help`, are position-independent before `--`; `,` is a built-in alias for `libsh` and `.` is an alias for `source`.)*
 
 | Subcommand | Options | Description |
 | :--- | :--- | :--- |

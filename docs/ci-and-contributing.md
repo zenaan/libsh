@@ -52,8 +52,9 @@ Every push to `main` and every pull request automatically triggers `.github/work
 ## 3. Adding New Modules or Tests
 
 * **New library modules (`lib/<domain>/<name>.bash`):**
-  * Start with the two `# SPDX-*` comment lines, `shdoc` annotations (`# @file`, `# @brief`, `# @description`), and `libsh guard && return 0`.
+  * Start with the two `# SPDX-*` comment lines, `shdoc` annotations (`# @file`, `# @version 0.1.0`, `# @brief`, `# @description`), `libsh guard && return 0`, `[[ -v <MOD>_VERSION ]] || readonly <MOD>_VERSION="0.1.0"`.
   * Keep the module strict-mode (`set -euo pipefail`) and `libsh reload` friendly (guard `readonly` variables with `[[ -v VAR ]] || readonly VAR=...`).
+  * Remember: always pass `-g` for module-level arrays and associative arrays (`declare -ga my_list=(...)`, `declare -gA my_map=(...)`). Plain assignments (`FOO=1`, `readonly BAR=2`) bind globally automatically.
 * **New test suites (`tests/test_<name>.bash`):**
   * Name library suites `tests/test_<module>-<library>.bash` (matching `lib/<module>/<library>.bash`) and make the file executable (`chmod +x tests/test_<name>.bash`).
   * `./bin/check-libsh` automatically discovers and executes any `tests/test_*.bash` file.
