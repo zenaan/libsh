@@ -176,7 +176,7 @@ libsh-env status
 | **`source` (`.`)** | `-r`, `--rel`, `-o` | Load libraries (`.bash` -> `.sh` fallback) or module directories (flat by default, `-r\|--recurse` recursive, `--rel` caller-relative, `-o\|--optional` skip missing). |
 | **`locate`** | `-r`, `--rel`, `-f`, `-i`, `-0` | Resolve an asset or module path across `LIBSH_PATH` (flat by default, `-r\|--recurse`, `--rel`); `-f\|--fuzzy` matches substrings (`-i` ignore-case, `-0` NUL-delimited). |
 | **`search`** | `-r`, `-a`, `-d`, `-v`, `-i`, `-0` | Browse available libraries across `LIBSH_PATH` respecting shadow precedence (`-r` recursive, `-a\|--all` includes `_*`, `-d\|--doc` `@brief`, `-v\|--verbose\|--full` shadows & functions). |
-| **`doc` / `info`** | `-v`, `-a`, `--rel` | Print zero-fork `shdoc` metadata, `@brief` summary, load state, and function list for `libsh`, a library, or a module directory (`-v\|--verbose\|--full` expands args/exitcodes). |
+| **`doc` / `info`** | `-r`, `-v`, `-a`, `--rel` | Print zero-fork `shdoc` metadata, `@brief` summary, load state, and function list for `libsh`, a library, or a module directory (`-r\|--recurse` traverses sub-modules, `-v\|--verbose\|--full` expands descriptions and signatures). |
 | **`list` (`ls`)** | `-r`, `-d`, `-v`, `-0` | Inspect loaded files (`.`\|`sourced`), dependency edges (`tree`), or `LIBSH_PATH` origins and shadows (`paths`), or `all` (`-d\|--doc` `@brief`, `-v\|--verbose\|--full` expanded). |
 | **`status`** | `-d`, `-v`, `-r` | Print `LIBSH_*` runtime summary, or inspect specific libraries/modules (load state, `@version` / `<MOD>_VERSION`, path, and `-d\|--doc` / `-v\|--verbose\|--full` metadata). |
 | **`guard`** | — | Zero-fork include guard placed at the top of libraries (`libsh guard && return 0`). |

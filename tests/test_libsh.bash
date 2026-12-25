@@ -831,6 +831,16 @@ rc=0
 bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh doc no/such/module' >/dev/null 2>&1 || rc=$?
 assert_eq "28n. libsh doc exits with code 2 when module is not found" "2" "$rc"
 
+out_doc_media_flat="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh doc media -v')"
+assert_not_contains "28o. libsh doc <dir> -v is flat by default (omits nested sub-modules without -r)" "dsp/eq.bash" "$out_doc_media_flat"
+
+out_doc_media_rec="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh doc media -r')"
+assert_contains "28p. libsh doc <dir> -r traverses nested sub-modules recursively" "audio/dsp/eq.bash" "$out_doc_media_rec"
+
+out_doc_dir_v="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh doc core -v')"
+assert_contains "28q. libsh doc <dir> -v expands member @description" "Desc:  Longer description explaining documented.bash behavior." "$out_doc_dir_v"
+assert_contains "28r. libsh doc <dir> -v expands member public functions" "Funcs: doc_greet" "$out_doc_dir_v"
+
 # ---------------------------------------------------------------------------
 # Test 29: Module & library discovery across LIBSH_PATH (`libsh search`)
 # ---------------------------------------------------------------------------

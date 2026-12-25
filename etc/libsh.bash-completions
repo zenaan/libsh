@@ -102,7 +102,7 @@ __libsh_complete() {
 			;;
 		doc|info)
 			if [[ "$cur" == -* ]]; then
-				builtin mapfile -t COMPREPLY < <(builtin compgen -W "-v --verbose --full -a --all --rel --help -h --version -V" -- "$cur")
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W "-r --recurse -v --verbose --full -a --all --rel --help -h --version -V" -- "$cur")
 				return 0
 			fi
 			local -a docs=("help")

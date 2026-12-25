@@ -1604,13 +1604,14 @@ _libsh_search() {
 }
 
 # Print module or library metadata and shdoc documentation.
-# Usage: libsh doc|info [-v|--verbose|--full] [-a|--all] [--rel] <module_or_lib_or_file>
+# Usage: libsh doc|info [-r|--recurse] [-v|--verbose|--full] [-a|--all] [--rel] <module_or_lib_or_file>
 _libsh_info() {
-	local full=0 include_private=0 rel=0
+	local recurse=0 full=0 include_private=0 rel=0
 	local -a args=()
 
 	while (( $# > 0 )); do
 		case "$1" in
+			-r|--recurse)        recurse=1; shift ;;
 			-v|--verbose|--full) full=1; shift ;;
 			-a|--all)            include_private=1; shift ;;
 			--rel)               rel=1; shift ;;
@@ -1624,7 +1625,7 @@ _libsh_info() {
 	done
 
 	if [[ ${#args[@]} -ne 1 || -z "${args[0]:-}" ]]; then
-		builtin printf 'Usage: libsh doc|info [-v|--verbose|--full] [-a|--all] [--rel] <module_or_lib>\n' >&2
+		builtin printf 'Usage: libsh doc|info [-r|--recurse] [-v|--verbose|--full] [-a|--all] [--rel] <module_or_lib>\n' >&2
 		return 1
 	fi
 
@@ -1669,11 +1670,11 @@ _libsh_info() {
 		return 2
 	fi
 
-	if (( is_dir )); then
+    if (( is_dir )); then
 		builtin printf 'Module: %s\n' "$req"
 		builtin printf 'Path:   %s\n' "$target"
 		local -a find_opts=(-maxdepth 1)
-		(( full )) && find_opts=()
+		(( recurse )) && find_opts=()
 		local -a name_filter=(! -name '.*' ! -name '_*')
 		(( include_private )) && name_filter=(! -name '.*')
 
@@ -1687,8 +1688,15 @@ _libsh_info() {
 		local m="" rel_m=""
 		for m in "${members[@]}"; do
 			rel_m="${m#"$target"/}"
-			_libsh_parse_doc "$m" 0 "$include_private"
-			if [[ -n "$_LIBSH_DOC_BRIEF" ]]; then
+			_libsh_parse_doc "$m" "$full" "$include_private"
+			if (( full )); then
+				builtin printf '  %s\n' "$rel_m"
+				[[ -n "$_LIBSH_DOC_BRIEF" ]] && builtin printf '    Brief: %s\n' "$_LIBSH_DOC_BRIEF"
+				[[ -n "$_LIBSH_DOC_DESC" ]]  && builtin printf '    Desc:  %s\n' "$_LIBSH_DOC_DESC"
+				if (( ${#_LIBSH_DOC_FUNCS[@]} > 0 )); then
+					builtin printf '    Funcs: %s\n' "${_LIBSH_DOC_FUNCS[*]}"
+				fi
+			elif [[ -n "$_LIBSH_DOC_BRIEF" ]]; then
 				builtin printf '  %-24s %s\n' "$rel_m" "$_LIBSH_DOC_BRIEF"
 			else
 				builtin printf '  %s\n' "$rel_m"
@@ -1798,14 +1806,15 @@ _libsh_subcmd_help() {
 				"  -0, --null             Emit NUL-delimited canonical paths" \
 				"  -h, --help, help       Show this subcommand help"
 			;;
-		doc|info)
+        doc|info)
 			builtin printf '%s\n' \
-				"Usage: libsh doc|info [-v|--verbose|--full] [-a|--all] [--rel] <module_or_lib>" \
+				"Usage: libsh doc|info [-r|--recurse] [-v|--verbose|--full] [-a|--all] [--rel] <module_or_lib>" \
 				"" \
 				"Print zero-fork shdoc metadata, load state, and function signatures." \
 				"" \
 				"Options:" \
-				"  -v, --verbose, --full  Expand @description and per-function @arg/@stdout/@stderr/@exitcode" \
+				"  -r, --recurse          Include nested subdirectories when inspecting a module directory" \
+				"  -v, --verbose, --full  Expand @description and function signatures/listings" \
 				"  -a, --all              Include private underscore-prefixed (_*) functions/files" \
 				"      --rel              Resolve target relative to the calling file's directory" \
 				"  -h, --help, help       Show this subcommand help"
@@ -1975,7 +1984,7 @@ _libsh_version() {
 #   | `source` (`.`) | `-r`, `--rel`, `-o` | Load libraries (`.bash` -> `.sh` fallback) or module directories (flat by default, recursive with `-r\|--recurse`, caller-relative with `--rel`, optional with `-o\|--optional\|--if-exists`). |
 #   | `locate` | `-r`, `--rel`, `-f`, `-i`, `-0` | Resolve an asset or module path across `LIBSH_PATH` (flat by default, recursive with `-r\|--recurse`, caller-relative with `--rel`); `-f\|--fuzzy` matches substrings (`-i\|--ignore-case`, `-0\|--null` for `xargs -0`). |
 #   | `search` | `-r`, `-a`, `-d`, `-v`, `-i`, `-0` | Browse available libraries across `LIBSH_PATH` respecting shadow precedence (flat by default, `-r` recursive, `-a\|--all` includes `_*`, `-d\|--doc` shows `@brief`, `-v\|--verbose\|--full` shows shadows & functions). |
-#   | `doc` / `info` | `-v`, `-a`, `--rel` | Print zero-fork `shdoc` metadata, `@brief` summary, load state, and function list for `libsh`, a library, or a module directory (`-v\|--verbose\|--full` expands `@description`, `@arg`, `@stdout`/`@stderr`, and `@exitcode`). |
+#   | `doc` / `info` | `-r`, `-v`, `-a`, `--rel` | Print zero-fork `shdoc` metadata, `@brief` summary, load state, and function list for `libsh`, a library, or a module directory (`-r\|--recurse` traverses sub-modules, `-v\|--verbose\|--full` expands descriptions and signatures). |
 #   | `list` (`ls`) | `-r`, `-d`, `-v`, `-0` | Inspect loaded files in load order (`.`\|`sourced`), dependency edges (`tree`), or `LIBSH_PATH` origins and shadows (`paths`); accepts multiple subcommands or `all`, optional prefixes, `-d\|--doc`, and `-v\|--verbose\|--full`. |
 #   | `status` | `-d`, `-v`, `-r` | Print `LIBSH_*` runtime summary and loaded counts, or inspect specific libraries/modules (load state, `@version` / `<MOD>_VERSION`, path, and `-d\|--doc` / `-v\|--verbose\|--full` metadata). |
 #   | `guard` | — | Zero-fork include guard placed at top of libraries (`libsh guard && return 0`). |
