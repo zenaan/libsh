@@ -129,6 +129,7 @@ LibSH is ready at your fingertips with full tab-completion (`<Tab>`):
 ```bash
 # If not yet in your .bashrc, grab it:
 . ~/dev/libsh/bin/libsh-env
+libsh-env init .
 
 # Where we at?
 libsh-env
