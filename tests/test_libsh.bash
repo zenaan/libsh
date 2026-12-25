@@ -526,15 +526,20 @@ out="$(env -u LIBSH_HOME -u LIBSH_PATH "$SANDBOX/stage/opt/libsh/bin/zudio" 2>&1
 assert_eq "19g. Installed binary runs with LIBSH_HOME and LIBSH_PATH unset" "zudio-installed-ok" "$out"
 
 # 19h. Reinstall, upgrade, downgrade rejection, and --force downgrade
+reinstall_nodest_out="$(HOME="$SANDBOX/stage" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh install core' 2>&1)"
+assert_not_contains "19h-nodest. Reinstall without DESTDIR emits no uninstall error" "FATAL:" "$reinstall_nodest_out"
+
 reinstall_out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh install --prefix /opt/libsh --destdir "'"$SANDBOX"'/stage" zudio')"
 assert_contains "19h-reinstall. Reinstalling same version reports reinstall message" \
 	"Reinstalling (libsh-env 0.6.1, LibSH ${cur_ver} [core zudio]). Installed " "$reinstall_out"
 
 printf '#!/usr/bin/env bash\nLIBSH_ENV_VERSION="0.7.0"\necho libsh-env-installed-ok\n' > "$SANDBOX/proj/bin/libsh-env"
-upgrade_out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; LIBSH_VERSION="99.0.0"; libsh install --prefix /opt/libsh --destdir "'"$SANDBOX"'/stage" all')"
+sed -i 's/^LIBSH_VERSION="[^"]*"/LIBSH_VERSION="99.0.0"/' "$SANDBOX/proj/libsh.bash"
+upgrade_out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh install --prefix /opt/libsh --destdir "'"$SANDBOX"'/stage" all')"
 assert_contains "19h-upgrade. Upgrading reports old -> new versions and component transition" \
 	"Upgrading (libsh-env 0.6.1 -> 0.7.0, LibSH ${cur_ver} -> 99.0.0 [core zudio -> core zudio fob]). Installed " "$upgrade_out"
 
+sed -i "s/^LIBSH_VERSION=\"[^\"]*\"/LIBSH_VERSION=\"${cur_ver}\"/" "$SANDBOX/proj/libsh.bash"
 rc=0
 downgrade_err="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh install --prefix /opt/libsh --destdir "'"$SANDBOX"'/stage" core' 2>&1)" || rc=$?
 assert_eq "19h-downgrade-fail. Downgrade without --force exits non-zero" "1" "$rc"
@@ -558,6 +563,12 @@ assert_eq "19h-downgrade-prune. Downgrading to core removes stale zudio and fob 
 bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh uninstall --prefix /opt/libsh --destdir "'"$SANDBOX"'/stage"' >/dev/null
 assert_eq "19i-bin. Uninstall removes libsh-env binary" "no" "$([[ -e "$SANDBOX/stage/opt/libsh/bin/libsh-env" ]] && echo yes || echo no)"
 assert_eq "19i-dir. Uninstall removes share/libsh directory tree" "no" "$([[ -d "$SANDBOX/stage/opt/libsh/share/libsh" ]] && echo yes || echo no)"
+
+# 19j. Stale in-memory version check aborts with WARN unless --force is passed
+rc=0
+stale_warn="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; LIBSH_VERSION="0.0.1"; libsh install --prefix /opt/libsh --destdir "'"$SANDBOX"'/stage" core' 2>&1)" || rc=$?
+assert_eq "19j-fail. libsh install aborts with code 1 when in-memory libsh.bash is older than on-disk" "1" "$rc"
+assert_contains "19j-msg. Stale version warning suggests reload and -f|--force" "use -f|--force to install anyway without reloading" "$stale_warn"
 
 # ---------------------------------------------------------------------------
 # Test 20: `help` and `version` accepted in any position before `--` (while preserving `install`/`uninstall` help)

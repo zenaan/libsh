@@ -440,7 +440,7 @@ _libsh_caller() {
 # Load a library file or module directory via LIBSH_HOME or LIBSH_PATH.
 # Infers .bash then .sh if omitted; sources directory modules flat or recursively (-r|--recurse).
 _libsh_source() {
-    local rel=0 recurse=0 optional=0
+	local rel=0 recurse=0 optional=0
 	local -a args=()
 
 	while (( $# > 0 )); do
@@ -551,7 +551,7 @@ _libsh_source_rel() {
 # Reload libsh.bash core (`--core` | `libsh`), a specific library, or `--all` (core + all loaded libraries).
 # Note: Only works cleanly for libraries whose include guards and variables are not 'readonly'.
 _libsh_reload() {
-    local all=0 core=0
+	local all=0 core=0
 	local -a args=()
 
 	while (( $# > 0 )); do
@@ -1010,6 +1010,38 @@ _libsh_install() {
 		: "${env_version:=unknown}"
 	fi
 
+	local env_version="unknown"
+	if [[ -r "${LIBSH_HOME}/bin/libsh-env" ]]; then
+		env_version="$(command sed -n 's/^LIBSH_ENV_VERSION="\([^"]*\)"/\1/p' "${LIBSH_HOME}/bin/libsh-env" | command head -n1)"
+		: "${env_version:=unknown}"
+	fi
+
+	local disk_libsh_version="$LIBSH_VERSION"
+	if [[ -r "${LIBSH_HOME}/libsh.bash" ]]; then
+		local parsed_ver=""
+		parsed_ver="$(command sed -n 's/^LIBSH_VERSION="\([^"]*\)"/\1/p' "${LIBSH_HOME}/libsh.bash" | command head -n1)"
+		[[ -n "$parsed_ver" ]] && disk_libsh_version="$parsed_ver"
+	fi
+
+	# Warn and abort if on-disk libsh.bash or libsh-env is newer than active in-memory versions
+	if (( ! force )); then
+		local stale_core=0 stale_env=0
+		if [[ -n "${LIBSH_VERSION:-}" ]] && _libsh_ver_lt "$LIBSH_VERSION" "$disk_libsh_version"; then
+			stale_core=1
+		fi
+		if [[ -n "${LIBSH_ENV_VERSION:-}" && "$env_version" != "unknown" ]] && _libsh_ver_lt "$LIBSH_ENV_VERSION" "$env_version"; then
+			stale_env=1
+		fi
+		if (( stale_core || stale_env )); then
+			(( stale_core )) && builtin printf 'WARN:  libsh install: on-disk libsh.bash (%s) is newer than in-memory (%s) (run: libsh reload libsh)\n' \
+				"$disk_libsh_version" "$LIBSH_VERSION" >&2
+			(( stale_env )) && builtin printf 'WARN:  libsh install: on-disk libsh-env (%s) is newer than in-memory (%s) (run: libsh-env upgrade)\n' \
+				"$env_version" "$LIBSH_ENV_VERSION" >&2
+			builtin printf 'WARN:  libsh install: aborting install while current shell is stale (use -f|--force to install anyway without reloading)\n' >&2
+			return 1
+		fi
+	fi
+
 	# Read existing manifest metadata before any cleanup or modification
 	local old_env_version="" old_version="" old_components="" line=""
 	if [[ -r "$manifest" ]]; then
@@ -1033,16 +1065,16 @@ _libsh_install() {
 		comp_transition="${old_components} -> ${comp_list}"
 	fi
 
-	local libsh_transition="LibSH ${LIBSH_VERSION}"
-	if [[ -n "$old_version" && "$old_version" != "$LIBSH_VERSION" ]]; then
-		libsh_transition="LibSH ${old_version} -> ${LIBSH_VERSION}"
+	local libsh_transition="LibSH ${disk_libsh_version}"
+	if [[ -n "$old_version" && "$old_version" != "$disk_libsh_version" ]]; then
+		libsh_transition="LibSH ${old_version} -> ${disk_libsh_version}"
 	fi
 
 	local is_downgrade=0 is_upgrade=0
 	if [[ -n "$old_version" ]]; then
-		if _libsh_ver_lt "$LIBSH_VERSION" "$old_version"; then
+		if _libsh_ver_lt "$disk_libsh_version" "$old_version"; then
 			is_downgrade=1
-		elif [[ "$old_version" != "$LIBSH_VERSION" ]]; then
+		elif [[ "$old_version" != "$disk_libsh_version" ]]; then
 			is_upgrade=1
 		fi
 	fi
@@ -1100,7 +1132,9 @@ _libsh_install() {
 
 	# Clean up any stale files from a previous manifest before installing
 	if [[ -f "$manifest" ]] && (( ! dry_run )); then
-		_libsh_uninstall "$manifest" --destdir "$destdir" --quiet || true
+		local -a uninst_args=("$manifest" --quiet)
+		[[ -n "$destdir" ]] && uninst_args+=(--destdir "$destdir")
+		_libsh_uninstall "${uninst_args[@]}" || true
 	fi
 
 	if (( want_core )); then
@@ -1136,7 +1170,7 @@ _libsh_install() {
 		installed_paths+=("${manifest#"$destdir"}")
 		{
 			builtin printf '# libsh-env: %s\n' "$env_version"
-			builtin printf '# version: %s\n' "$LIBSH_VERSION"
+			builtin printf '# version: %s\n' "$disk_libsh_version"
 			builtin printf '# components: %s\n' "$comp_list"
 			builtin printf '%s\n' "${installed_paths[@]}" | LC_ALL=C command sort -u
 		} > "$manifest"
@@ -1146,7 +1180,7 @@ _libsh_install() {
 }
 
 _libsh_uninstall() {
-    local prefix="${PREFIX:-${HOME:?HOME must be set}/.local}"
+	local prefix="${PREFIX:-${HOME:?HOME must be set}/.local}"
 	local destdir="${DESTDIR:-}"
 	local manifest="" quiet=0
 	local -a args=()
@@ -1332,7 +1366,7 @@ _libsh_parse_doc() {
 	_LIBSH_DOC_FILE=""
 	_LIBSH_DOC_BRIEF=""
 	_LIBSH_DOC_DESC=""
-    _LIBSH_DOC_VERSION=""
+	_LIBSH_DOC_VERSION=""
 	_LIBSH_DOC_FUNCS=()
 	unset _LIBSH_DOC_FUNC_DESC _LIBSH_DOC_FUNC_ARGS _LIBSH_DOC_FUNC_OUT _LIBSH_DOC_FUNC_EXIT
 	declare -gA _LIBSH_DOC_FUNC_DESC=()
@@ -1373,7 +1407,7 @@ _libsh_parse_doc() {
 					@description)
 						cur_tag="desc"
 						;;
-                    @version\ *)
+					@version\ *)
 						_LIBSH_DOC_VERSION="${stripped#@version }"
 						cur_tag=""
 						;;
@@ -1381,7 +1415,7 @@ _libsh_parse_doc() {
 						cur_tag=""
 						;;
 					*)
-                        stripped="${stripped#"${stripped%%[![:space:]]*}"}"
+						stripped="${stripped#"${stripped%%[![:space:]]*}"}"
 						if [[ "$cur_tag" == "desc" && -n "$stripped" ]]; then
 							_LIBSH_DOC_DESC+="${_LIBSH_DOC_DESC:+ }${stripped}"
 						elif [[ "$cur_tag" == "brief" && -n "$stripped" ]]; then
@@ -1423,7 +1457,7 @@ _libsh_parse_doc() {
 						buf_tag=""
 						;;
 					*)
-                        stripped="${stripped#"${stripped%%[![:space:]]*}"}"
+						stripped="${stripped#"${stripped%%[![:space:]]*}"}"
 						if [[ "$buf_tag" == "desc" && -n "$stripped" ]]; then
 							buf_desc+="${buf_desc:+ }${stripped}"
 						fi
@@ -1445,7 +1479,7 @@ _libsh_parse_doc() {
 		# Any non-comment, non-blank line exits the file header
 		in_header=0
 
-        if [[ -z "$_LIBSH_DOC_VERSION" && "$stripped" =~ ^(readonly[[:space:]]+)?[A-Z][A-Z0-9_]*_VERSION=[\"\']?([^\"\']+)[\"\']? ]]; then
+		if [[ -z "$_LIBSH_DOC_VERSION" && "$stripped" =~ ^(readonly[[:space:]]+)?[A-Z][A-Z0-9_]*_VERSION=[\"\']?([^\"\']+)[\"\']? ]]; then
 			_LIBSH_DOC_VERSION="${BASH_REMATCH[2]}"
 		fi
 
@@ -1662,7 +1696,7 @@ _libsh_info() {
 			builtin printf 'FATAL: libsh info: cannot locate "%s"\n' "$target" >&2
 			return 2
 		fi
-    elif _libsh_find_lib target "$req" 1 && [[ ! -d "$target" ]]; then
+	elif _libsh_find_lib target "$req" 1 && [[ ! -d "$target" ]]; then
 		is_dir=0
 	elif _libsh_find_module_dir target "$req"; then
 		is_dir=1
@@ -1672,7 +1706,7 @@ _libsh_info() {
 		return 2
 	fi
 
-    if (( is_dir )); then
+	if (( is_dir )); then
 		builtin printf 'Module: %s\n' "$req"
 		builtin printf 'Path:   %s\n' "$target"
 		local -a find_opts=(-maxdepth 1)
@@ -1808,7 +1842,7 @@ _libsh_subcmd_help() {
 				"  -0, --null             Emit NUL-delimited canonical paths" \
 				"  -h, --help, help       Show this subcommand help"
 			;;
-        doc|info)
+		doc|info)
 			builtin printf '%s\n' \
 				"Usage: libsh doc|info [-r|--recurse] [-v|--verbose|--full] [-a|--all] [--rel] <module_or_lib>" \
 				"" \
@@ -1923,8 +1957,8 @@ _libsh_subcmd_help() {
 }
 
 _libsh_usage() {
-    builtin printf 'libsh %s (GNU Bash %s)\n' "$LIBSH_VERSION" "$BASH_VERSION"
-    builtin printf 'Usage: libsh <.|source|guard|locate|reload|ls|list|search|status|env|doc|info|install|uninstall> [sub-cmd...|args...]\n'
+	builtin printf 'libsh %s (GNU Bash %s)\n' "$LIBSH_VERSION" "$BASH_VERSION"
+	builtin printf 'Usage: libsh <.|source|guard|locate|reload|ls|list|search|status|env|doc|info|install|uninstall> [sub-cmd...|args...]\n'
 }
 
 _libsh_version() {
@@ -2030,7 +2064,7 @@ _libsh_version() {
 # @exitcode 3 Circular dependency detected while sourcing modules.
 # @exitcode 4 Sourced library exited or returned non-zero during load.
 libsh() {
-    if [[ $# -eq 0 ]]; then
+	if [[ $# -eq 0 ]]; then
 		_libsh_usage >&2
 		return 1
 	fi
@@ -2060,13 +2094,13 @@ libsh() {
 		locate)    _libsh_locate "$@" ;;
 		reload)    _libsh_reload "$@" ;;
 		list|ls)   _libsh_list   "$@" ;;
-        search)    _libsh_search "$@" ;;
-        doc|info)  _libsh_info   "$@" ;;
+		search)    _libsh_search "$@" ;;
+		doc|info)  _libsh_info   "$@" ;;
 		install)   _libsh_install   "$@" ;;
 		uninstall) _libsh_uninstall "$@" ;;
 		env)       _libsh_env       "$@" ;;
 		status)    _libsh_status    "$@" ;;
-        version)   _libsh_version   "$@" ;;
+		version)   _libsh_version   "$@" ;;
 		min-version) _libsh_version --min "$@" ;;
 		load|unload|none|clean|init)
 			builtin printf "WARN:  libsh: '%s' is managed by 'libsh-env' (did you mean 'libsh-env %s'?)\n" \
