@@ -44,7 +44,8 @@ circular dependency detection, zero-fork library and module discovery & shdoc in
 (`libsh search`, `libsh doc|info`, `libsh status <target> -v`), dependency graph
 inspection (`libsh list [.|sourced|loaded|paths|tree|all] ...`), live library
 reloading (`libsh reload [--core|libsh|<lib>|--all]`), manifest-tracked
-prefix installation (`libsh install`, `libsh uninstall`), and LIBSH_PATH asset finding.
+prefix installation (`libsh install`, `libsh uninstall`), and LIBSH_PATH asset finding,
+and `-f|--fuzzy` and `-i|--ignore-case` `search`, and `-E|--regex` `locate` and `search`.
 All subcommands accept options in any position before `--`.
 Also exposed via the zero-friction `,` alias for `libsh` and `.` alias for
 `source` (e.g., `, . core/msg` is identical to `libsh source core/msg`).
@@ -65,8 +66,8 @@ up to `--`). Also exposed via the zero-friction `,` alias for `libsh` and `.` al
 | Subcommand | Options | Description |
 | :--- | :--- | :--- |
 | `source` (`.`) | `-r`, `--rel`, `-o` | Load libraries (`.bash` -> `.sh` fallback) or module directories (flat by default, recursive with `-r\|--recurse`, caller-relative with `--rel`, optional with `-o\|--optional\|--if-exists`). |
-| `locate` | `-r`, `--rel`, `-f`, `-i`, `-0` | Resolve an asset, module or library path across `LIBSH_PATH` (flat by default, recursive with `-r\|--recurse`, caller-relative with `--rel`); `-f\|--fuzzy` matches substrings (`-i\|--ignore-case`, `-0\|--null` for `xargs -0`). |
-| `search` | `-r`, `-a`, `-d`, `-v`, `-i`, `-0` | Browse available libraries across `LIBSH_PATH` respecting shadow precedence (flat by default, `-r` recursive, `-a\|--all` includes `_*`, `-d\|--doc` shows `@brief`, `-v\|--verbose\|--full` shows shadows & functions). |
+| `locate` | `-r`, `--rel`, `-f`, `-E`, `-i`, `-0` | Resolve an asset, module or library path across `LIBSH_PATH` (flat by default, recursive with `-r\|--recurse`, caller-relative with `--rel`); `-f\|--fuzzy` matches literal substrings, `-E\|--regex` matches POSIX ERE, `-i\|--ignore-case`, and `-0\|--null` for `xargs -0`. |
+| `search` | `-r`, `-a`, `-d`, `-v`, `-E`, `-i`, `-0` | Browse available libraries, modules and top-level modules in flat mode, across `LIBSH_PATH` respecting shadow precedence (flat by default, `-r` recursive, `-a\|--all` includes `_*`, `-d\|--doc` shows `@brief`, `-v\|--verbose\|--full` shows shadows & functions, `-E\|--regex` POSIX ERE). |
 | `doc` / `info` | `-r`, `-v`, `-a`, `--rel` | Print zero-fork `shdoc` metadata, `@brief` summary, load state, and function list for `libsh`, a library, or a module directory merged across `LIBSH_PATH` (`-r\|--recurse` traverses sub-modules, `-v\|--verbose\|--full` expands descriptions and signatures). |
 | `list` (`ls`) | `-r`, `-d`, `-v`, `-0` | Inspect loaded files in load order (`.`\|`sourced`), dependency edges (`tree`), or `LIBSH_PATH` origins and shadows (`paths`); accepts multiple subcommands or `all`, optional prefixes, `-d\|--doc`, and `-v\|--verbose\|--full`. |
 | `status` | `-d`, `-v`, `-r` | Print `LIBSH_*` runtime summary and loaded counts, or inspect specific libraries/modules (load state, `@version` / `<MOD>_VERSION`, path, and `-d\|--doc` / `-v\|--verbose\|--full` origin, shadows & metadata). |
@@ -102,7 +103,7 @@ worker_py="$(libsh locate audio/fob-out.py)"
 ##### Arguments
 
 * **$1** (string): Subcommand: `source` (`.`), `locate`, `search`, `doc` (`info`), `guard`, `reload`, `list` (`ls`), `install`, `uninstall`, `env`, `status`, `help`, or `version` (`min-version`, `--version`, `-V`).
-* **...** (any): Subcommand flags (`-r|--recurse`, `--rel`, `-o|--optional|--if-exists`, `-f|--fuzzy`, `-i|--ignore-case`, `-a|--all`, `-d|--doc`, `-v|--verbose|--full`, `-0|--null`, `--min`, `--core`, `--all`, `--prefix`, `--destdir`, `-f|--force`, `-n|--dry-run`, `-q|--quiet`, `--help`, `--version`) and target arguments.
+* **...** (any): Subcommand flags (`-r|--recurse`, `--rel`, `-o|--optional|--if-exists`, `-f|--fuzzy`, `-E|--regex`, `-i|--ignore-case`, `-a|--all`, `-d|--doc`, `-v|--verbose|--full`, `-0|--null`, `--min`, `--core`, `--all`, `--prefix`, `--destdir`, `-f|--force`, `-n|--dry-run`, `-q|--quiet`, `--help`, `--version`) and target arguments.
 
 ##### Exit codes
 

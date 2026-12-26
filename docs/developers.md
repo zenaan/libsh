@@ -217,7 +217,7 @@ Because `libsh` spans **code execution** (`source`, `reload`), **path resolution
 
 | Target Form | `source` / `reload` | `locate` | `search` | `doc` / `info` & `status` |
 | :--- | :--- | :--- | :--- | :--- |
-| **Extensionless stem**<br>(`core/utils`) | Checks `.bash` then `.sh` across `LIBSH_PATH` (first match wins). With `-v` / `paths`, cross-extension `.sh` shadows are tracked. | Checks exact asset name `core/utils` first, then `core/utils.bash`, then `core/utils.sh` across `LIBSH_PATH`. | Substring filter against relative paths (`*core/utils*`). | Resolves `.bash` then `.sh` across `LIBSH_PATH` (falls back to directory if no file matches). `status -v` reports both same-extension and `.sh` shadows. |
+| **Extensionless stem**<br>(`core/utils`) | Checks `.bash` then `.sh` across `LIBSH_PATH` (first match wins). With `-v` / `paths`, cross-extension `.sh` shadows are tracked. | Checks exact asset name `core/utils` first, then `core/utils.bash`, then `core/utils.sh` across `LIBSH_PATH`. | Literal substring filter against relative paths (`*core/utils*`), or POSIX ERE when `-E|--regex` is passed. | Resolves `.bash` then `.sh` across `LIBSH_PATH` (falls back to directory if no file matches). `status -v` reports both same-extension and `.sh` shadows. |
 | **Explicit extension**<br>(`core/utils.bash` or `audio/fob-out.py`) | Checks **only** that exact filename across `LIBSH_PATH` (no `.sh` fallback; `status -v` only reports shadows with that exact extension). | Checks **only** that exact filename across `LIBSH_PATH`. | Substring filter (`*core/utils.bash*`). | Resolves **only** that exact filename across `LIBSH_PATH` (supports non-shell assets like `.py`/`.json` too). |
 | **Module directory**<br>(`core`, `media`) | Sources non-hidden, non-`_` `.bash`/`.sh` files in the **first** matching `<dir>/<mod>` directory (flat by default; recursive with `-r`). | Resolves the **first** matching `<dir>/<mod>` directory path. | Substring filter (`*core*`) across all `LIBSH_PATH` roots. | Merges winning non-hidden, non-`_` `.bash`/`.sh` members across **all** matching `<dir>/<mod>` roots in `LIBSH_PATH` (flat by default; recursive with `-r`). |
 | **Absolute file path**<br>(`/opt/custom/foo.bash`) | Bypasses `LIBSH_PATH` search and loads `/opt/custom/foo.bash` directly. | Bypasses `LIBSH_PATH` search and canonicalizes `/opt/custom/foo.bash`. | Not applicable (`search` scans `LIBSH_PATH` roots). | Inspects the file directly. If the path lies inside a `LIBSH_PATH` root, `status -v` still resolves its `[<origin>]` and `(shadows ...)`; otherwise origin is `[<direct>]`. |
@@ -225,6 +225,8 @@ Because `libsh` spans **code execution** (`source`, `reload`), **path resolution
 | **Core keyword**<br>(`libsh` or `libsh.bash`) | `reload libsh` reloads `$LIBSH_HOME/libsh.bash` in-place (not used with `source`). | Resolves via `LIBSH_PATH` unless `$LIBSH_HOME` is on `LIBSH_PATH`. | Not in `LIBSH_PATH` by default. | Special-cased to inspect `$LIBSH_HOME/libsh.bash` directly (load state, `$LIBSH_VERSION`, `shdoc` functions). |
 
 > **`.bash` vs. `.sh` Collision Rule:** Within any single `LIBSH_PATH` root or across roots, `.bash` always takes precedence over `.sh`. If both `foo.bash` and `foo.sh` are sourced in the same shell (e.g. `, . foo` followed by `, . foo.sh`), `libsh` emits `WARN: libsh skipping ".../foo.sh" (already satisfied by ".../foo.bash")` and skips re-sourcing.
+
+> **Literal Substrings vs. POSIX ERE (`-E` | `--regex`):** By default, `libsh search` and `libsh locate -f` treat queries as literal substrings (so dots in filenames like `fob-out.py` match literally without escaping, and unquoted shell globs like `*` expand in the caller's shell before `libsh` sees them). Pass `-E` | `--regex` (always quote your pattern, e.g. `', search -r -E "^core/(msg|trap)\.bash$"'`) for POSIX Extended Regular Expression matching; invalid regex syntax fails fast with exit code `1` and a `FATAL` error message to stderr `>&2`.
 
 ---
 
@@ -250,6 +252,7 @@ Flags are **position-independent** across all subcommands before `--`:
 * **`-d` | `--doc`:** Attaches the single-line `@brief` summary in `search -d`, `list -d`, and `status -d`.
 * **`-a` | `--all`:** Includes private underscore-prefixed files (`_helper.bash`) and functions (`_fn`) in `search -a` and `doc -a` (ignored by directory `source`, which always skips `_*` files so internal helpers must be loaded explicitly with `source --rel _helper`).
 * **`-0` | `--null`:** Emits NUL-delimited canonical paths (`mapfile -d ''` / `xargs -0`) in `locate -0`, `search -0`, and `list -0 loaded`. Cannot be combined with `-d` or `-v`.
+* **`-E` | `--regex` (POSIX Extended Regular Expressions):** Available on `search -E` and `locate -E` (implies pattern scanning on `locate`, so `-f` is optional). Matches queries using Bash's native `=~` ERE engine, validates pattern syntax up front (exiting `1` on invalid regex), and honors `-i` | `--ignore-case` without leaking `shopt nocasematch`.
 
 ---
 

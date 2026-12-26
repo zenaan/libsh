@@ -160,10 +160,12 @@ libsh-env status
 msg_info "Deploying" "staging cluster"
 msg_warn "Cache miss" "falling back to upstream"
 
-# Locate/resolve a bundled asset, library or module path across LIBSH_PATH (flat by default, -r recursive, -f fuzzy)
-, locate audio/fob-out.py   # simple exact path within in LIBSH_PATH
-, locate -r -f fob-out.py   # -r recurse, -f fuzzy
-, locate -r -f -i FOB-OUT   # ... and -i ignore case
+# Locate/resolve a bundled asset, module or library path across LIBSH_PATH
+# (flat by default, -r recursive, -f fuzzy, -E regex)
+, locate audio/fob-out.py         # simple exact path within in LIBSH_PATH
+, locate -r -f fob-out.py         # -r recurse, -f fuzzy substring
+, locate -r -f -i FOB-OUT         # ... and -i ignore case
+, locate -r -E '^audio/.*\.py$'   # -E POSIX extended regular expression
 
 # Inspect loaded libraries (flat by default, -r recursive, or filtered by module prefix)
 , ls .
@@ -184,8 +186,8 @@ libsh-env status
 | Subcommand | Options | Description |
 | :--- | :--- | :--- |
 | **`source` (`.`)** | `-r`, `--rel`, `-o` | Load libraries (`.bash` -> `.sh` fallback) or module directories (flat by default, `-r\|--recurse` recursive, `--rel` caller-relative, `-o\|--optional` skip missing). |
-| **`locate`** | `-r`, `--rel`, `-f`, `-i`, `-0` | Resolve an asset, library or module path across `LIBSH_PATH` (flat by default, `-r\|--recurse`, `--rel`); `-f\|--fuzzy` matches substrings (`-i` ignore-case, `-0` NUL-delimited). |
-| **`search`** | `-r`, `-a`, `-d`, `-v`, `-i`, `-0` | Browse available libraries across `LIBSH_PATH` respecting shadow precedence (`-r` recursive, `-a\|--all` includes `_*`, `-d\|--doc` `@brief`, `-v\|--verbose\|--full` shadows & functions). |
+| **`locate`** | `-r`, `--rel`, `-f`, `-E`, `-i`, `-0` | Resolve an asset, module, or library path across `LIBSH_PATH` (flat by default, `-r\|--recurse`, `--rel`); `-f\|--fuzzy` matches literal substrings, `-E\|--regex` matches POSIX ERE (`-i` ignore-case, `-0` NUL-delimited). |
+| **`search`** | `-r`, `-a`, `-d`, `-v`, `-E`, `-i`, `-0` | Browse available libraries (and top-level modules in flat mode) across `LIBSH_PATH` respecting shadow precedence (`-r` recursive, `-a\|--all` includes `_*`, `-d\|--doc` `@brief`, `-v\|--verbose\|--full` shadows & functions, `-E\|--regex` POSIX ERE). |
 | **`doc` / `info`** | `-r`, `-v`, `-a`, `--rel` | Print zero-fork `shdoc` metadata, `@brief` summary, load state, and function list for `libsh`, a library, or a module directory merged across `LIBSH_PATH` (`-r\|--recurse` traverses sub-modules, `-v\|--verbose\|--full` expands descriptions and signatures). |
 | **`list` (`ls`)** | `-r`, `-d`, `-v`, `-0` | Inspect loaded files (`.`\|`sourced`), dependency edges (`tree`), or `LIBSH_PATH` origins and shadows (`paths`), or `all` (`-d\|--doc` `@brief`, `-v\|--verbose\|--full` expanded). |
 | **`status`** | `-d`, `-v`, `-r` | Print `LIBSH_*` runtime summary, or inspect specific libraries/modules (load state, `@version` / `<MOD>_VERSION`, path, and `-d\|--doc` / `-v\|--verbose\|--full` origin, shadows & metadata). |

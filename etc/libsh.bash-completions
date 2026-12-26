@@ -90,7 +90,7 @@ __libsh_complete() {
 			;;
 		locate)
 			if [[ "$cur" == -* ]]; then
-				builtin mapfile -t COMPREPLY < <(builtin compgen -W "-r --recurse --rel -f --fuzzy -i --ignore-case -0 --null --help -h --version -V" -- "$cur")
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W "-r --recurse --rel -f --fuzzy -E --regex -i --ignore-case -0 --null --help -h --version -V" -- "$cur")
 				return 0
 			fi
 			local -a assets=("help")
@@ -114,7 +114,7 @@ __libsh_complete() {
 			;;
 		search)
 			if [[ "$cur" == -* ]]; then
-				builtin mapfile -t COMPREPLY < <(builtin compgen -W "-r --recurse -a --all -d --doc -v --verbose --full -i --ignore-case -0 --null --help -h --version -V" -- "$cur")
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W "-r --recurse -a --all -d --doc -v --verbose --full -E --regex -i --ignore-case -0 --null --help -h --version -V" -- "$cur")
 				return 0
 			fi
 			local -a srch=("help")

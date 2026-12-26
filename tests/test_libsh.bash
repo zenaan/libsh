@@ -462,6 +462,26 @@ out_fzy_mod="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SA
 assert_eq "16m. libsh locate -f matches top-level module directories in flat mode" \
 	"$SANDBOX/ext_lib/audio" "$out_fzy_mod"
 
+# Test 16n-16p: `libsh locate -E|--regex`
+out_loc_re="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , locate -r -E "^audio/.*\.py$"')"
+assert_eq "16n. libsh locate -r -E matches POSIX extended regular expressions" \
+	"$SANDBOX/ext_lib/audio/fob-out.py" "$out_loc_re"
+
+out_loc_re_icase="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '
+	. "'"$SANDBOX"'/proj/libsh.bash"
+	shopt -u nocasematch
+	res="$(, locate -r -E -i "^AUDIO/.*\.PY$")"
+	leaked="no"
+	shopt -q nocasematch && leaked="yes"
+	printf "%s|leaked=%s\n" "$res" "$leaked"
+')"
+assert_eq "16o. libsh locate -r -E -i matches case-insensitively without leaking nocasematch" \
+	"$SANDBOX/ext_lib/audio/fob-out.py|leaked=no" "$out_loc_re_icase"
+
+rc=0
+bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , locate -E "["' >/dev/null 2>&1 || rc=$?
+assert_eq "16p. libsh locate -E exits with code 1 on invalid regex syntax" "1" "$rc"
+
 # ---------------------------------------------------------------------------
 # Test 17: Directory module sourcing (flat & -r|--recurse)
 # ---------------------------------------------------------------------------
@@ -906,6 +926,27 @@ assert_eq "29l. libsh search -0 rejects -d|--doc with code 1" "1" "$rc"
 rc=0
 bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh search does_not_exist_anywhere -r' >/dev/null 2>&1 || rc=$?
 assert_eq "29m. libsh search exits with code 2 when query matches nothing" "2" "$rc"
+
+# Test 29n-29p: `libsh search -E|--regex`
+out_srch_re="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh search -r -E "^core/(msg|utils)\.bash$"')"
+assert_contains "29n-1. libsh search -r -E matches core/msg.bash" "core/msg.bash" "$out_srch_re"
+assert_contains "29n-2. libsh search -r -E matches core/utils.bash" "core/utils.bash" "$out_srch_re"
+assert_not_contains "29n-3. libsh search -r -E excludes non-matching libraries" "core/documented.bash" "$out_srch_re"
+
+out_srch_re_icase="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '
+	. "'"$SANDBOX"'/proj/libsh.bash"
+	shopt -u nocasematch
+	res="$(libsh search -r -E -i "^CORE/DOCUMENTED\.BASH$")"
+	leaked="no"
+	shopt -q nocasematch && leaked="yes"
+	printf "%s|leaked=%s\n" "$res" "$leaked"
+')"
+assert_contains "29o-1. libsh search -r -E -i matches case-insensitively" "core/documented.bash" "$out_srch_re_icase"
+assert_contains "29o-2. libsh search -r -E -i does not leak nocasematch" "|leaked=no" "$out_srch_re_icase"
+
+rc=0
+bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh search -E "["' >/dev/null 2>&1 || rc=$?
+assert_eq "29p. libsh search -E exits with code 1 on invalid regex syntax" "1" "$rc"
 
 # ---------------------------------------------------------------------------
 # Test 30: `libsh list` (`ls`) with `-d|--doc` and `-v|--verbose|--full`

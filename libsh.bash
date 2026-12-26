@@ -11,7 +11,8 @@
 #   (`libsh search`, `libsh doc|info`, `libsh status <target> -v`), dependency graph
 #   inspection (`libsh list [.|sourced|loaded|paths|tree|all] ...`), live library
 #   reloading (`libsh reload [--core|libsh|<lib>|--all]`), manifest-tracked
-#   prefix installation (`libsh install`, `libsh uninstall`), and LIBSH_PATH asset finding.
+#   prefix installation (`libsh install`, `libsh uninstall`), and LIBSH_PATH asset finding,
+#   and `-f|--fuzzy` and `-i|--ignore-case` `search`, and `-E|--regex` `locate` and `search`.
 #   All subcommands accept options in any position before `--`.
 #   Also exposed via the zero-friction `,` alias for `libsh` and `.` alias for
 #   `source` (e.g., `, . core/msg` is identical to `libsh source core/msg`).
@@ -203,15 +204,28 @@ _libsh_find_lib() {
 	return 1
 }
 
+# Validate POSIX ERE pattern syntax once before scanning (returns 1 on invalid regex).
+_libsh_validate_regex() {
+	local pat="$1" rc=0
+	# shellcheck disable=SC2319
+	[[ "" =~ $pat ]] || rc=$?
+	if (( rc == 2 )); then
+		builtin printf 'FATAL: libsh: invalid regular expression "%s"\n' "$pat" >&2
+		return 1
+	fi
+	return 0
+}
+
 # Locate an asset, module or library across LIBSH_PATH (or relative to caller with --rel,
 # or substring search across LIBSH_PATH with -f|--fuzzy).
 _libsh_locate() {
-	local rel=0 fuzzy=0 ignore_case=0 null_sep=0 recurse=0
+	local rel=0 fuzzy=0 regex=0 ignore_case=0 null_sep=0 recurse=0
 	local -a args=()
 	while (( $# > 0 )); do
 		case "$1" in
 			--rel)            rel=1; shift ;;
 			-f|--fuzzy)       fuzzy=1; shift ;;
+			-E|--regex)       regex=1; fuzzy=1; shift ;;
 			-i|--ignore-case) ignore_case=1; shift ;;
 			-0|--null)        null_sep=1; shift ;;
 			-r|--recurse)     recurse=1; shift ;;
@@ -225,24 +239,34 @@ _libsh_locate() {
 	done
 
 	if [[ ${#args[@]} -ne 1 || -z "${args[0]:-}" ]]; then
-		builtin printf 'Usage: libsh locate [-r|--recurse] [--rel] [-f|--fuzzy] [-i|--ignore-case] [-0|--null] <asset_or_module_or_lib>\n' >&2
+		builtin printf 'Usage: libsh locate [-r|--recurse] [--rel] [-f|--fuzzy] [-E|--regex] [-i|--ignore-case] [-0|--null] <asset_or_module_or_lib>\n' >&2
 		return 1
 	fi
 
 	if (( rel && fuzzy )); then
-		builtin printf 'FATAL: libsh locate: --rel and -f|--fuzzy cannot be combined\n' >&2
+		builtin printf 'FATAL: libsh locate: --rel and -f|--fuzzy|-E|--regex cannot be combined\n' >&2
 		return 1
 	fi
 
 	local req="${args[0]}" target=""
 
 	if (( fuzzy )); then
+		if (( regex )); then
+			_libsh_validate_regex "$req" || return 1
+		fi
+
 		local -a search_dirs=() find_opts=(-maxdepth 1)
 		(( recurse )) && find_opts=()
 		local -A seen_rel=()
 		local search_dir="" file="" rel_path="" canon="" found=0 matched=0
 		local needle="$req"
-		(( ignore_case )) && needle="${req,,}"
+		(( ignore_case && ! regex )) && needle="${req,,}"
+
+		local had_nocasematch=0
+		if (( ignore_case && regex )); then
+			builtin shopt -q nocasematch && had_nocasematch=1
+			builtin shopt -s nocasematch
+		fi
 
 		if [[ -n "${LIBSH_PATH:-}" ]]; then
 			IFS=':' builtin read -ra search_dirs <<< "$LIBSH_PATH"
@@ -255,7 +279,9 @@ _libsh_locate() {
 				rel_path="${file#"$search_dir"/}"
 				[[ -n "${seen_rel[$rel_path]:-}" ]] && continue
 				matched=0
-				if (( ignore_case )); then
+				if (( regex )); then
+					[[ "$rel_path" =~ $req ]] && matched=1
+				elif (( ignore_case )); then
 					[[ "${rel_path,,}" == *"$needle"* ]] && matched=1
 				else
 					[[ "$rel_path" == *"$needle"* ]] && matched=1
@@ -273,6 +299,8 @@ _libsh_locate() {
 				fi
 			done < <(command find -L "$search_dir" -mindepth 1 "${find_opts[@]}" \( -type f -o -type d \) ! -name '.*' -print0 | LC_ALL=C command sort -z)
 		done
+
+		(( ignore_case && regex && ! had_nocasematch )) && builtin shopt -u nocasematch
 
 		(( found )) && return 0
 		return 2
@@ -1680,7 +1708,7 @@ _libsh_parse_doc() {
 # Search available libraries across LIBSH_PATH respecting shadow precedence.
 # Usage: libsh search [-r|--recurse] [-a|--all] [-d|--doc] [-v|--verbose|--full] [-i|--ignore-case] [-0|--null] [query...]
 _libsh_search() {
-	local recurse=0 include_private=0 show_doc=0 full=0 ignore_case=0 null_sep=0
+	local recurse=0 include_private=0 show_doc=0 full=0 ignore_case=0 null_sep=0 regex=0
 	local -a queries=()
 
 	while (( $# > 0 )); do
@@ -1689,6 +1717,7 @@ _libsh_search() {
 			-a|--all)            include_private=1; shift ;;
 			-d|--doc)            show_doc=1; shift ;;
 			-v|--verbose|--full) full=1; shift ;;
+			-E|--regex)          regex=1; shift ;;
 			-i|--ignore-case)    ignore_case=1; shift ;;
 			-0|--null)           null_sep=1; shift ;;
 			--) shift; queries+=("$@"); break ;;
@@ -1703,6 +1732,13 @@ _libsh_search() {
 	if (( null_sep && (show_doc || full) )); then
 		builtin printf 'FATAL: libsh search: -0|--null cannot be combined with -d|--doc or -v|--verbose|--full\n' >&2
 		return 1
+	fi
+
+	if (( regex && ${#queries[@]} > 0 )); then
+		local q_chk=""
+		for q_chk in "${queries[@]}"; do
+			_libsh_validate_regex "$q_chk" || return 1
+		done
 	fi
 
 	local -a search_dirs=()
@@ -1726,6 +1762,12 @@ _libsh_search() {
 	local -A shadows_map=()
 	local -a ordered_stems=()
 
+	local had_nocasematch=0
+	if (( ignore_case && regex )); then
+		builtin shopt -q nocasematch && had_nocasematch=1
+		builtin shopt -s nocasematch
+	fi
+
 	local search_dir="" file="" rel_path="" rel_stem="" canon="" q="" needle="" matched=0
 	for search_dir in "${search_dirs[@]}"; do
 		[[ -z "$search_dir" || ! -d "$search_dir" ]] && continue
@@ -1743,11 +1785,13 @@ _libsh_search() {
 			if (( ${#queries[@]} > 0 )); then
 				matched=0
 				for q in "${queries[@]}"; do
-					needle="$q"
-					if (( ignore_case )); then
+					if (( regex )); then
+						[[ "$rel_path" =~ $q ]] && { matched=1; break; }
+					elif (( ignore_case )); then
 						needle="${q,,}"
 						[[ "${rel_path,,}" == *"$needle"* ]] && { matched=1; break; }
 					else
+						needle="$q"
 						[[ "$rel_path" == *"$needle"* ]] && { matched=1; break; }
 					fi
 				done
@@ -1770,6 +1814,8 @@ _libsh_search() {
 				\( \( -type f \( -name '*.bash' -o -name '*.sh' \) \) "${dir_filter[@]}" \) -print0 | LC_ALL=C command sort -z
 		)
 	done
+
+	(( ignore_case && regex && ! had_nocasematch )) && builtin shopt -u nocasematch
 
 	if (( ${#ordered_stems[@]} == 0 )); then
 		(( ${#queries[@]} > 0 )) && return 2
@@ -2006,7 +2052,7 @@ _libsh_subcmd_help() {
 			;;
 		locate)
 			builtin printf '%s\n' \
-				"Usage: libsh locate [-r|--recurse] [--rel] [-f|--fuzzy] [-i|--ignore-case] [-0|--null] <asset_or_module_or_lib>" \
+				"Usage: libsh locate [-r|--recurse] [--rel] [-f|--fuzzy] [-E|--regex] [-i|--ignore-case] [-0|--null] <asset_or_module_or_lib>" \
 				"" \
 				"Resolve the canonical physical path of an asset, module, or library across LIBSH_PATH." \
 				"" \
@@ -2015,12 +2061,13 @@ _libsh_subcmd_help() {
 				"      --rel           Resolve target relative to the calling file's directory" \
 				"  -f, --fuzzy         Match substring against relative paths across LIBSH_PATH" \
 				"  -i, --ignore-case   Case-insensitive matching (with -f|--fuzzy)" \
+				"  -E, --regex         Match queries as POSIX extended regular expressions" \
 				"  -0, --null          Emit NUL-delimited paths (compatible with xargs -0)" \
 				"  -h, --help, help    Show this subcommand help"
 			;;
 		search)
 			builtin printf '%s\n' \
-				"Usage: libsh search [-r|--recurse] [-a|--all] [-d|--doc] [-v|--verbose|--full] [-i|--ignore-case] [-0|--null] [query...]" \
+				"Usage: libsh search [-r|--recurse] [-a|--all] [-d|--doc] [-v|--verbose|--full] [-E|--regex] [-i|--ignore-case] [-0|--null] [query...]" \
 				"" \
 				"Browse available libraries across LIBSH_PATH respecting shadow precedence." \
 				"" \
@@ -2029,6 +2076,7 @@ _libsh_subcmd_help() {
 				"  -a, --all              Include private underscore-prefixed (_*) files" \
 				"  -d, --doc              Show @brief summary line for each library" \
 				"  -v, --verbose, --full  Show LIBSH_PATH origin, shadowed files, @description, and functions" \
+				"  -E, --regex            Match queries as POSIX extended regular expressions" \
 				"  -i, --ignore-case      Case-insensitive substring filtering" \
 				"  -0, --null             Emit NUL-delimited canonical paths" \
 				"  -h, --help, help       Show this subcommand help"
@@ -2209,8 +2257,8 @@ _libsh_version() {
 #   | Subcommand | Options | Description |
 #   | :--- | :--- | :--- |
 #   | `source` (`.`) | `-r`, `--rel`, `-o` | Load libraries (`.bash` -> `.sh` fallback) or module directories (flat by default, recursive with `-r\|--recurse`, caller-relative with `--rel`, optional with `-o\|--optional\|--if-exists`). |
-#   | `locate` | `-r`, `--rel`, `-f`, `-i`, `-0` | Resolve an asset, module or library path across `LIBSH_PATH` (flat by default, recursive with `-r\|--recurse`, caller-relative with `--rel`); `-f\|--fuzzy` matches substrings (`-i\|--ignore-case`, `-0\|--null` for `xargs -0`). |
-#   | `search` | `-r`, `-a`, `-d`, `-v`, `-i`, `-0` | Browse available libraries across `LIBSH_PATH` respecting shadow precedence (flat by default, `-r` recursive, `-a\|--all` includes `_*`, `-d\|--doc` shows `@brief`, `-v\|--verbose\|--full` shows shadows & functions). |
+#   | `locate` | `-r`, `--rel`, `-f`, `-E`, `-i`, `-0` | Resolve an asset, module or library path across `LIBSH_PATH` (flat by default, recursive with `-r\|--recurse`, caller-relative with `--rel`); `-f\|--fuzzy` matches literal substrings, `-E\|--regex` matches POSIX ERE, `-i\|--ignore-case`, and `-0\|--null` for `xargs -0`. |
+#   | `search` | `-r`, `-a`, `-d`, `-v`, `-E`, `-i`, `-0` | Browse available libraries, modules and top-level modules in flat mode, across `LIBSH_PATH` respecting shadow precedence (flat by default, `-r` recursive, `-a\|--all` includes `_*`, `-d\|--doc` shows `@brief`, `-v\|--verbose\|--full` shows shadows & functions, `-E\|--regex` POSIX ERE). |
 #   | `doc` / `info` | `-r`, `-v`, `-a`, `--rel` | Print zero-fork `shdoc` metadata, `@brief` summary, load state, and function list for `libsh`, a library, or a module directory merged across `LIBSH_PATH` (`-r\|--recurse` traverses sub-modules, `-v\|--verbose\|--full` expands descriptions and signatures). |
 #   | `list` (`ls`) | `-r`, `-d`, `-v`, `-0` | Inspect loaded files in load order (`.`\|`sourced`), dependency edges (`tree`), or `LIBSH_PATH` origins and shadows (`paths`); accepts multiple subcommands or `all`, optional prefixes, `-d\|--doc`, and `-v\|--verbose\|--full`. |
 #   | `status` | `-d`, `-v`, `-r` | Print `LIBSH_*` runtime summary and loaded counts, or inspect specific libraries/modules (load state, `@version` / `<MOD>_VERSION`, path, and `-d\|--doc` / `-v\|--verbose\|--full` origin, shadows & metadata). |
@@ -2244,7 +2292,7 @@ _libsh_version() {
 #   , min-version 99.0 || echo "Minimum version 99.0 failed!"
 #
 # @arg $1 string Subcommand: `source` (`.`), `locate`, `search`, `doc` (`info`), `guard`, `reload`, `list` (`ls`), `install`, `uninstall`, `env`, `status`, `help`, or `version` (`min-version`, `--version`, `-V`).
-# @arg $@ any Subcommand flags (`-r|--recurse`, `--rel`, `-o|--optional|--if-exists`, `-f|--fuzzy`, `-i|--ignore-case`, `-a|--all`, `-d|--doc`, `-v|--verbose|--full`, `-0|--null`, `--min`, `--core`, `--all`, `--prefix`, `--destdir`, `-f|--force`, `-n|--dry-run`, `-q|--quiet`, `--help`, `--version`) and target arguments.
+# @arg $@ any Subcommand flags (`-r|--recurse`, `--rel`, `-o|--optional|--if-exists`, `-f|--fuzzy`, `-E|--regex`, `-i|--ignore-case`, `-a|--all`, `-d|--doc`, `-v|--verbose|--full`, `-0|--null`, `--min`, `--core`, `--all`, `--prefix`, `--destdir`, `-f|--force`, `-n|--dry-run`, `-q|--quiet`, `--help`, `--version`) and target arguments.
 #
 # @stdout Canonical file path for `locate`, library & function metadata for `doc`/`info`/`search`/`status`, version string for `version`, dependency output for `list`, runtime summary for `status`, `KEY=VALUE` pairs for `env`, or install/uninstall summary.
 # @stderr Usage hints, missing-library diagnostics, downgrade refusal errors, `libsh-env` redirect warnings, or circular dependency chains on error.
