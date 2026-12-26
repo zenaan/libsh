@@ -821,6 +821,10 @@ _doc_internal() {
 }
 EOF
 
+out_loc_dir_rec="$(LIBSH_PATH="$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , locate dsp -r')"
+assert_eq "27e. libsh locate <subdir> -r resolves nested module/asset directory" \
+	"$SANDBOX/proj/lib/media/audio/dsp" "$out_loc_dir_rec"
+
 out_doc_sum="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh doc core/documented')"
 assert_contains "28a. libsh doc prints @brief summary" "Brief:  Documented test library for introspection." "$out_doc_sum"
 assert_contains "28b. libsh doc shows not-loaded status before sourcing" "(not loaded)" "$out_doc_sum"

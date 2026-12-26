@@ -153,7 +153,8 @@ _libsh_guard() {
 	return 1
 }
 
-# Internal helper: resolve a library or asset path across LIBSH_PATH into a nameref.
+# Internal helper: resolve a library (asset_mode=0) or asset/module/library (asset_mode=1)
+# across LIBSH_PATH into a nameref.
 # Usage: _libsh_find_lib <out_var> <req> [asset_mode=0|1]
 _libsh_find_lib() {
 	local -n _libsh_find_lib_out="$1"
@@ -288,12 +289,24 @@ _libsh_locate() {
 
 		local caller_dir="${caller_file%/*}"
 		local base="${caller_dir}/${req}"
-		if [[ -r "$base" && ! -d "$base" ]]; then
+		if [[ -r "$base" ]]; then
 			_libsh_resolve_path target "$base" || return
 		elif [[ "${req##*/}" != *.* && -r "${base}.bash" ]]; then
 			_libsh_resolve_path target "${base}.bash" || return
 		elif [[ "${req##*/}" != *.* && -r "${base}.sh" ]]; then
 			_libsh_resolve_path target "${base}.sh" || return
+		elif (( recurse )); then
+			local -a matches=()
+			if [[ "${req##*/}" == *.* ]]; then
+				builtin mapfile -d '' -t matches < <(
+					command find -L "$caller_dir" -mindepth 1 \( -type f -o -type d \) ! -name '.*' -path "*/${req}" -print0 | LC_ALL=C command sort -z
+				)
+			else
+				builtin mapfile -d '' -t matches < <(
+					command find -L "$caller_dir" -mindepth 1 \( -type f -o -type d \) ! -name '.*' \
+						\( -path "*/${req}" -o -path "*/${req}.bash" -o -path "*/${req}.sh" \) -print0 | LC_ALL=C command sort -z
+				)
+			fi
 		elif (( recurse )); then
 			local -a matches=()
 			if [[ "${req##*/}" == *.* ]]; then
@@ -329,11 +342,11 @@ _libsh_locate() {
 				search_dir="${search_dir%/}"
 				if [[ "${req##*/}" == *.* ]]; then
 					builtin mapfile -d '' -t matches < <(
-						command find -L "$search_dir" -type f ! -name '.*' -path "*/${req}" -print0 | LC_ALL=C command sort -z
+						command find -L "$search_dir" -mindepth 1 \( -type f -o -type d \) ! -name '.*' -path "*/${req}" -print0 | LC_ALL=C command sort -z
 					)
 				else
 					builtin mapfile -d '' -t matches < <(
-						command find -L "$search_dir" -type f ! -name '.*' \
+						command find -L "$search_dir" -mindepth 1 \( -type f -o -type d \) ! -name '.*' \
 							\( -path "*/${req}" -o -path "*/${req}.bash" -o -path "*/${req}.sh" \) -print0 | LC_ALL=C command sort -z
 					)
 				fi
