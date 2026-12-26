@@ -107,7 +107,7 @@ __libsh_complete() {
 			fi
 			local -a docs=("help")
 			local -a found=()
-			builtin mapfile -t found < <(__libsh_collect_candidates 1 1 0 1)
+			builtin mapfile -t found < <(__libsh_collect_candidates 1 1 1 1)
 			docs+=("${found[@]}")
 			builtin mapfile -t COMPREPLY < <(builtin compgen -W "${docs[*]}" -- "$cur")
 			return 0
@@ -177,7 +177,7 @@ __libsh_complete() {
 			local -a st_items=("help")
 			local -a found=()
 			# Pass 1 for include_private so `libsh status audio/_codecs` also tab-completes
-			builtin mapfile -t found < <(__libsh_collect_candidates 1 1 0 1)
+			builtin mapfile -t found < <(__libsh_collect_candidates 1 1 1 1)
 			st_items+=("${found[@]}")
 			builtin mapfile -t COMPREPLY < <(builtin compgen -W "${st_items[*]}" -- "$cur")
 			return 0

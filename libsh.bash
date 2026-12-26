@@ -1506,7 +1506,9 @@ _libsh_status() {
 	_libsh_status_one_file() {
 		local label="$1" fpath="$2" req_hint="${3:-}"
 		local state="not loaded"
-		if [[ "$fpath" == "${LIBSH_HOME}/libsh.bash" ]] || [[ -n "${_LIBSH_LOADED[$fpath]:-}" ]]; then
+		if [[ "$fpath" != *.bash && "$fpath" != *.sh ]]; then
+			state="asset"
+		elif [[ "$fpath" == "${LIBSH_HOME}/libsh.bash" ]] || [[ -n "${_LIBSH_LOADED[$fpath]:-}" ]]; then
 			state="loaded"
 		fi
 
@@ -1734,7 +1736,7 @@ _libsh_parse_doc() {
 
 		# Blank line: ends header block if @brief/@description was seen, resets function doc buffer
 		if [[ -z "$stripped" ]]; then
-			if (( in_header )) && [[ -n "$_LIBSH_DOC_FILE" || -n "$_LIBSH_DOC_BRIEF" || -n "$_LIBSH_DOC_DESC" ]]; then
+			if (( in_header )) && [[ -n "$_LIBSH_DOC_BRIEF" || -n "$_LIBSH_DOC_DESC" ]]; then
 				in_header=0
 			fi
 			buf_desc="" buf_args="" buf_out="" buf_exit="" buf_tag=""
@@ -2053,12 +2055,13 @@ _libsh_info() {
 	_libsh_parse_doc "$target" "$full" "$include_private"
 
 	local state="not loaded"
-	if [[ "$target" == "${LIBSH_HOME}/libsh.bash" ]] || [[ -n "${_LIBSH_LOADED[$target]:-}" ]]; then
+	if [[ "$target" != *.bash && "$target" != *.sh ]]; then
+		state="asset"
+	elif [[ "$target" == "${LIBSH_HOME}/libsh.bash" ]] || [[ -n "${_LIBSH_LOADED[$target]:-}" ]]; then
 		state="loaded"
 	fi
-
-	builtin printf 'File:   %s\n' "$_LIBSH_DOC_FILE"
 	builtin printf 'Path:   %s (%s)\n' "$target" "$state"
+	builtin printf 'File:   %s\n' "$_LIBSH_DOC_FILE"
 	[[ -n "$_LIBSH_DOC_BRIEF" ]] && builtin printf 'Brief:  %s\n' "$_LIBSH_DOC_BRIEF"
 	if (( full )) && [[ -n "$_LIBSH_DOC_DESC" ]]; then
 		builtin printf 'Desc:   %s\n' "$_LIBSH_DOC_DESC"

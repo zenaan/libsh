@@ -98,6 +98,15 @@ if [[ -r "$LIBSH_HOME/etc/libsh.bash-completions" ]]; then
 	comp_doc="${COMPREPLY[*]}"
 	assert_contains "5d. libsh doc completion includes libsh" "libsh" "$comp_doc"
 	assert_contains "5e. libsh doc completion includes core/msg" "core/msg" "$comp_doc"
+	assert_contains "5e-asset. libsh doc completion includes audio/fob-out.py" "audio/fob-out.py" "$comp_doc"
+
+	COMP_WORDS=(libsh status "")
+	COMP_CWORD=2
+	__libsh_complete
+	comp_status="${COMPREPLY[*]}"
+	assert_contains "5e-status-lib. libsh status completion includes core/msg" "core/msg" "$comp_status"
+	assert_contains "5e-status-asset. libsh status completion includes audio/fob-out.py" "audio/fob-out.py" "$comp_status"
+
 
 	COMP_WORDS=(libsh search --)
 	COMP_CWORD=2
