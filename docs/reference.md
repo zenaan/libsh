@@ -45,7 +45,8 @@ circular dependency detection, zero-fork library and module discovery & shdoc in
 inspection (`libsh list [.|sourced|loaded|paths|tree|all] ...`), live library
 reloading (`libsh reload [--core|libsh|<lib>|--all]`), manifest-tracked
 prefix installation (`libsh install`, `libsh uninstall`), and LIBSH_PATH asset finding,
-and `-f|--fuzzy` and `-i|--ignore-case` `search`, and `-E|--regex` `locate` and `search`.
+and `-f|--fuzzy` and `-i|--ignore-case` `search`, and `-E|--regex` `locate` and `search`,
+`version --min <target>` requirements declarations.
 All subcommands accept options in any position before `--`.
 Also exposed via the zero-friction `,` alias for `libsh` and `.` alias for
 `source` (e.g., `, . core/msg` is identical to `libsh source core/msg`).
@@ -76,7 +77,7 @@ up to `--`). Also exposed via the zero-friction `,` alias for `libsh` and `.` al
 | `install` | `--prefix`, `--destdir`, `-f`, `-n` | Install components (`all`, `core`, `zudio`, `fob`) into `--prefix` (default `~/.local`), tracking `.libsh-manifest` (including `etc/scannable-exts.conf`) and requiring `-f\|--force` on downgrades. |
 | `uninstall` | `--prefix`, `--destdir`, `-q` | Remove installed files recorded in `.libsh-manifest` and prune empty directories. |
 | `env` | — | Print machine-readable `LIBSH_VERSION`, `LIBSH_DIRTY`, `LIBSH_HOME`, and `LIBSH_PATH` `KEY=VALUE` lines. |
-| `version` | `--min` | Print `$LIBSH_VERSION`, or assert a minimum required version (`libsh version --min <ver>` / `libsh min-version <ver>`). |
+| `version` | `--min`, `--reqs` | Print `$LIBSH_VERSION` (or a library's version), assert and record a minimum required version (`libsh version --min <ver> [lib]` / `libsh min-version <ver> [lib]`), or list recorded requirements (`--reqs`). |
 | `help` / `man` | `-v`, `-h` | Show grouped command overview (`help`), subcommand details (`help <cmd>` / `man <cmd>`), or full paged manual (`help -v` / `man`). |
 
 ##### Example

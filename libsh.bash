@@ -12,7 +12,8 @@
 #   inspection (`libsh list [.|sourced|loaded|paths|tree|all] ...`), live library
 #   reloading (`libsh reload [--core|libsh|<lib>|--all]`), manifest-tracked
 #   prefix installation (`libsh install`, `libsh uninstall`), and LIBSH_PATH asset finding,
-#   and `-f|--fuzzy` and `-i|--ignore-case` `search`, and `-E|--regex` `locate` and `search`.
+#   and `-f|--fuzzy` and `-i|--ignore-case` `search`, and `-E|--regex` `locate` and `search`,
+#   `version --min <target>` requirements declarations.
 #   All subcommands accept options in any position before `--`.
 #   Also exposed via the zero-friction `,` alias for `libsh` and `.` alias for
 #   `source` (e.g., `, . core/msg` is identical to `libsh source core/msg`).
@@ -75,20 +76,20 @@ export LIBSH_HOME
 : "${LIBSH_PATH:="$LIBSH_HOME/lib"}"
 export LIBSH_PATH
 
-# Registry of already-loaded libraries:
+# Registries: already-loaded (sourced) libraries, declared --min versions, doc-scannable extensions:
 #   - Physical path key -> 1
 #   - Logical stem key (path without .bash/.sh) -> actual loaded physical path
 #   - Request alias key -> 1
 [[ -v _LIBSH_LOADED ]]     || declare -gA _LIBSH_LOADED=()
-[[ -v _LIBSH_REQ_TARGET ]] || declare -gA _LIBSH_REQ_TARGET=()   # Maps request key (e.g. "core/msg") -> canonical target path
-[[ -v _LIBSH_DEP_SEEN ]]   || declare -gA _LIBSH_DEP_SEEN=()     # Deduplicates "caller|target" edges
+[[ -v _LIBSH_REQ_TARGET ]] || declare -gA _LIBSH_REQ_TARGET=()           # Maps request key (e.g. "core/msg") -> canonical target path
+[[ -v _LIBSH_DEP_SEEN ]]   || declare -gA _LIBSH_DEP_SEEN=()             # Deduplicates "caller|target" edges
 [[ -v _LIBSH_LOAD_ORDER ]] || declare -ga _LIBSH_LOAD_ORDER=()
 [[ -v _LIBSH_DEPS ]]       || declare -ga _LIBSH_DEPS=()
-[[ -v _LIBSH_LOADING ]]    || declare -gA _LIBSH_LOADING=()      # Maps canonical path -> 1 while actively sourcing
-[[ -v _LIBSH_LOAD_STACK ]] || declare -ga _LIBSH_LOAD_STACK=()   # Ordered active import chain for cycle diagnostics
+[[ -v _LIBSH_LOADING ]]    || declare -gA _LIBSH_LOADING=()              # Maps canonical path -> 1 while actively sourcing
+[[ -v _LIBSH_LOAD_STACK ]] || declare -ga _LIBSH_LOAD_STACK=()           # Ordered active import chain for cycle diagnostics
 
-# Registry of (doc|info) scannable extensions:
-[[ -v _LIBSH_SCANNABLE_EXTS ]] || declare -gA _LIBSH_SCANNABLE_EXTS=()
+[[ -v _LIBSH_MIN_VERSIONS ]] || declare -gA _LIBSH_MIN_VERSIONS=()       # Canonical path -> highest satisfied --min version
+[[ -v _LIBSH_SCANNABLE_EXTS ]] || declare -gA _LIBSH_SCANNABLE_EXTS=()   # doc|info scannable extensions
 _LIBSH_SCANNABLE_LOADED=0
 
 # Load scannable text extensions from $LIBSH_HOME/etc/scannable-exts.conf (once per shell).
@@ -1519,6 +1520,8 @@ _libsh_status() {
 		builtin printf 'LIBSH_DIRTY:      %s\n' "${LIBSH_DIRTY:-0}"
 		builtin printf 'Loaded libraries: %d\n' "${#_LIBSH_LOAD_ORDER[@]}"
 		builtin printf 'Dependency edges: %d\n' "${#_LIBSH_DEPS[@]}"
+		(( ${#_LIBSH_MIN_VERSIONS[@]} > 0 )) && \
+		builtin printf 'Version reqs:     %d\n' "${#_LIBSH_MIN_VERSIONS[@]}"
 		builtin printf "Hint: run 'libsh-env status' for bootstrap mode and saved state.\n"
 		return 0
 	fi
@@ -1543,6 +1546,9 @@ _libsh_status() {
 		local ver_tag=""
 		[[ -n "$ver" ]] && ver_tag=" v${ver}"
 
+		local req_tag=""
+		[[ -n "${_LIBSH_MIN_VERSIONS[$fpath]:-}" ]] && req_tag=" (requires >= ${_LIBSH_MIN_VERSIONS[$fpath]})"
+
 		local origin=""
 		local -a shadows=()
 		if (( full )); then
@@ -1550,11 +1556,11 @@ _libsh_status() {
 		fi
 
 		if (( show_doc )) && [[ -n "$_LIBSH_DOC_BRIEF" ]] && (( ! full )); then
-			builtin printf '  %-24s [%-10s]%s  %s  (%s)\n' "$label" "$state" "$ver_tag" "$_LIBSH_DOC_BRIEF" "$fpath"
+			builtin printf '  %-24s [%-10s]%s%s  %s  (%s)\n' "$label" "$state" "$ver_tag" "$req_tag" "$_LIBSH_DOC_BRIEF" "$fpath"
 		elif (( full )); then
-			builtin printf '  %-24s [%-10s]%s  (%s)  [%s]\n' "$label" "$state" "$ver_tag" "$fpath" "$origin"
+			builtin printf '  %-24s [%-10s]%s%s  (%s)  [%s]\n' "$label" "$state" "$ver_tag" "$req_tag" "$fpath" "$origin"
 		else
-			builtin printf '  %-24s [%-10s]%s  (%s)\n' "$label" "$state" "$ver_tag" "$fpath"
+			builtin printf '  %-24s [%-10s]%s%s  (%s)\n' "$label" "$state" "$ver_tag" "$req_tag" "$fpath"
 		fi
 
 		if (( full )); then
@@ -2345,13 +2351,16 @@ _libsh_subcmd_help() {
 			;;
 		version|min-version)
 			builtin printf '%s\n' \
-				"Usage: libsh version [--min <min_version>]" \
-				"       libsh min-version <min_version>" \
+				"Usage: libsh version [--min <min_version>] [library]" \
+				"       libsh version --reqs" \
+				"       libsh min-version <min_version> [library]" \
 				"" \
-				"Print \$LIBSH_VERSION, or assert that the loaded version is >= <min_version>." \
+				"Print \$LIBSH_VERSION (or a library's @version / <LIB>_VERSION), assert >= <min_version>," \
+				"or list recorded --min version constraints." \
 				"" \
 				"Options:" \
-				"      --min <ver>     Exit 0 if LIBSH_VERSION >= <ver>, else print FATAL and exit 1" \
+				"      --min <ver>     Exit 0 if version >= <ver> (recording requirement), else FATAL and exit 1" \
+				"      --reqs          Print all recorded --min version requirements" \
 				"  -h, --help, help    Show this subcommand help"
 			;;
 		*)
@@ -2449,13 +2458,22 @@ _libsh_usage() {
 }
 
 _libsh_version() {
-	local has_min=0
+	local has_min=0 show_reqs=0
 	local -a args=()
 
 	while (( $# > 0 )); do
 		case "$1" in
 			--min)
 				has_min=1
+				shift
+				;;
+			--min=*)
+				has_min=1
+				args=("${1#*=}" "${args[@]}")
+				shift
+				;;
+			--reqs)
+				show_reqs=1
 				shift
 				;;
 			--)
@@ -2474,25 +2492,68 @@ _libsh_version() {
 		esac
 	done
 
-	if (( ! has_min )); then
-		if (( ${#args[@]} > 0 )); then
-			builtin printf 'Usage: libsh version [--min <min_version>]\n' >&2
+	if (( show_reqs )); then
+		if (( has_min || ${#args[@]} > 0 )); then
+			builtin printf 'FATAL: libsh version: --reqs cannot be combined with --min or target arguments\n' >&2
 			return 1
 		fi
-		builtin printf '%s\n' "$LIBSH_VERSION"
+		builtin printf 'Declared minimum versions (%d):\n' "${#_LIBSH_MIN_VERSIONS[@]}"
+		local k=""
+		for k in "${!_LIBSH_MIN_VERSIONS[@]}"; do
+			builtin printf '  %s >= %s\n' "$k" "${_LIBSH_MIN_VERSIONS[$k]}"
+		done | LC_ALL=C command sort
 		return 0
 	fi
 
-	local req_ver="${args[0]:-}"
-	if [[ -z "$req_ver" || ${#args[@]} -ne 1 ]]; then
-		builtin printf 'Usage: libsh version [--min <min_version>]\n' >&2
+	local min_ver="" req=""
+	if (( has_min )); then
+		if [[ -z "${args[0]:-}" || ${#args[@]} -gt 2 ]]; then
+			builtin printf 'Usage: libsh version [--min <min_version>] [library]\n' >&2
+			return 1
+		fi
+		min_ver="${args[0]}"
+		req="${args[1]:-}"
+	else
+		if (( ${#args[@]} > 1 )); then
+			builtin printf 'Usage: libsh version [--min <min_version>] [library]\n' >&2
+			return 1
+		fi
+		req="${args[0]:-}"
+	fi
+
+	local label="LibSH" actual_ver="$LIBSH_VERSION" target="${LIBSH_HOME}/libsh.bash"
+
+	if [[ -n "$req" && "$req" != "libsh" && "$req" != "libsh.bash" ]]; then
+		target=""
+		if [[ "$req" == */ ]] || ! _libsh_find_lib target "$req"; then
+			builtin printf 'FATAL: libsh version: cannot locate library "%s" (LIBSH_PATH=%s)\n' \
+				"$req" "${LIBSH_PATH:-<unset>}" >&2
+			return 2
+		fi
+		_libsh_parse_doc "$target" 0 0
+		label="$req"
+		actual_ver="$_LIBSH_DOC_VERSION"
+		if [[ -z "$actual_ver" ]]; then
+			builtin printf 'FATAL: libsh version: "%s" does not declare @version or <LIB>_VERSION (%s)\n' \
+				"$req" "$target" >&2
+			return 1
+		fi
+	fi
+
+	if [[ -z "$min_ver" ]]; then
+		builtin printf '%s\n' "$actual_ver"
+		return 0
+	fi
+
+	if [[ "$actual_ver" != "$min_ver" ]] && _libsh_ver_lt "$actual_ver" "$min_ver"; then
+		builtin printf 'FATAL: libsh: requires %s >= %s (found: %s at %s)\n' \
+			"$label" "$min_ver" "$actual_ver" "$target" >&2
 		return 1
 	fi
-	[[ "$LIBSH_VERSION" == "$req_ver" ]] && return 0
-	if _libsh_ver_lt "$LIBSH_VERSION" "$req_ver"; then
-		builtin printf 'FATAL: libsh: requires LibSH >= %s (loaded: %s at %s)\n' \
-			"$req_ver" "$LIBSH_VERSION" "${LIBSH_HOME:-<unset>}" >&2
-		return 1
+
+	local prev_min="${_LIBSH_MIN_VERSIONS[$target]:-}"
+	if [[ -z "$prev_min" ]] || _libsh_ver_lt "$prev_min" "$min_ver"; then
+		_LIBSH_MIN_VERSIONS["$target"]="$min_ver"
 	fi
 	return 0
 }
@@ -2515,7 +2576,7 @@ _libsh_version() {
 #   | `install` | `--prefix`, `--destdir`, `-f`, `-n` | Install components (`all`, `core`, `zudio`, `fob`) into `--prefix` (default `~/.local`), tracking `.libsh-manifest` (including `etc/scannable-exts.conf`) and requiring `-f\|--force` on downgrades. |
 #   | `uninstall` | `--prefix`, `--destdir`, `-q` | Remove installed files recorded in `.libsh-manifest` and prune empty directories. |
 #   | `env` | — | Print machine-readable `LIBSH_VERSION`, `LIBSH_DIRTY`, `LIBSH_HOME`, and `LIBSH_PATH` `KEY=VALUE` lines. |
-#   | `version` | `--min` | Print `$LIBSH_VERSION`, or assert a minimum required version (`libsh version --min <ver>` / `libsh min-version <ver>`). |
+#   | `version` | `--min`, `--reqs` | Print `$LIBSH_VERSION` (or a library's version), assert and record a minimum required version (`libsh version --min <ver> [lib]` / `libsh min-version <ver> [lib]`), or list recorded requirements (`--reqs`). |
 #   | `help` / `man` | `-v`, `-h` | Show grouped command overview (`help`), subcommand details (`help <cmd>` / `man <cmd>`), or full paged manual (`help -v` / `man`). |
 #
 # @example

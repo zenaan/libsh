@@ -236,11 +236,52 @@ __libsh_complete() {
 			return 0
 			;;
 		version|min-version)
-			if [[ "$cur" == -* ]]; then
-				builtin mapfile -t COMPREPLY < <(builtin compgen -W "--min --help -h" -- "$cur")
-			else
-				builtin mapfile -t COMPREPLY < <(builtin compgen -W "--min help" -- "$cur")
+			local prev=""
+			(( COMP_CWORD > 0 )) && prev="${COMP_WORDS[COMP_CWORD - 1]}"
+			if [[ "$prev" == "--min" ]]; then
+				return 0
 			fi
+			if [[ "$cur" == -* ]]; then
+				if [[ "$subcmd" == "version" ]]; then
+					builtin mapfile -t COMPREPLY < <(builtin compgen -W "--min --reqs --help -h" -- "$cur")
+				else
+					builtin mapfile -t COMPREPLY < <(builtin compgen -W "--help -h" -- "$cur")
+				fi
+				return 0
+			fi
+			local -a ver_items=("help")
+			if [[ "$subcmd" == "version" ]]; then
+				local has_reqs=0 has_lib=0 skip_next=0 w=""
+				for w in "${COMP_WORDS[@]:$((i + 1)):$((COMP_CWORD - i - 1))}"; do
+					if (( skip_next )); then
+						skip_next=0
+						continue
+					fi
+					case "$w" in
+						--min)        skip_next=1 ;;
+						--reqs)       has_reqs=1 ;;
+						--min=*|-*)   ;;
+						*)            has_lib=1 ;;
+					esac
+				done
+				(( has_reqs || has_lib )) && return 0
+				ver_items+=("--min" "--reqs")
+				local -a found=()
+				builtin mapfile -t found < <(__libsh_collect_candidates 1 0 0 0)
+				ver_items+=("${found[@]}")
+			else
+				local pos_count=0 w=""
+				for w in "${COMP_WORDS[@]:$((i + 1)):$((COMP_CWORD - i - 1))}"; do
+					[[ "$w" == -* ]] || (( ++pos_count ))
+				done
+				# pos_count == 0 is <min_version>; pos_count == 1 is [library]
+				if (( pos_count == 1 )); then
+					local -a found=()
+					builtin mapfile -t found < <(__libsh_collect_candidates 1 0 0 0)
+					ver_items+=("${found[@]}")
+				fi
+			fi
+			builtin mapfile -t COMPREPLY < <(builtin compgen -W "${ver_items[*]}" -- "$cur")
 			return 0
 			;;
 	esac

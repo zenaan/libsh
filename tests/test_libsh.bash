@@ -945,18 +945,6 @@ assert_contains "29q. libsh search -r -A discovers non-shell assets" "audio/fob-
 out_srch_fuzzy="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh search -f -r documented')"
 assert_contains "29r. libsh search -f|--fuzzy works as an accepted alias" "core/documented.bash" "$out_srch_fuzzy"
 
-# Test 31q-31r: `libsh status -0|--null`
-out_st_nul="$(LIBSH_HOME="$SANDBOX/proj" bash -c '
-	. "'"$SANDBOX"'/proj/libsh.bash"
-	mapfile -d "" -t items < <(libsh status audio -A -0)
-	printf "N=%d|has_py=%s\n" "${#items[@]}" "$([[ "${items[*]}" == *documented-worker.py* ]] && echo yes || echo no)"
-')"
-assert_contains "31q. libsh status <dir> -A -0 emits NUL-delimited member paths including assets" "has_py=yes" "$out_st_nul"
-
-rc=0
-bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh status -0' >/dev/null 2>&1 || rc=$?
-assert_eq "31r. libsh status -0 without target exits with code 1" "1" "$rc"
-
 # ---------------------------------------------------------------------------
 # Test 29: Module & library discovery across LIBSH_PATH (`libsh search`)
 # ---------------------------------------------------------------------------
@@ -1108,6 +1096,41 @@ assert_contains "31o-2. libsh status <dir> -A -d includes asset @brief summary" 
 out_st_all_assets="$(LIBSH_HOME="$SANDBOX/proj" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh status audio -a -A')"
 assert_contains "31p. libsh status <dir> -a -A includes private _* non-shell assets" \
 	"audio/_settings.json" "$out_st_all_assets"
+
+# Test 31q-31r: `libsh status -0|--null`
+out_st_nul="$(LIBSH_HOME="$SANDBOX/proj" bash -c '
+	. "'"$SANDBOX"'/proj/libsh.bash"
+	mapfile -d "" -t items < <(libsh status audio -A -0)
+	printf "N=%d|has_py=%s\n" "${#items[@]}" "$([[ "${items[*]}" == *documented-worker.py* ]] && echo yes || echo no)"
+')"
+assert_contains "31q. libsh status <dir> -A -0 emits NUL-delimited member paths including assets" "has_py=yes" "$out_st_nul"
+
+rc=0
+bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh status -0' >/dev/null 2>&1 || rc=$?
+assert_eq "31r. libsh status -0 without target exits with code 1" "1" "$rc"
+
+# Test 31s-31w: Library-level `libsh version`, `--min`, `min-version`, and `--reqs`
+lib_ver_out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh version core/versioned')"
+assert_eq "31s. libsh version <library> prints library version" "1.2.3" "$lib_ver_out"
+
+out_reqs="$(bash -c '
+	set -euo pipefail
+	. "'"$SANDBOX"'/proj/libsh.bash"
+	libsh version --min 0.1.0
+	libsh min-version 1.0.0 core/versioned
+	libsh version --min 1.2.0 core/versioned
+	libsh version --reqs
+	libsh status core/versioned
+')"
+assert_contains "31t. libsh version --reqs lists satisfied constraints (2)" "Declared minimum versions (2):" "$out_reqs"
+assert_contains "31u. libsh version --reqs keeps highest declared min version for a library" \
+	"$SANDBOX/proj/lib/core/versioned.bash >= 1.2.0" "$out_reqs"
+assert_contains "31v. libsh status <library> shows recorded minimum version" \
+	"(requires >= 1.2.0)" "$out_reqs"
+
+rc=0
+bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh min-version 9.9.9 core/versioned' >/dev/null 2>&1 || rc=$?
+assert_eq "31w. libsh min-version exits 1 when library version is older than required" "1" "$rc"
 
 # ---------------------------------------------------------------------------
 test_summary
