@@ -2,6 +2,10 @@
 # SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
+# @file lib/core/yaml-compile.py
+# @version 0.1.0
+# @brief Layered YAML-to-Bash associative array compiler for LibSH.
+
 import argparse
 import os
 import sys

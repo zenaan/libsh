@@ -87,6 +87,66 @@ export LIBSH_PATH
 [[ -v _LIBSH_LOADING ]]    || declare -gA _LIBSH_LOADING=()      # Maps canonical path -> 1 while actively sourcing
 [[ -v _LIBSH_LOAD_STACK ]] || declare -ga _LIBSH_LOAD_STACK=()   # Ordered active import chain for cycle diagnostics
 
+# Registry of (doc|info) scannable extensions:
+[[ -v _LIBSH_SCANNABLE_EXTS ]] || declare -gA _LIBSH_SCANNABLE_EXTS=()
+_LIBSH_SCANNABLE_LOADED=0
+
+# Load scannable text extensions from $LIBSH_HOME/etc/scannable-exts.conf (once per shell).
+_libsh_load_scannable_exts() {
+	(( _LIBSH_SCANNABLE_LOADED )) && return 0
+	_LIBSH_SCANNABLE_LOADED=1
+
+	local conf="${LIBSH_HOME:-}/etc/scannable-exts.conf"
+	if [[ -r "$conf" ]]; then
+		local line=""
+		while IFS= builtin read -r line || [[ -n "$line" ]]; do
+			line="${line%%#*}"
+			line="${line#"${line%%[![:space:]]*}"}"
+			line="${line%"${line##*[![:space:]]}"}"
+			[[ -z "$line" ]] && continue
+			[[ "$line" != .* ]] && line=".${line}"
+			_LIBSH_SCANNABLE_EXTS["${line,,}"]=1
+		done < "$conf"
+	else
+		local ext=""
+		for ext in .bash .sh .py .awk .pl .rb .lua .tcl .r .yaml .yml .toml .conf .cfg .ini .env .properties .txt .md; do
+			_LIBSH_SCANNABLE_EXTS["$ext"]=1
+		done
+	fi
+}
+
+# Return 0 if $file is a safe, non-binary text file eligible for shdoc header scanning.
+_libsh_is_scannable_text() {
+	local file="$1"
+	[[ -f "$file" && -r "$file" ]] || return 1
+
+	local base="${file##*/}"
+	# Has an extension: require it to be on the allow-list
+	if [[ "$base" == *.* && "$base" != .* ]]; then
+		_libsh_load_scannable_exts
+		local ext=".${base##*.}"
+		[[ -n "${_LIBSH_SCANNABLE_EXTS[${ext,,}]:-}" ]] || return 1
+	fi
+
+	# Always inspect the first 512 bytes for binary/NUL control characters
+	# (even for allow-listed extensions, hardening against spoofed binary files).
+	local raw="" sample="" clean=""
+	IFS= builtin read -r -N 512 raw < "$file" || true
+	[[ -n "$raw" ]] || return 1
+
+	# Strip allowed whitespace (\t, \n, \r) and reject any remaining ASCII control characters
+	clean="${raw//[$'\t\n\r']/}"
+	if [[ "$clean" == *[[:cntrl:]]* ]]; then
+		return 1
+	fi
+
+	# Detect NUL bytes: `read -d ''` stops at the first NUL, whereas `read -N 512` strips NULs
+	# and continues reading up to 512 bytes; if they differ, a NUL byte was present.
+	IFS= builtin read -r -d '' -n 512 sample < "$file" || true
+	[[ "$raw" == "$sample" ]] || return 1
+	return 0
+}
+
 _libsh_record_edge() {
 	local caller="$1" target="$2"
 	local edge_key="${caller}|${target}"
@@ -1257,6 +1317,9 @@ _libsh_install() {
 		if [[ -r "${LIBSH_HOME}/etc/libsh.bashrc-verbose" ]]; then
 			_inst_file 0644 "${LIBSH_HOME}/etc/libsh.bashrc-verbose" "${share_dir}/etc/libsh.bashrc-verbose" || return
 		fi
+		if [[ -r "${LIBSH_HOME}/etc/scannable-exts.conf" ]]; then
+			_inst_file 0644 "${LIBSH_HOME}/etc/scannable-exts.conf" "${share_dir}/etc/scannable-exts.conf" || return
+		fi
 	fi
 
 	if (( want_zudio )); then
@@ -1570,6 +1633,13 @@ _libsh_parse_doc() {
 	declare -gA _LIBSH_DOC_FUNC_EXIT=()
 
 	[[ -r "$file" ]] || return 1
+	_LIBSH_DOC_FILE="${file##*/}"
+	_libsh_is_scannable_text "$file" || return 0
+
+	local is_shell=0
+	case "$file" in
+		*.bash|*.sh) is_shell=1 ;;
+	esac
 
 	local line="" stripped="" rest="" cur_tag=""
 	local in_header=1
@@ -1678,22 +1748,24 @@ _libsh_parse_doc() {
 			_LIBSH_DOC_VERSION="${BASH_REMATCH[2]}"
 		fi
 
-		# Match function definition: `name() {` or `function name {` or `function name() {`
-		fn_name=""
-		if [[ "$stripped" =~ ^([a-zA-Z0-9_,-]+)[[:space:]]*\(\) ]]; then
-			fn_name="${BASH_REMATCH[1]}"
-		elif [[ "$stripped" =~ ^function[[:space:]]+([a-zA-Z0-9_,-]+) ]]; then
-			fn_name="${BASH_REMATCH[1]}"
-		fi
+		if (( is_shell )); then
+			# Match function definition: `name() {` or `function name {` or `function name() {`
+			fn_name=""
+			if [[ "$stripped" =~ ^([a-zA-Z0-9_,-]+)[[:space:]]*\(\) ]]; then
+				fn_name="${BASH_REMATCH[1]}"
+			elif [[ "$stripped" =~ ^function[[:space:]]+([a-zA-Z0-9_,-]+) ]]; then
+				fn_name="${BASH_REMATCH[1]}"
+			fi
 
-		if [[ -n "$fn_name" ]]; then
-			if (( include_private )) || [[ "$fn_name" != _* ]]; then
-				_LIBSH_DOC_FUNCS+=("$fn_name")
-				if (( full )); then
-					[[ -n "$buf_desc" ]] && _LIBSH_DOC_FUNC_DESC["$fn_name"]="$buf_desc"
-					[[ -n "$buf_args" ]] && _LIBSH_DOC_FUNC_ARGS["$fn_name"]="$buf_args"
-					[[ -n "$buf_out" ]]  && _LIBSH_DOC_FUNC_OUT["$fn_name"]="$buf_out"
-					[[ -n "$buf_exit" ]] && _LIBSH_DOC_FUNC_EXIT["$fn_name"]="$buf_exit"
+			if [[ -n "$fn_name" ]]; then
+				if (( include_private )) || [[ "$fn_name" != _* ]]; then
+					_LIBSH_DOC_FUNCS+=("$fn_name")
+					if (( full )); then
+						[[ -n "$buf_desc" ]] && _LIBSH_DOC_FUNC_DESC["$fn_name"]="$buf_desc"
+						[[ -n "$buf_args" ]] && _LIBSH_DOC_FUNC_ARGS["$fn_name"]="$buf_args"
+						[[ -n "$buf_out" ]]  && _LIBSH_DOC_FUNC_OUT["$fn_name"]="$buf_out"
+						[[ -n "$buf_exit" ]] && _LIBSH_DOC_FUNC_EXIT["$fn_name"]="$buf_exit"
+					fi
 				fi
 			fi
 		fi

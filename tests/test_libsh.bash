@@ -223,6 +223,7 @@ mkdir -p "$SANDBOX/proj/docs" "$SANDBOX/proj/LICENSES" "$SANDBOX/proj/etc/templa
 printf '# LibSH Docs\n' > "$SANDBOX/proj/docs/README.md"
 printf 'MIT License\n'  > "$SANDBOX/proj/LICENSES/MIT.txt"
 printf '# completions\n'> "$SANDBOX/proj/etc/libsh.bash-completions"
+printf '.bash\n.sh\n.py\n.txt\n' > "$SANDBOX/proj/etc/scannable-exts.conf"
 printf '#!/usr/bin/env bash\n' > "$SANDBOX/proj/etc/templates/app-script-template.bash"
 
 cat > "$SANDBOX/proj/bin/zudio" <<'EOF'
@@ -544,6 +545,8 @@ assert_contains "19f-comp. Manifest records components header" "# components: co
 assert_contains "19f. Manifest records target path without DESTDIR" "/opt/libsh/bin/zudio" "$manifest_content"
 assert_contains "19f-templates. Manifest records installed template path" \
 	"/opt/libsh/share/libsh/etc/templates/app-script-template.bash" "$manifest_content"
+assert_contains "19f-scannable. Manifest records installed scannable-exts.conf path" \
+	"/opt/libsh/share/libsh/etc/scannable-exts.conf" "$manifest_content"
 
 # 19g. Installed zudio resolves share/libsh/libsh.bash via relative bootstrap with LIBSH_HOME unset
 out="$(env -u LIBSH_HOME -u LIBSH_PATH "$SANDBOX/stage/opt/libsh/bin/zudio" 2>&1)"
@@ -885,6 +888,38 @@ assert_contains "28s. libsh doc <dir> merges libraries from lower-priority LIBSH
 	"documented.bash" "$out_doc_merge"
 assert_contains "28t. libsh doc <dir> includes overridden libraries from higher-priority root" \
 	"utils.bash" "$out_doc_merge"
+
+# Test 28u-28x: Asset shdoc headers (.py) & binary hardening
+cat > "$SANDBOX/proj/lib/audio/documented-worker.py" <<'EOF'
+# SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
+# @file audio/documented-worker.py
+# @version 2.1.0
+# @brief Python worker asset with shdoc metadata.
+
+def fake_fn_not_parsed():
+    pass
+EOF
+
+out_doc_py="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh doc audio/documented-worker.py')"
+assert_contains "28u-1. libsh doc extracts @brief from allow-listed .py asset" \
+	"Python worker asset with shdoc metadata." "$out_doc_py"
+assert_not_contains "28u-2. libsh doc does not extract shell functions from non-shell assets" \
+	"Funcs:" "$out_doc_py"
+
+out_st_py="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh status audio/documented-worker.py -d')"
+assert_contains "28v. libsh status -d displays @version and @brief for .py asset" \
+	"v2.1.0  Python worker asset with shdoc metadata." "$out_st_py"
+
+# Disallowed extension (.bin) and spoofed .py containing NUL byte must not be scanned
+printf '# @brief Should not scan .bin\n\x00\x01\x02' > "$SANDBOX/proj/lib/audio/raw.bin"
+out_doc_bin="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh doc audio/raw.bin')"
+assert_not_contains "28w. libsh doc skips disallowed binary extensions" \
+	"Should not scan .bin" "$out_doc_bin"
+
+printf '# @brief Spoofed binary with .py extension\n\x00\x01\x02' > "$SANDBOX/proj/lib/audio/spoofed.py"
+out_doc_spoof="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh doc audio/spoofed.py')"
+assert_not_contains "28x. libsh doc rejects binary NUL/control bytes even on allow-listed extensions" \
+	"Spoofed binary" "$out_doc_spoof"
 
 # ---------------------------------------------------------------------------
 # Test 29: Module & library discovery across LIBSH_PATH (`libsh search`)
