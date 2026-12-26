@@ -71,7 +71,7 @@ status_msg="$(libsh status core/msg -d)"
 assert_contains "4b. libsh status core/msg -d shows loaded state and @brief" "[loaded    ]" "$status_msg"
 
 status_dir="$(libsh status core -d)"
-assert_contains "4c. libsh status core inspects core module directory" "Module core (" "$status_dir"
+assert_contains "4c. libsh status core inspects core module directory" "Module core/ (" "$status_dir"
 
 rc=0
 libsh status no/such/module >/dev/null 2>&1 || rc=$?

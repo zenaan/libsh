@@ -1472,7 +1472,8 @@ _libsh_status() {
 				mod_dir="$(builtin unset CDPATH; builtin cd -P "$mod_dir" 2>/dev/null && builtin printf '%s' "$PWD")" || return 2
 				local -a merged_rels=() merged_files=()
 				_libsh_collect_module_members merged_rels merged_files "$req" "$recurse" 0 "$mod_dir"
-				builtin printf 'Module %s (%s, %d libraries):\n' "$req" "$mod_dir" "${#merged_files[@]}"
+				local disp_mod="${req%/}/"
+				builtin printf 'Module %s (%s/, %d libraries):\n' "$disp_mod" "${mod_dir%/}" "${#merged_files[@]}"
 				local i=0 rel_m=""
 				for (( i = 0; i < ${#merged_files[@]}; i++ )); do
 					rel_m="${merged_rels[$i]}"
@@ -1499,7 +1500,8 @@ _libsh_status() {
 			[[ "$req" == /* ]] && single_dir="$mod_dir"
 			_libsh_collect_module_members merged_rels merged_files "$req" "$recurse" 0 "$single_dir"
 
-			builtin printf 'Module %s (%s, %d libraries):\n' "$req" "$mod_dir" "${#merged_files[@]}"
+			local disp_mod="${req%/}/"
+			builtin printf 'Module %s (%s/, %d libraries):\n' "$disp_mod" "${mod_dir%/}" "${#merged_files[@]}"
 			local i=0 rel_m=""
 			for (( i = 0; i < ${#merged_files[@]}; i++ )); do
 				rel_m="${merged_rels[$i]}"
@@ -1901,8 +1903,8 @@ _libsh_info() {
 	fi
 
 	if (( is_dir )); then
-		builtin printf 'Module: %s\n' "$req"
-		builtin printf 'Path:   %s\n' "$target"
+		builtin printf 'Module: %s/\n' "${req%/}"
+		builtin printf 'Path:   %s/\n' "${target%/}"
 		local -a merged_rels=() merged_files=()
 		local single_dir=""
 		(( rel )) || [[ "$req" == /* || "$req" == ./* || "$req" == ../* ]] && single_dir="$target"
