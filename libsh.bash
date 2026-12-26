@@ -1708,8 +1708,12 @@ _libsh_search() {
 		IFS=':' builtin read -ra search_dirs <<< "$LIBSH_PATH"
 	fi
 
-	local -a find_opts=(-maxdepth 1)
-	(( recurse )) && find_opts=()
+	local -a find_opts=(-mindepth 1 -maxdepth 1)
+	local -a dir_filter=(-o -type d)
+	if (( recurse )); then
+		find_opts=(-mindepth 1)
+		dir_filter=()
+	fi
 	local -a name_filter=(! -name '.*' ! -name '_*')
 	(( include_private )) && name_filter=(! -name '.*')
 
@@ -1727,7 +1731,12 @@ _libsh_search() {
 
 		while IFS= builtin read -r -d '' file; do
 			rel_path="${file#"$search_dir"/}"
-			rel_stem="${rel_path%.*}"
+			if [[ -d "$file" ]]; then
+				rel_path="${rel_path}/"
+				rel_stem="$rel_path"
+			else
+				rel_stem="${rel_path%.*}"
+			fi
 
 			if (( ${#queries[@]} > 0 )); then
 				matched=0
@@ -1755,8 +1764,8 @@ _libsh_search() {
 				shadows_map["$rel_stem"]+="${shadows_map[$rel_stem]:+$'\n'}${canon}"
 			fi
 		done < <(
-			command find -L "$search_dir" "${find_opts[@]}" -type f "${name_filter[@]}" \
-				\( -name '*.bash' -o -name '*.sh' \) -print0 | LC_ALL=C command sort -z
+			command find -L "$search_dir" "${find_opts[@]}" "${name_filter[@]}" \
+				\( \( -type f \( -name '*.bash' -o -name '*.sh' \) \) "${dir_filter[@]}" \) -print0 | LC_ALL=C command sort -z
 		)
 	done
 
@@ -1780,7 +1789,7 @@ _libsh_search() {
 		target="${winner_canon[$rel_stem]}"
 		origin="${winner_origin[$rel_stem]}"
 
-		if (( show_doc || full )); then
+		if [[ -f "$target" ]] && (( show_doc || full )); then
 			_libsh_parse_doc "$target" "$full" "$include_private"
 			if (( full )); then
 				builtin printf '  %s  [%s]\n' "$rel_path" "$origin"
