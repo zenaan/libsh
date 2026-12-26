@@ -29,7 +29,7 @@
 #
 #      ```bash
 #      # Alternatively, customize ~/.bashrc pre-loading of LibSH in your shells:
-#      #libsh_env_post_load() { export LIBSH_PATH="HOME/dev/my-modules:LIBSH_PATH"; }
+#      #libsh_env_post_load() { export LIBSH_PATH="HOME/dev/my-libs:LIBSH_PATH"; }
 #      #libsh_env_post_unload() { ...; }   # post unload hook - clean up custom env
 #      if [[ -r "$HOME/.local/bin/libsh-env" ]]; then
 #      	. "$HOME/.local/bin/libsh-env"   # load LibSH environment manager
@@ -89,7 +89,7 @@
 #      site state across initial mode loads, mode switches, and unloads:
 #      - `libsh_env_post_load() "$LIBSH_MODE" "$LIBSH_HOME"`: Invoked after `libsh.bash`
 #        loads successfully (skipped for `none`). Ideal for mode-conditional
-#        `LIBSH_PATH` prepends/appends or site module preloading.
+#        `LIBSH_PATH` prepends/appends or site library preloading.
 #      - `libsh_env_post_unload() "$PREV_MODE"`: Invoked immediately after
 #        `unload` and before switching modes, whenever an active LibSH session
 #        was previously loaded.
@@ -254,7 +254,7 @@ To enable LibSH environment management, add one of these to ~/.bashrc:
   . ~/dev/libsh/etc/libsh.bashrc            # Repo at ~/dev/libsh, just load it thanks
 
   # Alternatively, customize ~/.bashrc pre-loading of LibSH in your shells:
-  #libsh_env_post_load() { export LIBSH_PATH="$HOME/dev/my-modules:$LIBSH_PATH"; }
+  #libsh_env_post_load() { export LIBSH_PATH="$HOME/dev/my-libs:$LIBSH_PATH"; }
   #libsh_env_post_unload() { ...; }         # post unload hook - clean up custom env
   #libsh_env_pre_load() { ...; }            # pre load hook - ! use libsh_env_post_load(), not this !
   if [[ -r "$HOME/.local/bin/libsh-env" ]]; then
@@ -323,7 +323,7 @@ _libsh_env_default_mode() {
 }
 
 # Unload active LibSH core state and completions from the current shell.
-# Sets LIBSH_DIRTY=1 if LibSH (or any user modules) was previously loaded.
+# Sets LIBSH_DIRTY=1 if LibSH (or any user libraries) was previously loaded.
 _libsh_env_unload() {
 	local was_loaded=0
 	if [[ -n "${_LIBSH_CORE_LOADED:-}" || -n "${LIBSH_HOME:-}" || -n "${_LIBSH_LOAD_ORDER[*]:-}" ]]; then

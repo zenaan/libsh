@@ -8,9 +8,9 @@
 #    before either a) sourcing `etc/libsh.bashrc` or b) calling `libsh-env init`;
 #    (these hooks are called by `libsh-env`, not when sourcing `libsh.bash` directly):
 #
-#    libsh_env_post_load()   { export LIBSH_PATH="$HOME/dev/my-modules:$LIBSH_PATH"; MYVAR=1; }
+#    libsh_env_post_load()   { export LIBSH_PATH="$HOME/dev/my-libs:$LIBSH_PATH"; MYVAR=1; }
 #    libsh_env_post_unload() { unset MYVAR; }
-#    libsh_env_pre_load()    { export LIBSH_PATH="$HOME/dev/my-modules:$2/lib"; }
+#    libsh_env_pre_load()    { export LIBSH_PATH="$HOME/dev/my-libs:$2/lib"; }
 #
 #	 NOTICE: The `libsh_env_*` hooks are only invoked by `libsh-env`, not standalone `libsh.bash`.
 

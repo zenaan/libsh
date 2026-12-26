@@ -117,7 +117,7 @@ Generates SPDX-licensed Markdown API and CLI reference docs using `shdoc`.
 
 ### Overview
 
-Scans `libsh.bash`, all `.bash`/`.sh` modules under `lib/`, and executable scripts
+Scans `libsh.bash`, all `.bash`/`.sh` libraries under `lib/`, and executable scripts
 in `bin/` to build `docs/reference.md` and `docs/cli-apps.md` with a top-level
 title and hierarchical Table of Contents.
 
@@ -159,7 +159,7 @@ from your install prefix or repo checkout (it automatically locates its paired
 
 ```bash
 ## Alternatively, customize ~/.bashrc pre-loading of LibSH in your shells:
-#libsh_env_post_load() { export LIBSH_PATH="HOME/dev/my-modules:LIBSH_PATH"; }
+#libsh_env_post_load() { export LIBSH_PATH="HOME/dev/my-libs:LIBSH_PATH"; }
 #libsh_env_post_unload() { ...; }   # post unload hook - clean up custom env
 if [[ -r "$HOME/.local/bin/libsh-env" ]]; then
 . "$HOME/.local/bin/libsh-env"   # load LibSH environment manager
@@ -219,7 +219,7 @@ before calling `libsh-env load` or `unload`) to customize `LIBSH_PATH` or clean 
 site state across initial mode loads, mode switches, and unloads:
 - `libsh_env_post_load() "$LIBSH_MODE" "$LIBSH_HOME"`: Invoked after `libsh.bash`
 loads successfully (skipped for `none`). Ideal for mode-conditional
-`LIBSH_PATH` prepends/appends or site module preloading.
+`LIBSH_PATH` prepends/appends or site library preloading.
 - `libsh_env_post_unload() "$PREV_MODE"`: Invoked immediately after
 `unload` and before switching modes, whenever an active LibSH session
 was previously loaded.

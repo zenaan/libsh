@@ -12,7 +12,7 @@
 # To customize LIBSH_PATH, define `libsh_env_post_load` in your .bashrc before
 # sourcing this file (or in a copied snippet before calling `libsh-env init`):
 #
-#   libsh_env_post_load() { export LIBSH_PATH="$HOME/dev/my-modules:$LIBSH_PATH"; }
+#   libsh_env_post_load() { export LIBSH_PATH="$HOME/dev/my-libs:$LIBSH_PATH"; }
 #
 # NOTE: If you pass a mode (such as dev) e.g `libsh-env init dev` in `.bashrc`,
 #       then that mode will always be chosen in newly launched shells, overriding

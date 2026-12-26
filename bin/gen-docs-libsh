@@ -5,7 +5,7 @@
 # @file bin/gen-docs-libsh
 # @brief Generates SPDX-licensed Markdown API and CLI reference docs using `shdoc`.
 # @description
-#   Scans `libsh.bash`, all `.bash`/`.sh` modules under `lib/`, and executable scripts
+#   Scans `libsh.bash`, all `.bash`/`.sh` libraries under `lib/`, and executable scripts
 #   in `bin/` to build `docs/reference.md` and `docs/cli-apps.md` with a top-level
 #   title and hierarchical Table of Contents.
 #

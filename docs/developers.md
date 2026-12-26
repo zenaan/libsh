@@ -21,7 +21,7 @@ Source `~/.local/share/libsh/etc/libsh.bashrc` (or `~/dev/libsh/etc/libsh.bashrc
 
 ```bash
 # Edit library path in the post-load hook function:
-# libsh_env_post_load() { export LIBSH_PATH="$HOME/dev/my-modules:$LIBSH_PATH"; }
+# libsh_env_post_load() { export LIBSH_PATH="$HOME/dev/my-libs:$LIBSH_PATH"; }
 # ... then bootstrap LibSH (loads bin/libsh-env; runs libsh-env init -q "$@"; optional default mode: $1)
 . ~/.local/share/libsh/etc/libsh.bashrc
 ```
@@ -30,7 +30,7 @@ Or create an inline bootstrap block in `~/.bashrc`:
 
 ```bash
 # Bootstrap LibSH
-#libsh_env_post_load() { export LIBSH_PATH="$HOME/dev/my-modules:$LIBSH_PATH"; }
+#libsh_env_post_load() { export LIBSH_PATH="$HOME/dev/my-libs:$LIBSH_PATH"; }
 #libsh_env_post_unload() { ...; }   # post unload hook
 if [[ -r "$HOME/.local/bin/libsh-env" ]]; then
 	. "$HOME/.local/bin/libsh-env"      # load LibSH environment manager
@@ -165,11 +165,11 @@ git config core.hooksPath etc/git-hooks
   * `.sh` for POSIX-compliant shell libraries (use `_LIBSH_GUARD_<PATH>=1` instead of `libsh guard`).
   * No extension for user-facing executables in `bin/`.
 * **Flat domain folders:** Keep `core/` for universal primitives (`core/msg`, `core/trap`) and place domain modules (`audio/`, `video/`, `shm/`, `vcs/`) directly under `lib/`. Factor internal helpers into underscore-prefixed sibling files (`_helper.bash`) loaded with `libsh source --rel _helper`. Use sub-modules (sub-folders) where sensible (`lib/audio/ctrl/faderport_v1.bash`).
-* **Namespace hygiene:** Prefix public functions with their module/domain name (e.g., `shm_state_get()` rather than `get()`) to avoid collisions in user shells.
+* **Namespace hygiene:** In general, prefix public functions with their `module_library_...` name (e.g., `shm_state_get()` rather than `get()`) to avoid collisions in user shells (minimize namespace pollution).
 * **Nameref variable naming (`local -n`):** Name every `local -n` reference variable `_<funcname>_out` (or `_<modname>_<funcname>_out` when `<funcname>` is short) to prevent GNU Bash circular nameref `SIGSEGV` collisions without runtime string comparisons.
 * **Shell compatibility (`cd` and `CDPATH`):** Avoid `cd --` (unsupported in Bash < 5.3); normalize leading-dash paths (`[[ "$dir" == -* ]] && dir="./$dir"`) and `unset CDPATH` inside subshells that capture `cd` output.
-* **Reload-friendly guards:** Use `libsh guard && return 0` at the top of modules and guard `readonly` constants with `[[ -v VAR ]] || readonly VAR=...` so `libsh reload` works cleanly.
-* **Module `shdoc` headers & versioning (`@brief`, `@version`, `<MOD>_VERSION`):** Start every library under `lib/` with `# @file`, `# @version X.Y.Z`, and `# @brief ...` lines followed by a reload-safe version constant (`[[ -v CORE_MSG_VERSION ]] || readonly CORE_MSG_VERSION="0.1.0"`). Both `shdoc` (`docs/reference.md`) and `libsh`'s built-in zero-fork introspection (`libsh doc`, `libsh search -d`, `libsh list -d`, and `libsh status <lib>`) read these headers directly.
+* **Reload-friendly guards:** Use `libsh guard && return 0` at the top of libraries and guard `readonly` constants with `[[ -v VAR ]] || readonly VAR=...` so `libsh reload` works cleanly.
+* **Library `shdoc` headers & versioning (`@brief`, `@version`, `<MODULE>_<LIBNAME>_VERSION`):** Start every library (under `lib/module_name/...`) with `# @file`, `# @version X.Y.Z`, and `# @brief ...` lines followed by a reload-safe version constant (`[[ -v CORE_MSG_VERSION ]] || readonly CORE_MSG_VERSION="0.1.0"`). Both `shdoc` (`docs/reference.md`) and `libsh`'s built-in zero-fork introspection (`libsh doc`, `libsh search -d`, `libsh list -d`, and `libsh status <lib>`) read these headers directly.
 * **On-demand completions without sourcing `libsh.bash`:** If you do not load `libsh.bash` in `~/.bashrc` but still want `bash-completion` to autoload completions on `<Tab>`:
 
 ```bash
@@ -256,24 +256,24 @@ Flags are **position-independent** across all subcommands before `--`:
 ### D. Practical Side-by-Side Examples
 
 ```bash
-# Suppose LIBSH_PATH="HOME/dev/my-mods:LIBSH_HOME/lib"
-# where ~/dev/my-mods/core/utils.bash overrides \$LIBSH_HOME/lib/core/utils.bash,
-# and ~/dev/my-mods/core/posix-only.bash overrides \$LIBSH_HOME/lib/core/posix-only.sh:
+# Suppose LIBSH_PATH="HOME/dev/my-libs:LIBSH_HOME/lib"
+# where ~/dev/my-libs/core/utils.bash overrides \$LIBSH_HOME/lib/core/utils.bash,
+# and ~/dev/my-libs/core/posix-only.bash overrides \$LIBSH_HOME/lib/core/posix-only.sh:
 
 # 1. What will `, . core/utils` actually execute, and what does it shadow?
 , status core/utils -v
-# ->   core/utils               [not loaded]  (/home/me/dev/my-mods/core/utils.bash)  [/home/me/dev/my-mods]
+# ->   core/utils               [not loaded]  (/home/me/dev/my-libs/core/utils.bash)  [/home/me/dev/my-libs]
 # ->     (shadows /home/me/.local/share/libsh/lib/core/utils.bash)
 
 # 2. Check cross-extension shadow (.bash winning over .sh in a lower root):
 , status core/posix-only -v
-# ->   core/posix-only          [not loaded]  (/home/me/dev/my-mods/core/posix-only.bash)  [/home/me/dev/my-mods]
+# ->   core/posix-only          [not loaded]  (/home/me/dev/my-libs/core/posix-only.bash)  [/home/me/dev/my-libs]
 # ->     (shadows /home/me/.local/share/libsh/lib/core/posix-only.sh)
 
 # 3. Inspect a merged module directory across LIBSH_PATH vs. sourcing it:
 , status core -v          # Lists merged members across BOTH roots (utils.bash, posix-only.bash, msg.bash, ...)
 , doc core                # Lists merged members with @brief summaries
-, . core                  # Sources ONLY files inside the winning ~/dev/my-mods/core/ directory
+, . core                  # Sources ONLY files inside the winning ~/dev/my-libs/core/ directory
 
 # 4. Inspect what is already loaded in the current shell:
 , ls . -d                 # Chronological load order + @brief

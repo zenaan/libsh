@@ -35,9 +35,9 @@ assert_contains "1e. libsh env reports LIBSH_DIRTY=0" "LIBSH_DIRTY=0" "$env_out"
 # ---------------------------------------------------------------------------
 libsh source core/msg
 status_out="$(libsh status)"
-assert_contains "2a. libsh status shows version" "LIBSH_VERSION:  $LIBSH_VERSION" "$status_out"
-assert_contains "2b. libsh status shows LIBSH_HOME" "LIBSH_HOME:     $LIBSH_HOME" "$status_out"
-assert_contains "2c. libsh status shows loaded module count" "Loaded modules: 1" "$status_out"
+assert_contains "2a. libsh status shows version" "LIBSH_VERSION:    $LIBSH_VERSION" "$status_out"
+assert_contains "2b. libsh status shows LIBSH_HOME" "LIBSH_HOME:       $LIBSH_HOME" "$status_out"
+assert_contains "2c. libsh status shows loaded module count" "Loaded libraries: 1" "$status_out"
 assert_contains "2d. libsh status includes libsh-env status hint" "libsh-env status" "$status_out"
 
 # ---------------------------------------------------------------------------

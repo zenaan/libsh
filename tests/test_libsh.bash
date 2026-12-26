@@ -458,6 +458,10 @@ out_loc_nul="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '
 assert_eq "16l. libsh locate -0 -r -f emits NUL-terminated paths for mapfile -d ''" \
 	"N=2|0=$SANDBOX/proj/lib/audio/utils.bash|1=$SANDBOX/proj/lib/core/utils.bash" "$out_loc_nul"
 
+out_fzy_mod="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , locate audio -f')"
+assert_eq "16m. libsh locate -f matches top-level module directories in flat mode" \
+	"$SANDBOX/ext_lib/audio" "$out_fzy_mod"
+
 # ---------------------------------------------------------------------------
 # Test 17: Directory module sourcing (flat & -r|--recurse)
 # ---------------------------------------------------------------------------
@@ -574,7 +578,7 @@ assert_contains "19j-msg. Stale version warning suggests reload and -f|--force" 
 # Test 20: `help` and `version` accepted in any position before `--` (while preserving `install`/`uninstall` help)
 # ---------------------------------------------------------------------------
 out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh source --help; , . core/msg -h')"
-assert_contains "20a. libsh source --help / -h prints source-specific usage" "Usage: libsh source|.|" "$out"
+assert_contains "20a. libsh source --help / -h prints source-specific usage" "Usage: libsh source|." "$out"
 
 out="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh ls help; libsh ls paths -h')"
 assert_contains "20b. libsh ls help / -h prints list-specific usage and subcommands" "Usage: libsh list|ls" "$out"
@@ -613,10 +617,10 @@ printf 'ok\n'
 EOF
 chmod +x "$SANDBOX/proj/bin/sample_tool"
 
-out="$(cd "$SANDBOX/proj" && "$PROJECT_ROOT/bin/check-libsh" tests/test_auto_dispatch.bash 2>&1)" || true
+out="$(cd "$SANDBOX/proj" && env -u LIBSH_DIRTY "$PROJECT_ROOT/bin/check-libsh" tests/test_auto_dispatch.bash 2>&1)"
 assert_contains "21a. check-libsh tests/<test_name> auto-dispatches to test mode" "AUTO_DISPATCH_TEST_RAN" "$out"
 
-out="$(cd "$SANDBOX/proj" && "$PROJECT_ROOT/bin/check-libsh" bin/sample_tool 2>&1)" || true
+out="$(cd "$SANDBOX/proj" && env -u LIBSH_DIRTY "$PROJECT_ROOT/bin/check-libsh" bin/sample_tool 2>&1)"
 if [[ "$out" == *"AUTO_DISPATCH_TEST_RAN"* ]]; then
 	assert_eq "21b. check-libsh <non-test> does not run test suites" "no-test-run" "ran-tests"
 else

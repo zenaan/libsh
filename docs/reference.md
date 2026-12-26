@@ -7,7 +7,7 @@ SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 ## Contents
 
-* [libsh.bash](#libshbash) — Fast zero-fork GNU Bash 4.3+ module/dependency loader, tracker, and installer.
+* [libsh.bash](#libshbash) — Fast zero-fork GNU Bash 4.3+ library and module loader, tracker, and installer, and asset locator.
 * **lib/**
   * **lib/audio/**
     * [lib/audio/audio.bash](#libaudioaudiobash) — Carla MIDI control, PipeWire sink routing, and shared tmpfs audio state.
@@ -32,19 +32,19 @@ SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 ## libsh.bash
 
-Fast zero-fork GNU Bash 4.3+ module/dependency loader, tracker, and installer.
+Fast zero-fork GNU Bash 4.3+ library and module loader, tracker, and installer, and asset locator.
 
 ### Overview
 
-Core LibSH module loader, dependency manager, introspector, and prefix installer.
+Core LibSH library and module loader, dependency manager, introspector, and prefix installer.
 Provides hierarchical library and module-directory importing (`libsh source`,
 `libsh source -r|--recurse`), relative sibling loading (`libsh source --rel`,
 `libsh locate --rel`), zero-boilerplate include guards (`libsh guard`),
-circular dependency detection, zero-fork module discovery & shdoc introspection
+circular dependency detection, zero-fork library and module discovery & shdoc introspection
 (`libsh search`, `libsh doc|info`, `libsh status <target> -v`), dependency graph
-inspection (`libsh list [.|sourced|loaded|paths|tree|all] ...`), live module
-reloading (`libsh reload [--core|libsh|<lib>|--all]`), and manifest-tracked
-prefix installation (`libsh install`, `libsh uninstall`).
+inspection (`libsh list [.|sourced|loaded|paths|tree|all] ...`), live library
+reloading (`libsh reload [--core|libsh|<lib>|--all]`), manifest-tracked
+prefix installation (`libsh install`, `libsh uninstall`), and LIBSH_PATH asset finding.
 All subcommands accept options in any position before `--`.
 Also exposed via the zero-friction `,` alias for `libsh` and `.` alias for
 `source` (e.g., `, . core/msg` is identical to `libsh source core/msg`).
@@ -57,7 +57,7 @@ Also exposed via the zero-friction `,` alias for `libsh` and `.` alias for
 
 #### libsh
 
-Core LibSH module loader, dependency manager, introspector, and installer dispatcher.
+Core LibSH library and module loader, asset locator, dependency manager, introspector, and installer dispatcher.
 All subcommand flags are position-independent (accepted before or after positional arguments
 up to `--`). Also exposed via the zero-friction `,` alias for `libsh` and `.` alias for
 `source` (e.g., `, . core/msg` is identical to `libsh source core/msg`).
@@ -65,7 +65,7 @@ up to `--`). Also exposed via the zero-friction `,` alias for `libsh` and `.` al
 | Subcommand | Options | Description |
 | :--- | :--- | :--- |
 | `source` (`.`) | `-r`, `--rel`, `-o` | Load libraries (`.bash` -> `.sh` fallback) or module directories (flat by default, recursive with `-r\|--recurse`, caller-relative with `--rel`, optional with `-o\|--optional\|--if-exists`). |
-| `locate` | `-r`, `--rel`, `-f`, `-i`, `-0` | Resolve an asset or module path across `LIBSH_PATH` (flat by default, recursive with `-r\|--recurse`, caller-relative with `--rel`); `-f\|--fuzzy` matches substrings (`-i\|--ignore-case`, `-0\|--null` for `xargs -0`). |
+| `locate` | `-r`, `--rel`, `-f`, `-i`, `-0` | Resolve an asset, module or library path across `LIBSH_PATH` (flat by default, recursive with `-r\|--recurse`, caller-relative with `--rel`); `-f\|--fuzzy` matches substrings (`-i\|--ignore-case`, `-0\|--null` for `xargs -0`). |
 | `search` | `-r`, `-a`, `-d`, `-v`, `-i`, `-0` | Browse available libraries across `LIBSH_PATH` respecting shadow precedence (flat by default, `-r` recursive, `-a\|--all` includes `_*`, `-d\|--doc` shows `@brief`, `-v\|--verbose\|--full` shows shadows & functions). |
 | `doc` / `info` | `-r`, `-v`, `-a`, `--rel` | Print zero-fork `shdoc` metadata, `@brief` summary, load state, and function list for `libsh`, a library, or a module directory merged across `LIBSH_PATH` (`-r\|--recurse` traverses sub-modules, `-v\|--verbose\|--full` expands descriptions and signatures). |
 | `list` (`ls`) | `-r`, `-d`, `-v`, `-0` | Inspect loaded files in load order (`.`\|`sourced`), dependency edges (`tree`), or `LIBSH_PATH` origins and shadows (`paths`); accepts multiple subcommands or `all`, optional prefixes, `-d\|--doc`, and `-v\|--verbose\|--full`. |
@@ -109,16 +109,16 @@ worker_py="$(libsh locate audio/fob-out.py)"
 * **0**: Command succeeded (including `help`, `version`, and `-o` skipped targets).
 * **1**: Invalid usage, unknown subcommand/option, interactive `--rel`, or downgrade refusal.
 * **2**: Requested library, module directory, asset, search query, core file, or manifest not found.
-* **3**: Circular dependency detected while sourcing modules.
+* **3**: Circular dependency detected while sourcing libraries.
 * **4**: Sourced library exited or returned non-zero during load.
 
 ##### Output on stdout
 
-* Canonical file path for `locate`, module/function metadata for `doc`/`info`/`search`/`status`, version string for `version`, dependency output for `list`, runtime summary for `status`, `KEY=VALUE` pairs for `env`, or install/uninstall summary.
+* Canonical file path for `locate`, library & function metadata for `doc`/`info`/`search`/`status`, version string for `version`, dependency output for `list`, runtime summary for `status`, `KEY=VALUE` pairs for `env`, or install/uninstall summary.
 
 ##### Output on stderr
 
-* Usage hints, missing-module diagnostics, downgrade refusal errors, `libsh-env` redirect warnings, or circular dependency chains on error.
+* Usage hints, missing-library diagnostics, downgrade refusal errors, `libsh-env` redirect warnings, or circular dependency chains on error.
 
 ---
 

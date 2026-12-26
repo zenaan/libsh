@@ -2,16 +2,16 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 # @file libsh.bash
-# @brief Fast zero-fork GNU Bash 4.3+ module/dependency loader, tracker, and installer.
-# @description Core LibSH module loader, dependency manager, introspector, and prefix installer.
+# @brief Fast zero-fork GNU Bash 4.3+ library and module loader, tracker, and installer, and asset locator.
+# @description Core LibSH library and module loader, dependency manager, introspector, and prefix installer.
 #   Provides hierarchical library and module-directory importing (`libsh source`,
 #   `libsh source -r|--recurse`), relative sibling loading (`libsh source --rel`,
 #   `libsh locate --rel`), zero-boilerplate include guards (`libsh guard`),
-#   circular dependency detection, zero-fork module discovery & shdoc introspection
+#   circular dependency detection, zero-fork library and module discovery & shdoc introspection
 #   (`libsh search`, `libsh doc|info`, `libsh status <target> -v`), dependency graph
-#   inspection (`libsh list [.|sourced|loaded|paths|tree|all] ...`), live module
-#   reloading (`libsh reload [--core|libsh|<lib>|--all]`), and manifest-tracked
-#   prefix installation (`libsh install`, `libsh uninstall`).
+#   inspection (`libsh list [.|sourced|loaded|paths|tree|all] ...`), live library
+#   reloading (`libsh reload [--core|libsh|<lib>|--all]`), manifest-tracked
+#   prefix installation (`libsh install`, `libsh uninstall`), and LIBSH_PATH asset finding.
 #   All subcommands accept options in any position before `--`.
 #   Also exposed via the zero-friction `,` alias for `libsh` and `.` alias for
 #   `source` (e.g., `, . core/msg` is identical to `libsh source core/msg`).
@@ -179,7 +179,7 @@ _libsh_find_lib() {
 			candidates=("$req" "${req}.bash" "${req}.sh")
 		fi
 	else
-		# Module mode: explicit .bash/.sh first, otherwise infer .bash then .sh
+		# Library mode: explicit .bash/.sh first, otherwise infer .bash then .sh
 		if [[ "$req" == *.bash || "$req" == *.sh ]]; then
 			candidates=("$req")
 		else
@@ -202,7 +202,7 @@ _libsh_find_lib() {
 	return 1
 }
 
-# Locate an asset or module across LIBSH_PATH (or relative to caller with --rel,
+# Locate an asset, module or library across LIBSH_PATH (or relative to caller with --rel,
 # or substring search across LIBSH_PATH with -f|--fuzzy).
 _libsh_locate() {
 	local rel=0 fuzzy=0 ignore_case=0 null_sep=0 recurse=0
@@ -224,7 +224,7 @@ _libsh_locate() {
 	done
 
 	if [[ ${#args[@]} -ne 1 || -z "${args[0]:-}" ]]; then
-		builtin printf 'Usage: libsh locate [-r|--recurse] [--rel] [-f|--fuzzy] [-i|--ignore-case] [-0|--null] <asset_or_module>\n' >&2
+		builtin printf 'Usage: libsh locate [-r|--recurse] [--rel] [-f|--fuzzy] [-i|--ignore-case] [-0|--null] <asset_or_module_or_lib>\n' >&2
 		return 1
 	fi
 
@@ -270,7 +270,7 @@ _libsh_locate() {
 						found=1
 					fi
 				fi
-			done < <(command find -L "$search_dir" "${find_opts[@]}" -type f ! -name '.*' -print0 | LC_ALL=C command sort -z)
+			done < <(command find -L "$search_dir" -mindepth 1 "${find_opts[@]}" \( -type f -o -type d \) ! -name '.*' -print0 | LC_ALL=C command sort -z)
 		done
 
 		(( found )) && return 0
@@ -946,7 +946,7 @@ _libsh_list() {
 	done
 
 	if [[ ${#args[@]} -eq 0 ]]; then
-		builtin printf 'Usage: libsh list [-r|--recurse] [-d|--doc] [-v|--verbose|--full] [-0|--null] <.|sourced|loaded|tree|paths|all>... [module_or_prefix...]\n' >&2
+		builtin printf 'Usage: libsh list [-r|--recurse] [-d|--doc] [-v|--verbose|--full] [-0|--null] <.|sourced|loaded|tree|paths|all>... [library_or_module_or_prefix...]\n' >&2
 		return 1
 	fi
 
@@ -1389,11 +1389,11 @@ _libsh_status() {
 	done
 
 	if (( ${#targets[@]} == 0 )); then
-		builtin printf 'LIBSH_VERSION:  %s\n' "${LIBSH_VERSION:-<unset>}"
-		builtin printf 'LIBSH_HOME:     %s\n' "${LIBSH_HOME:-<unset>}"
-		builtin printf 'LIBSH_PATH:     %s\n' "${LIBSH_PATH:-<unset>}"
-		builtin printf 'LIBSH_DIRTY:    %s\n' "${LIBSH_DIRTY:-0}"
-		builtin printf 'Loaded modules: %d\n' "${#_LIBSH_LOAD_ORDER[@]}"
+		builtin printf 'LIBSH_VERSION:    %s\n' "${LIBSH_VERSION:-<unset>}"
+		builtin printf 'LIBSH_HOME:       %s\n' "${LIBSH_HOME:-<unset>}"
+		builtin printf 'LIBSH_PATH:       %s\n' "${LIBSH_PATH:-<unset>}"
+		builtin printf 'LIBSH_DIRTY:      %s\n' "${LIBSH_DIRTY:-0}"
+		builtin printf 'Loaded libraries: %d\n' "${#_LIBSH_LOAD_ORDER[@]}"
 		builtin printf 'Dependency edges: %d\n' "${#_LIBSH_DEPS[@]}"
 		builtin printf "Hint: run 'libsh-env status' for bootstrap mode and saved state.\n"
 		return 0
@@ -1662,7 +1662,7 @@ _libsh_parse_doc() {
 	return 0
 }
 
-# Search available modules and libraries across LIBSH_PATH respecting shadow precedence.
+# Search available libraries across LIBSH_PATH respecting shadow precedence.
 # Usage: libsh search [-r|--recurse] [-a|--all] [-d|--doc] [-v|--verbose|--full] [-i|--ignore-case] [-0|--null] [query...]
 _libsh_search() {
 	local recurse=0 include_private=0 show_doc=0 full=0 ignore_case=0 null_sep=0
@@ -1817,7 +1817,7 @@ _libsh_info() {
 	done
 
 	if [[ ${#args[@]} -ne 1 || -z "${args[0]:-}" ]]; then
-		builtin printf 'Usage: libsh doc|info [-r|--recurse] [-v|--verbose|--full] [-a|--all] [--rel] <module_or_lib>\n' >&2
+		builtin printf 'Usage: libsh doc|info [-r|--recurse] [-v|--verbose|--full] [-a|--all] [--rel] <module_or_lib_or_file>\n' >&2
 		return 1
 	fi
 
@@ -1970,9 +1970,9 @@ _libsh_subcmd_help() {
 	case "${1:-}" in
 		.|source)
 			builtin printf '%s\n' \
-				"Usage: libsh source|.| [-r|--recurse] [--rel] [-o|--optional|--if-exists] <library_or_module>..." \
+				"Usage: libsh source|. [-r|--recurse] [--rel] [-o|--optional|--if-exists] <library_or_module>..." \
 				"" \
-				"Load one or more libraries (.bash -> .sh fallback) or module directories." \
+				"Load one or more libraries (.bash -> .sh fallback) or modules (dirs)." \
 				"" \
 				"Options:" \
 				"  -r, --recurse                Recursively load all libraries under a module directory" \
@@ -1982,9 +1982,9 @@ _libsh_subcmd_help() {
 			;;
 		locate)
 			builtin printf '%s\n' \
-				"Usage: libsh locate [-r|--recurse] [--rel] [-f|--fuzzy] [-i|--ignore-case] [-0|--null] <asset_or_module>" \
+				"Usage: libsh locate [-r|--recurse] [--rel] [-f|--fuzzy] [-i|--ignore-case] [-0|--null] <asset_or_module_or_lib>" \
 				"" \
-				"Resolve the canonical physical path of an asset or module across LIBSH_PATH." \
+				"Resolve the canonical physical path of an asset, module, or library across LIBSH_PATH." \
 				"" \
 				"Options:" \
 				"  -r, --recurse       Search subdirectories recursively (flat by default)" \
@@ -2045,7 +2045,7 @@ _libsh_subcmd_help() {
 			builtin printf '%s\n' \
 				"Usage: libsh status [-d|--doc] [-v|--verbose|--full] [-r|--recurse] [library_or_module...]" \
 				"" \
-				"Print LIBSH_* runtime summary, or inspect specific libraries/modules (merged across LIBSH_PATH)." \
+				"Print LIBSH_* runtime summary, or inspect specific modules or libraries (merged across LIBSH_PATH)." \
 				"" \
 				"Options:" \
 				"  -d, --doc              Show @brief summary line for each target" \
@@ -2066,7 +2066,7 @@ _libsh_subcmd_help() {
 			;;
 		reload)
 			builtin printf '%s\n' \
-				"Usage: libsh reload <--core | libsh | <lib_name_or_path> | --all>" \
+				"Usage: libsh reload <--core | libsh | <library_name_or_path> | --all>" \
 				"" \
 				"Hot-reload libsh.bash core, a single library, or all loaded libraries (sets LIBSH_DIRTY=1)." \
 				"" \
@@ -2177,7 +2177,7 @@ _libsh_version() {
 	return 0
 }
 
-# @description Core LibSH module loader, dependency manager, introspector, and installer dispatcher.
+# @description Core LibSH library and module loader, asset locator, dependency manager, introspector, and installer dispatcher.
 #   All subcommand flags are position-independent (accepted before or after positional arguments
 #   up to `--`). Also exposed via the zero-friction `,` alias for `libsh` and `.` alias for
 #   `source` (e.g., `, . core/msg` is identical to `libsh source core/msg`).
@@ -2185,7 +2185,7 @@ _libsh_version() {
 #   | Subcommand | Options | Description |
 #   | :--- | :--- | :--- |
 #   | `source` (`.`) | `-r`, `--rel`, `-o` | Load libraries (`.bash` -> `.sh` fallback) or module directories (flat by default, recursive with `-r\|--recurse`, caller-relative with `--rel`, optional with `-o\|--optional\|--if-exists`). |
-#   | `locate` | `-r`, `--rel`, `-f`, `-i`, `-0` | Resolve an asset or module path across `LIBSH_PATH` (flat by default, recursive with `-r\|--recurse`, caller-relative with `--rel`); `-f\|--fuzzy` matches substrings (`-i\|--ignore-case`, `-0\|--null` for `xargs -0`). |
+#   | `locate` | `-r`, `--rel`, `-f`, `-i`, `-0` | Resolve an asset, module or library path across `LIBSH_PATH` (flat by default, recursive with `-r\|--recurse`, caller-relative with `--rel`); `-f\|--fuzzy` matches substrings (`-i\|--ignore-case`, `-0\|--null` for `xargs -0`). |
 #   | `search` | `-r`, `-a`, `-d`, `-v`, `-i`, `-0` | Browse available libraries across `LIBSH_PATH` respecting shadow precedence (flat by default, `-r` recursive, `-a\|--all` includes `_*`, `-d\|--doc` shows `@brief`, `-v\|--verbose\|--full` shows shadows & functions). |
 #   | `doc` / `info` | `-r`, `-v`, `-a`, `--rel` | Print zero-fork `shdoc` metadata, `@brief` summary, load state, and function list for `libsh`, a library, or a module directory merged across `LIBSH_PATH` (`-r\|--recurse` traverses sub-modules, `-v\|--verbose\|--full` expands descriptions and signatures). |
 #   | `list` (`ls`) | `-r`, `-d`, `-v`, `-0` | Inspect loaded files in load order (`.`\|`sourced`), dependency edges (`tree`), or `LIBSH_PATH` origins and shadows (`paths`); accepts multiple subcommands or `all`, optional prefixes, `-d\|--doc`, and `-v\|--verbose\|--full`. |
@@ -2222,13 +2222,13 @@ _libsh_version() {
 # @arg $1 string Subcommand: `source` (`.`), `locate`, `search`, `doc` (`info`), `guard`, `reload`, `list` (`ls`), `install`, `uninstall`, `env`, `status`, `help`, or `version` (`min-version`, `--version`, `-V`).
 # @arg $@ any Subcommand flags (`-r|--recurse`, `--rel`, `-o|--optional|--if-exists`, `-f|--fuzzy`, `-i|--ignore-case`, `-a|--all`, `-d|--doc`, `-v|--verbose|--full`, `-0|--null`, `--min`, `--core`, `--all`, `--prefix`, `--destdir`, `-f|--force`, `-n|--dry-run`, `-q|--quiet`, `--help`, `--version`) and target arguments.
 #
-# @stdout Canonical file path for `locate`, module/function metadata for `doc`/`info`/`search`/`status`, version string for `version`, dependency output for `list`, runtime summary for `status`, `KEY=VALUE` pairs for `env`, or install/uninstall summary.
-# @stderr Usage hints, missing-module diagnostics, downgrade refusal errors, `libsh-env` redirect warnings, or circular dependency chains on error.
+# @stdout Canonical file path for `locate`, library & function metadata for `doc`/`info`/`search`/`status`, version string for `version`, dependency output for `list`, runtime summary for `status`, `KEY=VALUE` pairs for `env`, or install/uninstall summary.
+# @stderr Usage hints, missing-library diagnostics, downgrade refusal errors, `libsh-env` redirect warnings, or circular dependency chains on error.
 #
 # @exitcode 0 Command succeeded (including `help`, `version`, and `-o` skipped targets).
 # @exitcode 1 Invalid usage, unknown subcommand/option, interactive `--rel`, or downgrade refusal.
 # @exitcode 2 Requested library, module directory, asset, search query, core file, or manifest not found.
-# @exitcode 3 Circular dependency detected while sourcing modules.
+# @exitcode 3 Circular dependency detected while sourcing libraries.
 # @exitcode 4 Sourced library exited or returned non-zero during load.
 libsh() {
 	if [[ $# -eq 0 ]]; then
