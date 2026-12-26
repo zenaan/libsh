@@ -102,7 +102,7 @@ __libsh_complete() {
 			;;
 		doc|info)
 			if [[ "$cur" == -* ]]; then
-				builtin mapfile -t COMPREPLY < <(builtin compgen -W "-r --recurse -v --verbose --full -a --all -A --assets --rel --help -h --version -V" -- "$cur")
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W "-r --recurse -v --verbose --full -a --all -A --assets --rel -0 --null --help -h --version -V" -- "$cur")
 				return 0
 			fi
 			local -a docs=("help")
@@ -114,7 +114,7 @@ __libsh_complete() {
 			;;
 		search)
 			if [[ "$cur" == -* ]]; then
-				builtin mapfile -t COMPREPLY < <(builtin compgen -W "-r --recurse -a --all -d --doc -v --verbose --full -E --regex -i --ignore-case -0 --null --help -h --version -V" -- "$cur")
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W "-r --recurse -a --all -A --assets -d --doc -v --verbose --full -E --regex -i --ignore-case -0 --null --help -h --version -V" -- "$cur")
 				return 0
 			fi
 			local -a srch=("help")
@@ -171,7 +171,7 @@ __libsh_complete() {
 			;;
 		status)
 			if [[ "$cur" == -* ]]; then
-				builtin mapfile -t COMPREPLY < <(builtin compgen -W "-d --doc -v --verbose --full -r --recurse -a --all -A --assets --help -h --version -V" -- "$cur")
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W "-d --doc -v --verbose --full -r --recurse -a --all -A --assets -0 --null --help -h --version -V" -- "$cur")
 				return 0
 			fi
 			local -a st_items=("help")

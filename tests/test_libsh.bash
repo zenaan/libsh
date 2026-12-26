@@ -930,6 +930,33 @@ out_doc_assets="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh doc audio -A'
 assert_contains "28y-2. libsh doc <dir> -A includes non-shell assets and @brief" \
 	"Python worker asset with shdoc metadata." "$out_doc_assets"
 
+# Test 28z: `libsh doc <dir> -0|--null`
+out_doc_nul="$(bash -c '
+	. "'"$SANDBOX"'/proj/libsh.bash"
+	mapfile -d "" -t items < <(libsh doc core -0)
+	printf "N=%d|first=%s\n" "${#items[@]}" "${items[0]##*/}"
+')"
+assert_contains "28z. libsh doc <dir> -0 emits NUL-delimited canonical member paths" "N=" "$out_doc_nul"
+
+# Test 29q-29r: `libsh search -A|--assets` and `-f|--fuzzy`
+out_srch_assets="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh search fob-out.py -r -A -d')"
+assert_contains "29q. libsh search -r -A discovers non-shell assets" "audio/fob-out.py" "$out_srch_assets"
+
+out_srch_fuzzy="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh search -f -r documented')"
+assert_contains "29r. libsh search -f|--fuzzy works as an accepted alias" "core/documented.bash" "$out_srch_fuzzy"
+
+# Test 31q-31r: `libsh status -0|--null`
+out_st_nul="$(LIBSH_HOME="$SANDBOX/proj" bash -c '
+	. "'"$SANDBOX"'/proj/libsh.bash"
+	mapfile -d "" -t items < <(libsh status audio -A -0)
+	printf "N=%d|has_py=%s\n" "${#items[@]}" "$([[ "${items[*]}" == *documented-worker.py* ]] && echo yes || echo no)"
+')"
+assert_contains "31q. libsh status <dir> -A -0 emits NUL-delimited member paths including assets" "has_py=yes" "$out_st_nul"
+
+rc=0
+bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh status -0' >/dev/null 2>&1 || rc=$?
+assert_eq "31r. libsh status -0 without target exits with code 1" "1" "$rc"
+
 # ---------------------------------------------------------------------------
 # Test 29: Module & library discovery across LIBSH_PATH (`libsh search`)
 # ---------------------------------------------------------------------------
