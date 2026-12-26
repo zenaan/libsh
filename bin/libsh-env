@@ -104,7 +104,7 @@
 # shell, causing the terminal to close whenever any interactive command returns non-zero or an
 # unset variable is referenced.
 
-LIBSH_ENV_VERSION="0.6.10"
+LIBSH_ENV_VERSION="0.6.11"
 
 _libsh_env_usage() {
 	command cat >&2 <<'EOF'

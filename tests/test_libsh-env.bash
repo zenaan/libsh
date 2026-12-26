@@ -26,7 +26,7 @@ if [[ ! -r "$LIBSH_ENV_SCRIPT" ]]; then
 	exit 1
 fi
 
-EXPECTED_LIBSH_ENV_VERSION="0.6.10"
+EXPECTED_LIBSH_ENV_VERSION="0.6.11"
 
 # Helper: create a minimal valid LibSH tree (libsh.bash + lib/)
 make_mock_libsh() {
