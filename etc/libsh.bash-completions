@@ -70,7 +70,7 @@ __libsh_complete() {
 		if [[ "$cur" == -* ]]; then
 			builtin mapfile -t COMPREPLY < <(builtin compgen -W "--help -h --version -V" -- "$cur")
 		else
-			builtin mapfile -t COMPREPLY < <(builtin compgen -W ". source locate guard reload doc info search list ls install uninstall env status help --help -h version min-version --version -V" -- "$cur")
+			builtin mapfile -t COMPREPLY < <(builtin compgen -W ". source locate guard reload doc info search list ls install uninstall env status help --help -h version min-version --version -V man" -- "$cur")
 		fi
 		return 0
 	fi
@@ -224,6 +224,14 @@ __libsh_complete() {
 			else
 				builtin mapfile -t COMPREPLY < <(builtin compgen -W "help" -- "$cur")
 				compopt -o default 2>/dev/null || true
+			fi
+			return 0
+			;;
+		help|man)
+			if [[ "$cur" == -* ]]; then
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W "-v --verbose --full -a --all -h --help" -- "$cur")
+			else
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W ". source locate guard reload doc info search list ls install uninstall env status version min-version" -- "$cur")
 			fi
 			return 0
 			;;

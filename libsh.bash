@@ -2253,6 +2253,18 @@ _libsh_subcmd_help() {
 				"" \
 				"Print machine-readable LIBSH_VERSION, LIBSH_DIRTY, LIBSH_HOME, and LIBSH_PATH KEY=VALUE lines."
 			;;
+		help|man)
+			builtin printf '%s\n' \
+				"Usage: libsh help [-v|--verbose] [subcommand]" \
+				"       libsh man [subcommand]" \
+				"" \
+				"Print the grouped command overview ('help'), subcommand reference ('help <cmd>' / 'man <cmd>')," \
+				"or the complete built-in manual ('help -v' / 'man', paged via \$PAGER on a TTY)." \
+				"" \
+				"Options:" \
+				"  -v, --verbose, --full  Print the complete manual across all subcommands" \
+				"  -h                     Print concise 2-line usage banner"
+			;;
 		version|min-version)
 			builtin printf '%s\n' \
 				"Usage: libsh version [--min <min_version>]" \
@@ -2270,9 +2282,92 @@ _libsh_subcmd_help() {
 	esac
 }
 
+_libsh_help() {
+	local verbose=0
+	local -a args=()
+	while (( $# > 0 )); do
+		case "$1" in
+			-v|--verbose|--full|--all|-a) verbose=1; shift ;;
+			-h|--help|help) shift ;;
+			--) shift; args+=("$@"); break ;;
+			*) args+=("$1"); shift ;;
+		esac
+	done
+
+	# Specific subcommand requested: `libsh help <subcmd>` or `libsh man <subcmd>`
+	if (( ${#args[@]} > 0 )); then
+		_libsh_subcmd_help "${args[0]}"
+		return 0
+	fi
+
+	# Concise grouped overview (`libsh help` / `libsh --help`)
+	if (( ! verbose )); then
+		builtin printf '%s\n' \
+			"libsh ${LIBSH_VERSION} (GNU Bash ${BASH_VERSION}) — Zero-fork library/module loader & introspector" \
+			"" \
+			"Usage: libsh <command> [options...] [args...]   (aliases: ',' for 'libsh', '.' for 'source')" \
+			"" \
+			"Loading & Guards:" \
+			"  source, .     Load libraries (.bash -> .sh) or module directories (-r, --rel, -o)" \
+			"  guard         Zero-fork include guard at top of libraries (libsh guard && return 0)" \
+			"  reload        Hot-reload core (--core|libsh), a library, or --all (sets LIBSH_DIRTY=1)" \
+			"" \
+			"Discovery & Introspection:" \
+			"  locate        Resolve canonical path of an asset, module, or library (-r, --rel, -f, -E, -i, -0)" \
+			"  search        Browse available libraries & top-level modules across LIBSH_PATH (-r, -a, -d, -v, -E, -i, -0)" \
+			"  doc, info     Print shdoc metadata, load/asset state, and function signatures (-r, -v, -a, --rel)" \
+			"  list, ls      Inspect loaded libraries (.), origins/shadows (paths), or edges (tree) (-r, -d, -v, -0)" \
+			"  status        Print LIBSH_* summary, or inspect specific libraries/modules/assets (-d, -v, -r)" \
+			"" \
+			"Environment & Installation:" \
+			"  env           Print LIBSH_VERSION, LIBSH_DIRTY, LIBSH_HOME, and LIBSH_PATH KEY=VALUE lines" \
+			"  version       Print \$LIBSH_VERSION, or assert minimum version (--min <ver> | min-version)" \
+			"  install       Install components (all|core|zudio|fob) into PREFIX with manifest tracking" \
+			"  uninstall     Remove installed files recorded in .libsh-manifest" \
+			"  help, man     Show this overview, subcommand help ('help <cmd>'), or full manual ('help -v' / 'man')" \
+			"" \
+			"Tips: Options are position-independent before '--'." \
+			"      Run 'libsh help <command>' (or '<command> -h') for details, 'libsh man' for full manual."
+		return 0
+	fi
+
+	# Full manual (`libsh help -v` / `libsh man`)
+	_libsh_emit_manual() {
+		builtin printf 'LIBSH(1) — LibSH %s Manual (GNU Bash %s)\n\n' "$LIBSH_VERSION" "$BASH_VERSION"
+		builtin printf '%s\n' \
+			"TERMINOLOGY" \
+			"  library   A single .bash or .sh file (e.g. core/msg)." \
+			"  module    A directory of libraries (e.g. core, audio)." \
+			"  asset     Any file or directory in LIBSH_PATH (e.g. audio/fob-out.py)." \
+			"" \
+			"SUBCOMMANDS"
+		local cmd=""
+		for cmd in source locate search doc list status guard reload install uninstall env version; do
+			builtin printf '\n------------------------------------------------------------------------\n'
+			_libsh_subcmd_help "$cmd"
+		done
+		builtin printf '\n------------------------------------------------------------------------\n'
+		builtin printf '%s\n' \
+			"EXIT CODES" \
+			"  0  Success (including help, version, and -o|--optional skipped targets)" \
+			"  1  Invalid usage, unknown option/subcommand, interactive --rel, or downgrade refusal" \
+			"  2  Requested library, module, asset, search query, core file, or manifest not found" \
+			"  3  Circular dependency detected while sourcing libraries" \
+			"  4  Sourced library exited or returned non-zero during load"
+	}
+
+	if [[ -t 1 ]]; then
+		local pager_cmd="${PAGER:-less -R}"
+		# shellcheck disable=SC2086
+		_libsh_emit_manual | command $pager_cmd
+	else
+		_libsh_emit_manual
+	fi
+}
+
 _libsh_usage() {
 	builtin printf 'libsh %s (GNU Bash %s)\n' "$LIBSH_VERSION" "$BASH_VERSION"
-	builtin printf 'Usage: libsh <.|source|guard|locate|reload|ls|list|search|status|env|doc|info|install|uninstall> [sub-cmd...|args...]\n'
+	builtin printf 'Usage: libsh <.|source|guard|locate|reload|ls|list|search|status|env|doc|info|install|uninstall|version|man|help> [args...]\n'
 }
 
 _libsh_version() {
@@ -2343,6 +2438,7 @@ _libsh_version() {
 #   | `uninstall` | `--prefix`, `--destdir`, `-q` | Remove installed files recorded in `.libsh-manifest` and prune empty directories. |
 #   | `env` | — | Print machine-readable `LIBSH_VERSION`, `LIBSH_DIRTY`, `LIBSH_HOME`, and `LIBSH_PATH` `KEY=VALUE` lines. |
 #   | `version` | `--min` | Print `$LIBSH_VERSION`, or assert a minimum required version (`libsh version --min <ver>` / `libsh min-version <ver>`). |
+#   | `help` / `man` | `-v`, `-h` | Show grouped command overview (`help`), subcommand details (`help <cmd>` / `man <cmd>`), or full paged manual (`help -v` / `man`). |
 #
 # @example
 #   . /path/to/libsh.bash
@@ -2366,7 +2462,7 @@ _libsh_version() {
 #   , version --min 0.4.4 && echo "Minimum version 0.4.4 success!"
 #   , min-version 99.0 || echo "Minimum version 99.0 failed!"
 #
-# @arg $1 string Subcommand: `source` (`.`), `locate`, `search`, `doc` (`info`), `guard`, `reload`, `list` (`ls`), `install`, `uninstall`, `env`, `status`, `help`, or `version` (`min-version`, `--version`, `-V`).
+# @arg $1 string Subcommand: `source` (`.`), `locate`, `search`, `doc` (`info`), `guard`, `reload`, `list` (`ls`), `install`, `uninstall`, `env`, `status`, `help`, `man`, or `version` (`min-version`, `--version`, `-V`).
 # @arg $@ any Subcommand flags (`-r|--recurse`, `--rel`, `-o|--optional|--if-exists`, `-f|--fuzzy`, `-E|--regex`, `-i|--ignore-case`, `-a|--all`, `-d|--doc`, `-v|--verbose|--full`, `-0|--null`, `--min`, `--core`, `--all`, `--prefix`, `--destdir`, `-f|--force`, `-n|--dry-run`, `-q|--quiet`, `--help`, `--version`) and target arguments.
 #
 # @stdout Canonical file path for `locate`, library & function metadata for `doc`/`info`/`search`/`status`, version string for `version`, dependency output for `list`, runtime summary for `status`, `KEY=VALUE` pairs for `env`, or install/uninstall summary.
@@ -2384,8 +2480,18 @@ libsh() {
 	fi
 
 	case "${1:-}" in
-		help|--help|-h)
+		-h)
 			_libsh_usage
+			return 0
+			;;
+		help|--help)
+			shift
+			_libsh_help "$@"
+			return 0
+			;;
+		man)
+			shift
+			_libsh_help -v "$@"
 			return 0
 			;;
 		--version|-V)

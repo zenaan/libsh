@@ -137,5 +137,33 @@ if [[ -r "$LIBSH_HOME/etc/libsh.bash-completions" ]]; then
 fi
 
 # ---------------------------------------------------------------------------
+# Test 6: Tiered `libsh -h`, `libsh help`, `libsh help -v`, and `libsh man`
+# ---------------------------------------------------------------------------
+short_h="$(libsh -h)"
+assert_contains "6a. libsh -h prints concise usage banner" "Usage: libsh <" "$short_h"
+assert_not_contains "6b. libsh -h omits grouped overview sections" "Loading & Guards:" "$short_h"
+
+help_overview="$(libsh help)"
+assert_contains "6c. libsh help prints Loading & Guards group" "Loading & Guards:" "$help_overview"
+assert_contains "6d. libsh help prints Discovery & Introspection group" "Discovery & Introspection:" "$help_overview"
+assert_not_contains "6e. libsh help omits full manual exit codes table" "EXIT CODES" "$help_overview"
+
+man_full="$(libsh man)"
+assert_contains "6f. libsh man prints full manual header" "LIBSH(1)" "$man_full"
+assert_contains "6g. libsh man includes TERMINOLOGY section" "TERMINOLOGY" "$man_full"
+assert_contains "6h. libsh man includes EXIT CODES section" "EXIT CODES" "$man_full"
+
+man_ls="$(libsh man ls)"
+assert_contains "6i. libsh man ls prints list subcommand help" "Usage: libsh list|ls" "$man_ls"
+
+if [[ -r "$LIBSH_HOME/etc/libsh.bash-completions" ]]; then
+	COMP_WORDS=(libsh man "")
+	COMP_CWORD=2
+	__libsh_complete
+	comp_man="${COMPREPLY[*]}"
+	assert_contains "6j. libsh man completion includes status" "status" "$comp_man"
+fi
+
+# ---------------------------------------------------------------------------
 test_summary
 

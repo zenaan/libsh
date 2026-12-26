@@ -145,6 +145,11 @@ libsh-env auto
 libsh-env status
 , status
 
+# Built-in quick reference & manual
+, help             # grouped command overview
+, man              # full manual (paged via $PAGER on a TTY)
+, man ls           # subcommand details (same as `, help ls`)
+
 # Discover available libraries & modules across LIBSH_PATH and inspect shdoc metadata
 , search -r -d
 , doc core/msg
@@ -197,6 +202,7 @@ libsh-env status
 | **`uninstall`** | `--prefix`, `--destdir`, `-q` | Remove installed files recorded in `.libsh-manifest` and prune empty directories. |
 | **`env`** | — | Print `LIBSH_VERSION`, `LIBSH_DIRTY`, `LIBSH_HOME`, and `LIBSH_PATH` `KEY=VALUE` lines. |
 | **`version`** | `--min` | Print `$LIBSH_VERSION`, or assert a minimum required version (`libsh version --min <ver>` / `libsh min-version <ver>`). |
+| **`help` / `man`** | `-v`, `-h` | Show grouped command overview (`help`), subcommand details (`help <cmd>` / `man <cmd>`), or full paged manual (`help -v` / `man`). |
 
 ---
 
