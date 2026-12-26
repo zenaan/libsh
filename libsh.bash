@@ -1421,8 +1421,8 @@ _libsh_env() {
 	builtin printf 'LIBSH_PATH=%s\n'    "${LIBSH_PATH:-}"
 }
 
-# Collect winning library members for a module directory across LIBSH_PATH (or a single --rel dir).
-# Usage: _libsh_collect_module_members <out_rels_arr> <out_files_arr> <req> <recurse> <include_private> [single_dir]
+# Collect winning library (and optional asset) members for a module directory across LIBSH_PATH.
+# Usage: _libsh_collect_module_members <out_rels_arr> <out_files_arr> <req> <recurse> <include_private> [single_dir] [include_assets]
 _libsh_collect_module_members() {
 	local -n _lcmm_rels="$1"
 	local -n _lcmm_files="$2"
@@ -1430,6 +1430,7 @@ _libsh_collect_module_members() {
 	local recurse="${4:-0}"
 	local include_private="${5:-0}"
 	local single_dir="${6:-}"
+	local include_assets="${7:-0}"
 
 	_lcmm_rels=()
 	_lcmm_files=()
@@ -1438,6 +1439,8 @@ _libsh_collect_module_members() {
 	(( recurse )) && find_opts=()
 	local -a name_filter=(! -name '.*' ! -name '_*')
 	(( include_private )) && name_filter=(! -name '.*')
+	local -a ext_filter=(-name '*.bash' -o -name '*.sh')
+	(( include_assets )) && ext_filter=(-name '*')
 
 	local -a cand_dirs=()
 	if [[ -n "$single_dir" ]]; then
@@ -1454,28 +1457,31 @@ _libsh_collect_module_members() {
 		done
 	fi
 
-	local -A seen_stem=()
-	local cdir="" m="" rel_m="" stem_m="" canon_m=""
+	local -A seen_key=()
+	local cdir="" m="" rel_m="" dedup_key="" canon_m=""
 	for cdir in "${cand_dirs[@]}"; do
 		[[ -d "$cdir" ]] || continue
 		while IFS= builtin read -r -d '' m; do
 			rel_m="${m#"$cdir"/}"
-			stem_m="${rel_m%.*}"
-			if [[ -z "${seen_stem[$stem_m]:-}" ]]; then
+			case "$rel_m" in
+				*.bash|*.sh) dedup_key="${rel_m%.*}" ;;
+				*)           dedup_key="$rel_m" ;;
+			esac
+			if [[ -z "${seen_key[$dedup_key]:-}" ]]; then
 				_libsh_resolve_path canon_m "$m" || continue
-				seen_stem["$stem_m"]=1
+				seen_key["$dedup_key"]=1
 				_lcmm_rels+=("$rel_m")
 				_lcmm_files+=("$canon_m")
 			fi
 		done < <(
 			command find -L "$cdir" "${find_opts[@]}" -type f "${name_filter[@]}" \
-				\( -name '*.bash' -o -name '*.sh' \) -print0 | LC_ALL=C command sort -z
+				\( "${ext_filter[@]}" \) -print0 | LC_ALL=C command sort -z
 		)
 	done
 }
 
 _libsh_status() {
-	local show_doc=0 full=0 recurse=0
+	local show_doc=0 full=0 recurse=0 include_private=0 include_assets=0
 	local -a targets=()
 
 	while (( $# > 0 )); do
@@ -1483,6 +1489,8 @@ _libsh_status() {
 			-d|--doc)            show_doc=1; shift ;;
 			-v|--verbose|--full) full=1; shift ;;
 			-r|--recurse)        recurse=1; shift ;;
+			-a|--all)            include_private=1; shift ;;
+			-A|--assets)         include_assets=1; shift ;;
 			--) shift; targets+=("$@"); break ;;
 			-*)
 				builtin printf 'FATAL: libsh status: unknown option "%s"\n' "$1" >&2
@@ -1512,7 +1520,7 @@ _libsh_status() {
 			state="loaded"
 		fi
 
-		_libsh_parse_doc "$fpath" "$full" 0
+		_libsh_parse_doc "$fpath" "$full" "$include_private"
 		local ver="$_LIBSH_DOC_VERSION"
 		[[ "$fpath" == "${LIBSH_HOME}/libsh.bash" && -z "$ver" ]] && ver="${LIBSH_VERSION:-}"
 
@@ -1564,9 +1572,11 @@ _libsh_status() {
 				[[ "$mod_dir" == -* ]] && mod_dir="./$mod_dir"
 				mod_dir="$(builtin unset CDPATH; builtin cd -P "$mod_dir" 2>/dev/null && builtin printf '%s' "$PWD")" || return 2
 				local -a merged_rels=() merged_files=()
-				_libsh_collect_module_members merged_rels merged_files "$req" "$recurse" 0 "$mod_dir"
+				_libsh_collect_module_members merged_rels merged_files "$req" "$recurse" "$include_private" "$mod_dir" "$include_assets"
 				local disp_mod="${req%/}/"
-				builtin printf 'Module %s (%s/, %d libraries):\n' "$disp_mod" "${mod_dir%/}" "${#merged_files[@]}"
+				local kind_label="libraries"
+				(( include_assets )) && kind_label="entries"
+				builtin printf 'Module %s (%s/, %d %s):\n' "$disp_mod" "${mod_dir%/}" "${#merged_files[@]}" "$kind_label"
 				local i=0 rel_m=""
 				for (( i = 0; i < ${#merged_files[@]}; i++ )); do
 					rel_m="${merged_rels[$i]}"
@@ -1591,10 +1601,12 @@ _libsh_status() {
 			local -a merged_rels=() merged_files=()
 			local single_dir=""
 			[[ "$req" == /* ]] && single_dir="$mod_dir"
-			_libsh_collect_module_members merged_rels merged_files "$req" "$recurse" 0 "$single_dir"
+			_libsh_collect_module_members merged_rels merged_files "$req" "$recurse" "$include_private" "$single_dir" "$include_assets"
 
 			local disp_mod="${req%/}/"
-			builtin printf 'Module %s (%s/, %d libraries):\n' "$disp_mod" "${mod_dir%/}" "${#merged_files[@]}"
+			local kind_label="libraries"
+			(( include_assets )) && kind_label="entries"
+			builtin printf 'Module %s (%s/, %d %s):\n' "$disp_mod" "${mod_dir%/}" "${#merged_files[@]}" "$kind_label"
 			local i=0 rel_m=""
 			for (( i = 0; i < ${#merged_files[@]}; i++ )); do
 				rel_m="${merged_rels[$i]}"
@@ -1942,7 +1954,7 @@ _libsh_search() {
 # Print module or library metadata and shdoc documentation.
 # Usage: libsh doc|info [-r|--recurse] [-v|--verbose|--full] [-a|--all] [--rel] <module_or_lib_or_file>
 _libsh_info() {
-	local recurse=0 full=0 include_private=0 rel=0
+	local recurse=0 full=0 include_private=0 rel=0 include_assets=0
 	local -a args=()
 
 	while (( $# > 0 )); do
@@ -1950,6 +1962,7 @@ _libsh_info() {
 			-r|--recurse)        recurse=1; shift ;;
 			-v|--verbose|--full) full=1; shift ;;
 			-a|--all)            include_private=1; shift ;;
+			-A|--assets)         include_assets=1; shift ;;
 			--rel)               rel=1; shift ;;
 			--) shift; args+=("$@"); break ;;
 			-*)
@@ -2028,9 +2041,12 @@ _libsh_info() {
 		local -a merged_rels=() merged_files=()
 		local single_dir=""
 		(( rel )) || [[ "$req" == /* || "$req" == ./* || "$req" == ../* ]] && single_dir="$target"
-		_libsh_collect_module_members merged_rels merged_files "$req" "$recurse" "$include_private" "$single_dir"
+		_libsh_collect_module_members merged_rels merged_files "$req" "$recurse" "$include_private" "$single_dir" "$include_assets"
 
-		builtin printf 'Libraries (%d):\n' "${#merged_files[@]}"
+		local kind_label="Libraries"
+		(( include_assets )) && kind_label="Entries"
+		builtin printf '%s (%d):\n' "$kind_label" "${#merged_files[@]}"
+
 		local i=0 m="" rel_m=""
 		for (( i = 0; i < ${#merged_files[@]}; i++ )); do
 			rel_m="${merged_rels[$i]}"
@@ -2167,6 +2183,7 @@ _libsh_subcmd_help() {
 				"  -v, --verbose, --full  Expand @description and function signatures/listings" \
 				"  -a, --all              Include private underscore-prefixed (_*) functions/files" \
 				"      --rel              Resolve target relative to the calling file's directory" \
+				"  -A, --assets           Include non-shell assets (fob-out.py, _settings.json, etc.)" \
 				"  -h, --help, help       Show this subcommand help"
 			;;
 		list|ls)
@@ -2198,6 +2215,8 @@ _libsh_subcmd_help() {
 				"  -d, --doc              Show @brief summary line for each target" \
 				"  -v, --verbose, --full  Show LIBSH_PATH origin, shadowed files, @description, and public functions" \
 				"  -r, --recurse          Include nested modules when inspecting a directory" \
+				"  -a, --all              Include private underscore-prefixed (_*) files" \
+				"  -A, --assets           Include non-shell assets (fob-out.py, _settings.json, etc.)" \
 				"  -h, --help, help       Show this subcommand help"
 			;;
 		guard)

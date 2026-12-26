@@ -921,6 +921,15 @@ out_doc_spoof="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh doc audio/spoo
 assert_not_contains "28x. libsh doc rejects binary NUL/control bytes even on allow-listed extensions" \
 	"Spoofed binary" "$out_doc_spoof"
 
+# Test 28y: `libsh doc <dir> -A|--assets`
+out_doc_assets_def="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh doc audio')"
+assert_not_contains "28y-1. libsh doc <dir> omits non-shell assets by default" \
+	"documented-worker.py" "$out_doc_assets_def"
+
+out_doc_assets="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh doc audio -A')"
+assert_contains "28y-2. libsh doc <dir> -A includes non-shell assets and @brief" \
+	"Python worker asset with shdoc metadata." "$out_doc_assets"
+
 # ---------------------------------------------------------------------------
 # Test 29: Module & library discovery across LIBSH_PATH (`libsh search`)
 # ---------------------------------------------------------------------------
@@ -1049,6 +1058,29 @@ assert_contains "31k. libsh status <dir> includes overridden library from higher
 	"core/utils.bash" "$out_st_dir_merge"
 assert_contains "31l. libsh status <dir> merges non-overridden libraries from lower-priority roots" \
 	"core/msg.bash" "$out_st_dir_merge"
+
+# Test 31m-31p: `libsh status <dir> -a|--all` and `-A|--assets`
+out_st_priv_def="$(LIBSH_HOME="$SANDBOX/proj" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh status audio')"
+assert_not_contains "31m-1. libsh status <dir> omits private _* libraries by default" \
+	"_codecs.bash" "$out_st_priv_def"
+
+out_st_priv="$(LIBSH_HOME="$SANDBOX/proj" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh status audio -a')"
+assert_contains "31m-2. libsh status <dir> -a includes private _* libraries" \
+	"audio/_codecs.bash" "$out_st_priv"
+
+out_st_priv_fn="$(LIBSH_HOME="$SANDBOX/proj" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh status core/documented -v -a')"
+assert_contains "31n. libsh status <lib> -v -a includes private _* functions" \
+	"_doc_internal" "$out_st_priv_fn"
+
+out_st_assets="$(LIBSH_HOME="$SANDBOX/proj" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh status audio -A -d')"
+assert_contains "31o-1. libsh status <dir> -A includes non-shell assets with [asset] state" \
+	"[asset     ]" "$out_st_assets"
+assert_contains "31o-2. libsh status <dir> -A -d includes asset @brief summary" \
+	"Python worker asset with shdoc metadata." "$out_st_assets"
+
+out_st_all_assets="$(LIBSH_HOME="$SANDBOX/proj" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh status audio -a -A')"
+assert_contains "31p. libsh status <dir> -a -A includes private _* non-shell assets" \
+	"audio/_settings.json" "$out_st_all_assets"
 
 # ---------------------------------------------------------------------------
 test_summary
