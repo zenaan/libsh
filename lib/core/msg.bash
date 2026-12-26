@@ -3,7 +3,7 @@
 
 # @file lib/core/msg.bash
 # @version 0.1.0
-# @brief Stream-aware, theme-adaptive structured diagnostic logging for LibSH.
+# @brief Stream-aware, theme-adaptive structured message output.
 # @description
 #   Provides zero-subshell diagnostic logging (`msg_info`, `msg_warn`, `msg_error`,
 #   `msg_debug`, `msg_cmd`) with consistent 7-column prefix alignment, usage

@@ -8,7 +8,7 @@
 #   `libsh source -r|--recurse`), relative sibling loading (`libsh source --rel`,
 #   `libsh locate --rel`), zero-boilerplate include guards (`libsh guard`),
 #   circular dependency detection, zero-fork module discovery & shdoc introspection
-#   (`libsh search`, `libsh doc|info`, `libsh status <target>`), dependency graph
+#   (`libsh search`, `libsh doc|info`, `libsh status <target> -v`), dependency graph
 #   inspection (`libsh list [.|sourced|loaded|paths|tree|all] ...`), live module
 #   reloading (`libsh reload [--core|libsh|<lib>|--all]`), and manifest-tracked
 #   prefix installation (`libsh install`, `libsh uninstall`).
@@ -18,8 +18,8 @@
 
 # POSIX compliant check: Ensure Bash 4.3+ (required for 'local -n' namerefs and 'declare -gA')
 if [ -z "${BASH_VERSION:-}" ] || \
-   [ "${BASH_VERSINFO[0]}" -lt 4 ] || \
-   { [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${BASH_VERSINFO[1]}" -lt 3 ]; }; then
+	[ "${BASH_VERSINFO[0]}" -lt 4 ] || \
+	{ [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${BASH_VERSINFO[1]}" -lt 3 ]; }; then
 	printf 'FATAL: libsh.bash requires Bash 4.3 or newer (running: %s)\n' \
 		"${BASH_VERSION:-non-bash shell}" >&2
 	# shellcheck disable=SC2317
@@ -813,6 +813,82 @@ _libsh_list_tree() {
 	done
 }
 
+# Resolve the winning LIBSH_PATH root and any lower-priority (or same-root .sh) shadowed files.
+# Usage: _libsh_resolve_origins <out_origin> <out_shadows_arr> <canon_path> [req]
+_libsh_resolve_origins() {
+	local -n _lro_origin="$1"
+	local -n _lro_shadows="$2"
+	local canon_path="$3"
+	local req="${4:-}"
+
+	_lro_origin="<direct>"
+	_lro_shadows=()
+
+	[[ -n "${LIBSH_PATH:-}" ]] || return 0
+
+	local -a search_dirs=()
+	IFS=':' builtin read -ra search_dirs <<< "$LIBSH_PATH"
+
+	local -A seen_canons=([$canon_path]=1)
+	local dir="" canon_dir="" rel="" stem_rel="" cand="" cand_canon="" explicit_ext=0
+	local -a candidates=()
+
+	if [[ -n "$req" && "$req" != /* && "${req##*/}" == *.* ]]; then
+		explicit_ext=1
+	fi
+
+	for dir in "${search_dirs[@]}"; do
+		[[ -z "$dir" ]] && continue
+		dir="${dir%/}"
+		canon_dir="$dir"
+		if [[ -d "$dir" && ( "$dir" != /* || "$dir" == *..* || "$dir" == *./* || -L "$dir" ) ]]; then
+			[[ "$dir" == -* ]] && dir="./$dir"
+			canon_dir="$(builtin unset CDPATH; builtin cd -P "$dir" 2>/dev/null && builtin printf '%s' "$PWD")" || continue
+		fi
+
+		# 1. Identify the winning LIBSH_PATH root (first root containing canon_path)
+		if [[ -z "$rel" && "$canon_path" == "$canon_dir"/* ]]; then
+			rel="${canon_path#"$canon_dir"/}"
+			_lro_origin="$canon_dir"
+
+			if (( explicit_ext )); then
+				candidates=("$rel")
+			elif [[ "$rel" == *.bash || "$rel" == *.sh ]]; then
+				stem_rel="${rel%.*}"
+				candidates=("${stem_rel}.bash" "${stem_rel}.sh")
+			else
+				candidates=("$rel")
+			fi
+
+			# Also check same-root .sh shadowed by .bash when extensionless
+			if (( ! explicit_ext )) && [[ "$rel" == *.bash ]]; then
+				cand="${canon_dir}/${stem_rel}.sh"
+				if [[ -r "$cand" ]] && _libsh_resolve_path cand_canon "$cand"; then
+					if [[ -z "${seen_canons[$cand_canon]:-}" ]]; then
+						seen_canons["$cand_canon"]=1
+						_lro_shadows+=("$cand_canon")
+					fi
+				fi
+			fi
+			continue
+		fi
+
+		# 2. Scan subsequent (lower-priority) LIBSH_PATH roots for shadowed matches
+		if [[ -n "$rel" ]]; then
+			for cand in "${candidates[@]}"; do
+				if [[ -r "${dir}/${cand}" ]]; then
+					if _libsh_resolve_path cand_canon "${dir}/${cand}"; then
+						if [[ -z "${seen_canons[$cand_canon]:-}" ]]; then
+							seen_canons["$cand_canon"]=1
+							_lro_shadows+=("$cand_canon")
+						fi
+					fi
+				fi
+			done
+		fi
+	done
+}
+
 # Print LIBSH_PATH search roots in priority order and show which root satisfied each loaded library
 _libsh_list_paths() {
 	local recurse="${1:-0}"; shift || true
@@ -838,22 +914,9 @@ _libsh_list_paths() {
 	local rel="" origin="" cand=""
 	local -a shadows=()
 	for target in "${visible[@]}"; do
-		rel=""
-		origin="<direct>"
-		shadows=()
-		for dir in "${search_dirs[@]}"; do
-			[[ -z "$dir" ]] && continue
-			dir="${dir%/}"
-			if [[ -z "$rel" && "$target" == "$dir"/* ]]; then
-				rel="${target#"$dir"/}"
-				origin="$dir"
-			elif [[ -n "$rel" ]]; then
-				cand="${dir}/${rel}"
-				[[ -r "$cand" ]] && shadows+=("$cand")
-			fi
-		done
-
-		if [[ -n "$rel" ]]; then
+		_libsh_resolve_origins origin shadows "$target"
+		if [[ "$origin" != "<direct>" && "$target" == "$origin"/* ]]; then
+			rel="${target#"$origin"/}"
 			builtin printf '  %s  [%s]\n' "$rel" "$origin"
 		else
 			builtin printf '  %s  [%s]\n' "$target" "$origin"
@@ -1254,6 +1317,59 @@ _libsh_env() {
 	builtin printf 'LIBSH_PATH=%s\n'    "${LIBSH_PATH:-}"
 }
 
+# Collect winning library members for a module directory across LIBSH_PATH (or a single --rel dir).
+# Usage: _libsh_collect_module_members <out_rels_arr> <out_files_arr> <req> <recurse> <include_private> [single_dir]
+_libsh_collect_module_members() {
+	local -n _lcmm_rels="$1"
+	local -n _lcmm_files="$2"
+	local req="$3"
+	local recurse="${4:-0}"
+	local include_private="${5:-0}"
+	local single_dir="${6:-}"
+
+	_lcmm_rels=()
+	_lcmm_files=()
+
+	local -a find_opts=(-maxdepth 1)
+	(( recurse )) && find_opts=()
+	local -a name_filter=(! -name '.*' ! -name '_*')
+	(( include_private )) && name_filter=(! -name '.*')
+
+	local -a cand_dirs=()
+	if [[ -n "$single_dir" ]]; then
+		cand_dirs=("${single_dir%/}")
+	elif [[ "$req" == /* ]]; then
+		cand_dirs=("${req%/}")
+	elif [[ -n "${LIBSH_PATH:-}" ]]; then
+		local -a search_dirs=()
+		local sdir=""
+		IFS=':' builtin read -ra search_dirs <<< "$LIBSH_PATH"
+		for sdir in "${search_dirs[@]}"; do
+			[[ -z "$sdir" ]] && continue
+			cand_dirs+=("${sdir%/}/${req#/}")
+		done
+	fi
+
+	local -A seen_stem=()
+	local cdir="" m="" rel_m="" stem_m="" canon_m=""
+	for cdir in "${cand_dirs[@]}"; do
+		[[ -d "$cdir" ]] || continue
+		while IFS= builtin read -r -d '' m; do
+			rel_m="${m#"$cdir"/}"
+			stem_m="${rel_m%.*}"
+			if [[ -z "${seen_stem[$stem_m]:-}" ]]; then
+				_libsh_resolve_path canon_m "$m" || continue
+				seen_stem["$stem_m"]=1
+				_lcmm_rels+=("$rel_m")
+				_lcmm_files+=("$canon_m")
+			fi
+		done < <(
+			command find -L "$cdir" "${find_opts[@]}" -type f "${name_filter[@]}" \
+				\( -name '*.bash' -o -name '*.sh' \) -print0 | LC_ALL=C command sort -z
+		)
+	done
+}
+
 _libsh_status() {
 	local show_doc=0 full=0 recurse=0
 	local -a targets=()
@@ -1284,7 +1400,7 @@ _libsh_status() {
 	fi
 
 	_libsh_status_one_file() {
-		local label="$1" fpath="$2"
+		local label="$1" fpath="$2" req_hint="${3:-}"
 		local state="not loaded"
 		if [[ "$fpath" == "${LIBSH_HOME}/libsh.bash" ]] || [[ -n "${_LIBSH_LOADED[$fpath]:-}" ]]; then
 			state="loaded"
@@ -1297,13 +1413,25 @@ _libsh_status() {
 		local ver_tag=""
 		[[ -n "$ver" ]] && ver_tag=" v${ver}"
 
+		local origin=""
+		local -a shadows=()
+		if (( full )); then
+			_libsh_resolve_origins origin shadows "$fpath" "$req_hint"
+		fi
+
 		if (( show_doc )) && [[ -n "$_LIBSH_DOC_BRIEF" ]] && (( ! full )); then
 			builtin printf '  %-24s [%-10s]%s  %s  (%s)\n' "$label" "$state" "$ver_tag" "$_LIBSH_DOC_BRIEF" "$fpath"
+		elif (( full )); then
+			builtin printf '  %-24s [%-10s]%s  (%s)  [%s]\n' "$label" "$state" "$ver_tag" "$fpath" "$origin"
 		else
 			builtin printf '  %-24s [%-10s]%s  (%s)\n' "$label" "$state" "$ver_tag" "$fpath"
 		fi
 
 		if (( full )); then
+			local sh_item=""
+			for sh_item in "${shadows[@]}"; do
+				builtin printf '    (shadows %s)\n' "$sh_item"
+			done
 			[[ -n "$_LIBSH_DOC_BRIEF" ]] && builtin printf '    Brief: %s\n' "$_LIBSH_DOC_BRIEF"
 			[[ -n "$_LIBSH_DOC_DESC" ]]  && builtin printf '    Desc:  %s\n' "$_LIBSH_DOC_DESC"
 			if (( ${#_LIBSH_DOC_FUNCS[@]} > 0 )); then
@@ -1323,22 +1451,46 @@ _libsh_status() {
 				builtin printf 'FATAL: libsh status: cannot locate "%s"\n' "$target" >&2
 				return 2
 			fi
-			_libsh_status_one_file "libsh.bash" "$target"
+			_libsh_status_one_file "libsh.bash" "$target" "libsh.bash"
+		elif [[ "$req" == ./* || "$req" == ../* ]]; then
+			if [[ -d "$req" ]]; then
+				mod_dir="$req"
+				[[ "$mod_dir" == -* ]] && mod_dir="./$mod_dir"
+				mod_dir="$(builtin unset CDPATH; builtin cd -P "$mod_dir" 2>/dev/null && builtin printf '%s' "$PWD")" || return 2
+				local -a merged_rels=() merged_files=()
+				_libsh_collect_module_members merged_rels merged_files "$req" "$recurse" 0 "$mod_dir"
+				builtin printf 'Module %s (%s, %d libraries):\n' "$req" "$mod_dir" "${#merged_files[@]}"
+				local i=0 rel_m=""
+				for (( i = 0; i < ${#merged_files[@]}; i++ )); do
+					rel_m="${merged_rels[$i]}"
+					_libsh_status_one_file "${req%/}/${rel_m}" "${merged_files[$i]}" "${req%/}/${rel_m%.*}"
+				done
+			elif [[ -r "$req" ]]; then
+				_libsh_resolve_path target "$req" || return 2
+				_libsh_status_one_file "$req" "$target" "$req"
+			elif [[ "${req##*/}" != *.* && -r "${req}.bash" ]]; then
+				_libsh_resolve_path target "${req}.bash" || return 2
+				_libsh_status_one_file "$req" "$target" "$req"
+			elif [[ "${req##*/}" != *.* && -r "${req}.sh" ]]; then
+				_libsh_resolve_path target "${req}.sh" || return 2
+				_libsh_status_one_file "$req" "$target" "$req"
+			else
+				builtin printf 'FATAL: libsh status: cannot locate "%s"\n' "$req" >&2
+				return 2
+			fi
 		elif _libsh_find_lib target "$req" 1 && [[ ! -d "$target" ]]; then
-			_libsh_status_one_file "$req" "$target"
+			_libsh_status_one_file "$req" "$target" "$req"
 		elif _libsh_find_module_dir mod_dir "$req"; then
-			local -a find_opts=(-maxdepth 1)
-			(( recurse )) && find_opts=()
-			local -a members=()
-			builtin mapfile -d '' -t members < <(
-				command find -L "$mod_dir" "${find_opts[@]}" -type f ! -name '.*' ! -name '_*' \
-					\( -name '*.bash' -o -name '*.sh' \) -print0 | LC_ALL=C command sort -z
-			)
-			builtin printf 'Module %s (%s, %d libraries):\n' "$req" "$mod_dir" "${#members[@]}"
-			local m="" rel_m=""
-			for m in "${members[@]}"; do
-				rel_m="${m#"$mod_dir"/}"
-				_libsh_status_one_file "${req}/${rel_m}" "$m"
+			local -a merged_rels=() merged_files=()
+			local single_dir=""
+			[[ "$req" == /* ]] && single_dir="$mod_dir"
+			_libsh_collect_module_members merged_rels merged_files "$req" "$recurse" 0 "$single_dir"
+
+			builtin printf 'Module %s (%s, %d libraries):\n' "$req" "$mod_dir" "${#merged_files[@]}"
+			local i=0 rel_m=""
+			for (( i = 0; i < ${#merged_files[@]}; i++ )); do
+				rel_m="${merged_rels[$i]}"
+				_libsh_status_one_file "${req}/${rel_m}" "${merged_files[$i]}" "${req}/${rel_m%.*}"
 			done
 		else
 			builtin printf 'FATAL: libsh status: cannot locate "%s" (LIBSH_PATH=%s)\n' \
@@ -1548,19 +1700,21 @@ _libsh_search() {
 	local -a name_filter=(! -name '.*' ! -name '_*')
 	(( include_private )) && name_filter=(! -name '.*')
 
-	local -A seen_rel=()
+	local -A seen_stem=()
+	local -A winner_rel=()
 	local -A winner_canon=()
 	local -A winner_origin=()
 	local -A shadows_map=()
-	local -a ordered_rels=()
+	local -a ordered_stems=()
 
-	local search_dir="" file="" rel_path="" canon="" q="" needle="" matched=0
+	local search_dir="" file="" rel_path="" rel_stem="" canon="" q="" needle="" matched=0
 	for search_dir in "${search_dirs[@]}"; do
 		[[ -z "$search_dir" || ! -d "$search_dir" ]] && continue
 		search_dir="${search_dir%/}"
 
 		while IFS= builtin read -r -d '' file; do
 			rel_path="${file#"$search_dir"/}"
+			rel_stem="${rel_path%.*}"
 
 			if (( ${#queries[@]} > 0 )); then
 				matched=0
@@ -1578,13 +1732,14 @@ _libsh_search() {
 
 			_libsh_resolve_path canon "$file" || continue
 
-			if [[ -z "${seen_rel[$rel_path]:-}" ]]; then
-				seen_rel["$rel_path"]=1
-				winner_canon["$rel_path"]="$canon"
-				winner_origin["$rel_path"]="$search_dir"
-				ordered_rels+=("$rel_path")
-			else
-				shadows_map["$rel_path"]+="${shadows_map[$rel_path]:+$'\n'}${canon}"
+			if [[ -z "${seen_stem[$rel_stem]:-}" ]]; then
+				seen_stem["$rel_stem"]=1
+				winner_rel["$rel_stem"]="$rel_path"
+				winner_canon["$rel_stem"]="$canon"
+				winner_origin["$rel_stem"]="$search_dir"
+				ordered_stems+=("$rel_stem")
+			elif [[ "$canon" != "${winner_canon[$rel_stem]}" ]]; then
+				shadows_map["$rel_stem"]+="${shadows_map[$rel_stem]:+$'\n'}${canon}"
 			fi
 		done < <(
 			command find -L "$search_dir" "${find_opts[@]}" -type f "${name_filter[@]}" \
@@ -1592,24 +1747,25 @@ _libsh_search() {
 		)
 	done
 
-	if (( ${#ordered_rels[@]} == 0 )); then
+	if (( ${#ordered_stems[@]} == 0 )); then
 		(( ${#queries[@]} > 0 )) && return 2
 		(( null_sep )) || builtin printf 'Available libraries (0)\n'
 		return 0
 	fi
 
 	if (( null_sep )); then
-		for rel_path in "${ordered_rels[@]}"; do
-			builtin printf '%s\0' "${winner_canon[$rel_path]}"
+		for rel_stem in "${ordered_stems[@]}"; do
+			builtin printf '%s\0' "${winner_canon[$rel_stem]}"
 		done
 		return 0
 	fi
 
-	builtin printf 'Available libraries (%d):\n' "${#ordered_rels[@]}"
+	builtin printf 'Available libraries (%d):\n' "${#ordered_stems[@]}"
 	local target="" origin="" sh_item=""
-	for rel_path in "${ordered_rels[@]}"; do
-		target="${winner_canon[$rel_path]}"
-		origin="${winner_origin[$rel_path]}"
+	for rel_stem in "${ordered_stems[@]}"; do
+		rel_path="${winner_rel[$rel_stem]}"
+		target="${winner_canon[$rel_stem]}"
+		origin="${winner_origin[$rel_stem]}"
 
 		if (( show_doc || full )); then
 			_libsh_parse_doc "$target" "$full" "$include_private"
@@ -1631,10 +1787,10 @@ _libsh_search() {
 			builtin printf '  %s\n' "$rel_path"
 		fi
 
-		if (( full )) && [[ -n "${shadows_map[$rel_path]:-}" ]]; then
+		if (( full )) && [[ -n "${shadows_map[$rel_stem]:-}" ]]; then
 			while IFS= builtin read -r sh_item; do
 				builtin printf '    (shadows %s)\n' "$sh_item"
-			done <<< "${shadows_map[$rel_path]}"
+			done <<< "${shadows_map[$rel_stem]}"
 		fi
 	done
 }
@@ -1696,6 +1852,22 @@ _libsh_info() {
 			builtin printf 'FATAL: libsh info: cannot locate "%s"\n' "$target" >&2
 			return 2
 		fi
+	elif [[ "$req" == ./* || "$req" == ../* ]]; then
+		if [[ -d "$req" ]]; then
+			target="$req"
+			[[ "$target" == -* ]] && target="./$target"
+			target="$(builtin unset CDPATH; builtin cd -P "$target" 2>/dev/null && builtin printf '%s' "$PWD")" || return 2
+			is_dir=1
+		elif [[ -r "$req" ]]; then
+			_libsh_resolve_path target "$req" || return 2
+		elif [[ "${req##*/}" != *.* && -r "${req}.bash" ]]; then
+			_libsh_resolve_path target "${req}.bash" || return 2
+		elif [[ "${req##*/}" != *.* && -r "${req}.sh" ]]; then
+			_libsh_resolve_path target "${req}.sh" || return 2
+		else
+			builtin printf 'FATAL: libsh info: cannot locate "%s"\n' "$req" >&2
+			return 2
+		fi
 	elif _libsh_find_lib target "$req" 1 && [[ ! -d "$target" ]]; then
 		is_dir=0
 	elif _libsh_find_module_dir target "$req"; then
@@ -1709,21 +1881,16 @@ _libsh_info() {
 	if (( is_dir )); then
 		builtin printf 'Module: %s\n' "$req"
 		builtin printf 'Path:   %s\n' "$target"
-		local -a find_opts=(-maxdepth 1)
-		(( recurse )) && find_opts=()
-		local -a name_filter=(! -name '.*' ! -name '_*')
-		(( include_private )) && name_filter=(! -name '.*')
+		local -a merged_rels=() merged_files=()
+		local single_dir=""
+		(( rel )) || [[ "$req" == /* || "$req" == ./* || "$req" == ../* ]] && single_dir="$target"
+		_libsh_collect_module_members merged_rels merged_files "$req" "$recurse" "$include_private" "$single_dir"
 
-		local -a members=()
-		builtin mapfile -d '' -t members < <(
-			command find -L "$target" "${find_opts[@]}" -type f "${name_filter[@]}" \
-				\( -name '*.bash' -o -name '*.sh' \) -print0 | LC_ALL=C command sort -z
-		)
-
-		builtin printf 'Libraries (%d):\n' "${#members[@]}"
-		local m="" rel_m=""
-		for m in "${members[@]}"; do
-			rel_m="${m#"$target"/}"
+		builtin printf 'Libraries (%d):\n' "${#merged_files[@]}"
+		local i=0 m="" rel_m=""
+		for (( i = 0; i < ${#merged_files[@]}; i++ )); do
+			rel_m="${merged_rels[$i]}"
+			m="${merged_files[$i]}"
 			_libsh_parse_doc "$m" "$full" "$include_private"
 			if (( full )); then
 				builtin printf '  %s\n' "$rel_m"
@@ -1878,11 +2045,11 @@ _libsh_subcmd_help() {
 			builtin printf '%s\n' \
 				"Usage: libsh status [-d|--doc] [-v|--verbose|--full] [-r|--recurse] [library_or_module...]" \
 				"" \
-				"Print LIBSH_* runtime summary, or inspect specific libraries/modules and versions." \
+				"Print LIBSH_* runtime summary, or inspect specific libraries/modules (merged across LIBSH_PATH)." \
 				"" \
 				"Options:" \
 				"  -d, --doc              Show @brief summary line for each target" \
-				"  -v, --verbose, --full  Expand @description and public function names" \
+				"  -v, --verbose, --full  Show LIBSH_PATH origin, shadowed files, @description, and public functions" \
 				"  -r, --recurse          Include nested modules when inspecting a directory" \
 				"  -h, --help, help       Show this subcommand help"
 			;;
@@ -2020,9 +2187,9 @@ _libsh_version() {
 #   | `source` (`.`) | `-r`, `--rel`, `-o` | Load libraries (`.bash` -> `.sh` fallback) or module directories (flat by default, recursive with `-r\|--recurse`, caller-relative with `--rel`, optional with `-o\|--optional\|--if-exists`). |
 #   | `locate` | `-r`, `--rel`, `-f`, `-i`, `-0` | Resolve an asset or module path across `LIBSH_PATH` (flat by default, recursive with `-r\|--recurse`, caller-relative with `--rel`); `-f\|--fuzzy` matches substrings (`-i\|--ignore-case`, `-0\|--null` for `xargs -0`). |
 #   | `search` | `-r`, `-a`, `-d`, `-v`, `-i`, `-0` | Browse available libraries across `LIBSH_PATH` respecting shadow precedence (flat by default, `-r` recursive, `-a\|--all` includes `_*`, `-d\|--doc` shows `@brief`, `-v\|--verbose\|--full` shows shadows & functions). |
-#   | `doc` / `info` | `-r`, `-v`, `-a`, `--rel` | Print zero-fork `shdoc` metadata, `@brief` summary, load state, and function list for `libsh`, a library, or a module directory (`-r\|--recurse` traverses sub-modules, `-v\|--verbose\|--full` expands descriptions and signatures). |
+#   | `doc` / `info` | `-r`, `-v`, `-a`, `--rel` | Print zero-fork `shdoc` metadata, `@brief` summary, load state, and function list for `libsh`, a library, or a module directory merged across `LIBSH_PATH` (`-r\|--recurse` traverses sub-modules, `-v\|--verbose\|--full` expands descriptions and signatures). |
 #   | `list` (`ls`) | `-r`, `-d`, `-v`, `-0` | Inspect loaded files in load order (`.`\|`sourced`), dependency edges (`tree`), or `LIBSH_PATH` origins and shadows (`paths`); accepts multiple subcommands or `all`, optional prefixes, `-d\|--doc`, and `-v\|--verbose\|--full`. |
-#   | `status` | `-d`, `-v`, `-r` | Print `LIBSH_*` runtime summary and loaded counts, or inspect specific libraries/modules (load state, `@version` / `<MOD>_VERSION`, path, and `-d\|--doc` / `-v\|--verbose\|--full` metadata). |
+#   | `status` | `-d`, `-v`, `-r` | Print `LIBSH_*` runtime summary and loaded counts, or inspect specific libraries/modules (load state, `@version` / `<MOD>_VERSION`, path, and `-d\|--doc` / `-v\|--verbose\|--full` origin, shadows & metadata). |
 #   | `guard` | — | Zero-fork include guard placed at top of libraries (`libsh guard && return 0`). |
 #   | `reload` | `--core`, `--all` | Hot-reload core (`--core`\|`libsh`), a single library (`<lib>`), or core followed by all loaded libraries (`--all`), setting `LIBSH_DIRTY=1`. |
 #   | `install` | `--prefix`, `--destdir`, `-f`, `-n` | Install components (`all`, `core`, `zudio`, `fob`) into `--prefix` (default `~/.local`), tracking `.libsh-manifest` and requiring `-f\|--force` on downgrades. |

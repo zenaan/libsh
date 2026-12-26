@@ -16,7 +16,7 @@ SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
     * [lib/audio/faderport.bash](#libaudiofaderportbash) — PreSonus FaderPort Classic V1 hardware control, LEDs, motor fader, and PipeWire USB-MIDI keepalive.
     * [lib/audio/pw.bash](#libaudiopwbash) — Zero-subshell PipeWire & WirePlumber node, port, and metadata helpers.
   * **lib/core/**
-    * [lib/core/msg.bash](#libcoremsgbash) — Stream-aware, theme-adaptive structured diagnostic logging for LibSH.
+    * [lib/core/msg.bash](#libcoremsgbash) — Stream-aware, theme-adaptive structured message output.
     * [lib/core/trap.bash](#libcoretrapbash) — Composable LIFO EXIT cleanup stack with INT/TERM signal forwarding.
     * [lib/core/yaml.bash](#libcoreyamlbash) — Layered YAML-to-Bash compiler and mtime-cached config loader.
   * **lib/shm/**
@@ -41,7 +41,7 @@ Provides hierarchical library and module-directory importing (`libsh source`,
 `libsh source -r|--recurse`), relative sibling loading (`libsh source --rel`,
 `libsh locate --rel`), zero-boilerplate include guards (`libsh guard`),
 circular dependency detection, zero-fork module discovery & shdoc introspection
-(`libsh search`, `libsh doc|info`, `libsh status <target>`), dependency graph
+(`libsh search`, `libsh doc|info`, `libsh status <target> -v`), dependency graph
 inspection (`libsh list [.|sourced|loaded|paths|tree|all] ...`), live module
 reloading (`libsh reload [--core|libsh|<lib>|--all]`), and manifest-tracked
 prefix installation (`libsh install`, `libsh uninstall`).
@@ -67,9 +67,9 @@ up to `--`). Also exposed via the zero-friction `,` alias for `libsh` and `.` al
 | `source` (`.`) | `-r`, `--rel`, `-o` | Load libraries (`.bash` -> `.sh` fallback) or module directories (flat by default, recursive with `-r\|--recurse`, caller-relative with `--rel`, optional with `-o\|--optional\|--if-exists`). |
 | `locate` | `-r`, `--rel`, `-f`, `-i`, `-0` | Resolve an asset or module path across `LIBSH_PATH` (flat by default, recursive with `-r\|--recurse`, caller-relative with `--rel`); `-f\|--fuzzy` matches substrings (`-i\|--ignore-case`, `-0\|--null` for `xargs -0`). |
 | `search` | `-r`, `-a`, `-d`, `-v`, `-i`, `-0` | Browse available libraries across `LIBSH_PATH` respecting shadow precedence (flat by default, `-r` recursive, `-a\|--all` includes `_*`, `-d\|--doc` shows `@brief`, `-v\|--verbose\|--full` shows shadows & functions). |
-| `doc` / `info` | `-r`, `-v`, `-a`, `--rel` | Print zero-fork `shdoc` metadata, `@brief` summary, load state, and function list for `libsh`, a library, or a module directory (`-r\|--recurse` traverses sub-modules, `-v\|--verbose\|--full` expands descriptions and signatures). |
+| `doc` / `info` | `-r`, `-v`, `-a`, `--rel` | Print zero-fork `shdoc` metadata, `@brief` summary, load state, and function list for `libsh`, a library, or a module directory merged across `LIBSH_PATH` (`-r\|--recurse` traverses sub-modules, `-v\|--verbose\|--full` expands descriptions and signatures). |
 | `list` (`ls`) | `-r`, `-d`, `-v`, `-0` | Inspect loaded files in load order (`.`\|`sourced`), dependency edges (`tree`), or `LIBSH_PATH` origins and shadows (`paths`); accepts multiple subcommands or `all`, optional prefixes, `-d\|--doc`, and `-v\|--verbose\|--full`. |
-| `status` | `-d`, `-v`, `-r` | Print `LIBSH_*` runtime summary and loaded counts, or inspect specific libraries/modules (load state, `@version` / `<MOD>_VERSION`, path, and `-d\|--doc` / `-v\|--verbose\|--full` metadata). |
+| `status` | `-d`, `-v`, `-r` | Print `LIBSH_*` runtime summary and loaded counts, or inspect specific libraries/modules (load state, `@version` / `<MOD>_VERSION`, path, and `-d\|--doc` / `-v\|--verbose\|--full` origin, shadows & metadata). |
 | `guard` | — | Zero-fork include guard placed at top of libraries (`libsh guard && return 0`). |
 | `reload` | `--core`, `--all` | Hot-reload core (`--core`\|`libsh`), a single library (`<lib>`), or core followed by all loaded libraries (`--all`), setting `LIBSH_DIRTY=1`. |
 | `install` | `--prefix`, `--destdir`, `-f`, `-n` | Install components (`all`, `core`, `zudio`, `fob`) into `--prefix` (default `~/.local`), tracking `.libsh-manifest` and requiring `-f\|--force` on downgrades. |
@@ -529,7 +529,7 @@ Retrieve the currently active `default.audio.sink` node name from PipeWire metad
 
 ## lib/core/msg.bash
 
-Stream-aware, theme-adaptive structured diagnostic logging for LibSH.
+Stream-aware, theme-adaptive structured message output.
 
 ### Overview
 

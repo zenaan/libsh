@@ -200,3 +200,83 @@ ln -s libsh "$DIR/,"
 * **App bootstrap conventions (`bin/` & `etc/templates/app-script-template.bash`):**
   * **Repo-only dev tools (`bin/check-libsh`, `bin/gen-docs-libsh`):** `unset LIBSH_HOME LIBSH_PATH` and source `. "${_self%/*}/../libsh.bash" && unset _self` so tools never accidentally run against a globally installed LibSH.
   * **Distributable / installable apps (`bin/zudio`, `bin/fob`):** Check `[[ -r "${_self%/*}/../libsh.bash" ]]` first (in-repo / `/opt/libsh`) with `elif [[ -r "${_self%/*}/../share/libsh/libsh.bash" ]]` fallback (using `# shellcheck source=/dev/null` on the FHS branch so `bin/shellcheck` still follows `../libsh.bash`).
+
+---
+
+## 5. `libsh` Subcommand Semantics, Target Resolution & Comparison Matrix
+
+Because `libsh` spans **code execution** (`source`, `reload`), **path resolution** (`locate`), **library discovery** (`search`), **runtime auditing** (`list`/`ls`, `status`), and **metadata introspection** (`doc`/`info`), subtle differences in how targets and flags behave are deliberate and follow consistent rules.
+
+### A. Execution vs. Inspection (Why `source` Differs from `search` / `doc` / `status`)
+* **Execution commands (`libsh source`, `libsh reload`)** resolve **one concrete target** (either the first matching library file or the first matching module directory in `LIBSH_PATH`). When given a module directory (e.g. `, . core`), `source` loads only the files inside that winning directory—it never merges files from lower-priority `LIBSH_PATH` roots, preventing stale or unreferenced files in fallback directories from executing unexpectedly.
+* **Inspection & discovery commands (`libsh search`, `libsh doc`/`info`, `libsh status`)** answer *"what is available to my shell across `LIBSH_PATH`?"*. When inspecting a module directory (`libsh doc core`, `libsh status core -v`), they **merge member libraries across all matching `<dir>/<module>` roots in `LIBSH_PATH`**, letting higher-priority roots override lower-priority stems while still showing non-overridden libraries from lower-priority roots.
+
+---
+
+### B. Target Resolution Rules (`module/lib` vs. Extensions vs. Absolute Paths)
+
+| Target Form | `source` / `reload` | `locate` | `search` | `doc` / `info` & `status` |
+| :--- | :--- | :--- | :--- | :--- |
+| **Extensionless stem**<br>(`core/utils`) | Checks `.bash` then `.sh` across `LIBSH_PATH` (first match wins). With `-v` / `paths`, cross-extension `.sh` shadows are tracked. | Checks exact asset name `core/utils` first, then `core/utils.bash`, then `core/utils.sh` across `LIBSH_PATH`. | Substring filter against relative paths (`*core/utils*`). | Resolves `.bash` then `.sh` across `LIBSH_PATH` (falls back to directory if no file matches). `status -v` reports both same-extension and `.sh` shadows. |
+| **Explicit extension**<br>(`core/utils.bash` or `audio/fob-out.py`) | Checks **only** that exact filename across `LIBSH_PATH` (no `.sh` fallback; `status -v` only reports shadows with that exact extension). | Checks **only** that exact filename across `LIBSH_PATH`. | Substring filter (`*core/utils.bash*`). | Resolves **only** that exact filename across `LIBSH_PATH` (supports non-shell assets like `.py`/`.json` too). |
+| **Module directory**<br>(`core`, `media`) | Sources non-hidden, non-`_` `.bash`/`.sh` files in the **first** matching `<dir>/<mod>` directory (flat by default; recursive with `-r`). | Resolves the **first** matching `<dir>/<mod>` directory path. | Substring filter (`*core*`) across all `LIBSH_PATH` roots. | Merges winning non-hidden, non-`_` `.bash`/`.sh` members across **all** matching `<dir>/<mod>` roots in `LIBSH_PATH` (flat by default; recursive with `-r`). |
+| **Absolute file path**<br>(`/opt/custom/foo.bash`) | Bypasses `LIBSH_PATH` search and loads `/opt/custom/foo.bash` directly. | Bypasses `LIBSH_PATH` search and canonicalizes `/opt/custom/foo.bash`. | Not applicable (`search` scans `LIBSH_PATH` roots). | Inspects the file directly. If the path lies inside a `LIBSH_PATH` root, `status -v` still resolves its `[<origin>]` and `(shadows ...)`; otherwise origin is `[<direct>]`. |
+| **Absolute directory path**<br>(`/opt/custom/mod`) | Loads files inside `/opt/custom/mod` directly (flat or `-r`). | Resolves canonical path of `/opt/custom/mod`. | Not applicable. | Inspects members directly inside `/opt/custom/mod` without merging `LIBSH_PATH`. |
+| **Core keyword**<br>(`libsh` or `libsh.bash`) | `reload libsh` reloads `$LIBSH_HOME/libsh.bash` in-place (not used with `source`). | Resolves via `LIBSH_PATH` unless `$LIBSH_HOME` is on `LIBSH_PATH`. | Not in `LIBSH_PATH` by default. | Special-cased to inspect `$LIBSH_HOME/libsh.bash` directly (load state, `$LIBSH_VERSION`, `shdoc` functions). |
+
+> **`.bash` vs. `.sh` Collision Rule:** Within any single `LIBSH_PATH` root or across roots, `.bash` always takes precedence over `.sh`. If both `foo.bash` and `foo.sh` are sourced in the same shell (e.g. `, . foo` followed by `, . foo.sh`), `libsh` emits `WARN: libsh skipping ".../foo.sh" (already satisfied by ".../foo.bash")` and skips re-sourcing.
+
+---
+
+### C. Shared Flag Semantics (`-r`, `--rel`, `-v`, `-d`, `-a`, `-0`)
+
+Flags are **position-independent** across all subcommands before `--`:
+
+* **`-r` | `--recurse` (Flat by default everywhere):**
+  * `source -r <dir>`: Recursively sources subdirectories under `<dir>` (without `-r`, only top-level files in `<dir>` are sourced). Fails with exit code `2` if `<dir>` is a file rather than a directory.
+  * `locate -r <name>` / `locate -r -f <substr>`: Searches subdirectories under each `LIBSH_PATH` root (without `-r`, `locate -f` only checks `-maxdepth 1`).
+  * `search -r`: Traverses nested subdirectories across `LIBSH_PATH` (without `-r`, `search` lists only top-level libraries in each root).
+  * `list -r` (`ls -r`): Includes loaded libraries nested `>1` level deep relative to `LIBSH_PATH` (or relative to an optional `<prefix>` filter).
+  * `doc -r` / `status -r <dir>`: Traverses nested subdirectories when inspecting a module directory.
+* **`--rel` (Caller-relative resolution—scripts/libraries only):**
+  * Available on `source --rel`, `locate --rel`, and `doc`/`info --rel`.
+  * Resolves targets relative to `${BASH_SOURCE[0]}` of the calling library (skipping `libsh.bash` itself), bypassing `LIBSH_PATH`.
+  * Exits with code `1` if invoked from an interactive shell (`<main>`).
+* **`-v` | `--verbose` | `--full` (Origin, Shadows & Expanded Metadata):**
+  * `status <target> -v`: Shows the winning `LIBSH_PATH` root `[<origin>]`, indented `(shadows <path>)` lines for every lower-priority (or same-root `.sh`) override, `@brief`, `@description`, and public function names.
+  * `search -v`: Shows `[<origin>]`, `(shadows <path>)` lines, `@brief`, `@description`, and function names for every matching library.
+  * `list loaded -v`: Expands `@brief`, `@description`, and public function names for loaded libraries (use `list paths` to see `[<origin>]` and `(shadows <path>)`).
+  * `doc <target> -v`: Expands `@description` and full per-function `@arg` / `@stdout` / `@stderr` / `@exitcode` blocks.
+* **`-d` | `--doc`:** Attaches the single-line `@brief` summary in `search -d`, `list -d`, and `status -d`.
+* **`-a` | `--all`:** Includes private underscore-prefixed files (`_helper.bash`) and functions (`_fn`) in `search -a` and `doc -a` (ignored by directory `source`, which always skips `_*` files so internal helpers must be loaded explicitly with `source --rel _helper`).
+* **`-0` | `--null`:** Emits NUL-delimited canonical paths (`mapfile -d ''` / `xargs -0`) in `locate -0`, `search -0`, and `list -0 loaded`. Cannot be combined with `-d` or `-v`.
+
+---
+
+### D. Practical Side-by-Side Examples
+
+```bash
+# Suppose LIBSH_PATH="HOME/dev/my-mods:LIBSH_HOME/lib"
+# where ~/dev/my-mods/core/utils.bash overrides \$LIBSH_HOME/lib/core/utils.bash,
+# and ~/dev/my-mods/core/posix-only.bash overrides \$LIBSH_HOME/lib/core/posix-only.sh:
+
+# 1. What will `, . core/utils` actually execute, and what does it shadow?
+, status core/utils -v
+# ->   core/utils               [not loaded]  (/home/me/dev/my-mods/core/utils.bash)  [/home/me/dev/my-mods]
+# ->     (shadows /home/me/.local/share/libsh/lib/core/utils.bash)
+
+# 2. Check cross-extension shadow (.bash winning over .sh in a lower root):
+, status core/posix-only -v
+# ->   core/posix-only          [not loaded]  (/home/me/dev/my-mods/core/posix-only.bash)  [/home/me/dev/my-mods]
+# ->     (shadows /home/me/.local/share/libsh/lib/core/posix-only.sh)
+
+# 3. Inspect a merged module directory across LIBSH_PATH vs. sourcing it:
+, status core -v          # Lists merged members across BOTH roots (utils.bash, posix-only.bash, msg.bash, ...)
+, doc core                # Lists merged members with @brief summaries
+, . core                  # Sources ONLY files inside the winning ~/dev/my-mods/core/ directory
+
+# 4. Inspect what is already loaded in the current shell:
+, ls . -d                 # Chronological load order + @brief
+, ls paths                # LIBSH_PATH priority list + [origin] + (shadows ...) for loaded files
+, ls tree                 # Caller -> target dependency edges
+, ls all                  # All three sections in one pass

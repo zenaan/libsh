@@ -852,6 +852,12 @@ out_doc_dir_v="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh doc core -v')"
 assert_contains "28q. libsh doc <dir> -v expands member @description" "Desc:  Longer description explaining documented.bash behavior." "$out_doc_dir_v"
 assert_contains "28r. libsh doc <dir> -v expands member public functions" "Funcs: doc_greet" "$out_doc_dir_v"
 
+out_doc_merge="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh doc core')"
+assert_contains "28s. libsh doc <dir> merges libraries from lower-priority LIBSH_PATH roots" \
+	"documented.bash" "$out_doc_merge"
+assert_contains "28t. libsh doc <dir> includes overridden libraries from higher-priority root" \
+	"utils.bash" "$out_doc_merge"
+
 # ---------------------------------------------------------------------------
 # Test 29: Module & library discovery across LIBSH_PATH (`libsh search`)
 # ---------------------------------------------------------------------------
@@ -933,6 +939,32 @@ assert_contains "31c. libsh status -d displays @brief summary" "Versioned librar
 out_st_loaded="$(LIBSH_HOME="$SANDBOX/proj" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , . core/versioned; libsh status core/versioned -v')"
 assert_contains "31d. libsh status reports loaded state after sourcing" "[loaded    ]" "$out_st_loaded"
 assert_contains "31e. libsh status -v prints public function names" "Funcs: ver_fn" "$out_st_loaded"
+
+# Cross-extension shadow (.bash in higher-priority root shadows .sh in lower-priority root)
+cat > "$SANDBOX/ext_lib/core/posix-only.bash" <<'EOF'
+libsh guard && return 0
+posix_fn() { printf 'ext-bash-override'; }
+EOF
+
+out_st_ext="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , . core/posix-only; libsh status core/posix-only -v')"
+assert_contains "31f. libsh status -v shows winning root" "[$SANDBOX/ext_lib]" "$out_st_ext"
+assert_contains "31g. libsh status -v detects cross-extension .sh shadow" "(shadows $SANDBOX/proj/lib/core/posix-only.sh)" "$out_st_ext"
+
+out_srch_ext="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh search posix-only -r -v')"
+assert_contains "31h. libsh search -v detects cross-extension .sh shadow" "(shadows $SANDBOX/proj/lib/core/posix-only.sh)" "$out_srch_ext"
+
+out_paths_ext="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , . core/posix-only; libsh list paths')"
+assert_contains "31i. libsh list paths detects cross-extension .sh shadow" "(shadows $SANDBOX/proj/lib/core/posix-only.sh)" "$out_paths_ext"
+
+out_st_dir_ext="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh status core -v')"
+assert_contains "31j. libsh status <dir> -v detects cross-extension .sh shadow" \
+	"(shadows $SANDBOX/proj/lib/core/posix-only.sh)" "$out_st_dir_ext"
+
+out_st_dir_merge="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh status core -v')"
+assert_contains "31k. libsh status <dir> includes overridden library from higher-priority root" \
+	"core/utils.bash" "$out_st_dir_merge"
+assert_contains "31l. libsh status <dir> merges non-overridden libraries from lower-priority roots" \
+	"core/msg.bash" "$out_st_dir_merge"
 
 # ---------------------------------------------------------------------------
 test_summary
