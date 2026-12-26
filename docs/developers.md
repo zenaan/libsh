@@ -250,8 +250,9 @@ Flags are **position-independent** across all subcommands before `--`:
   * `list loaded -v`: Expands `@brief`, `@description`, and public function names for loaded libraries (use `list paths` to see `[<origin>]` and `(shadows <path>)`).
   * `doc <target> -v`: Expands `@description` and full per-function `@arg` / `@stdout` / `@stderr` / `@exitcode` blocks.
 * **`-d` | `--doc`:** Attaches the single-line `@brief` summary in `search -d`, `list -d`, and `status -d`.
-* **`-a` | `--all`:** Includes private underscore-prefixed files (`_helper.bash`) and functions (`_fn`) in `search -a` and `doc -a` (ignored by directory `source`, which always skips `_*` files so internal helpers must be loaded explicitly with `source --rel _helper`).
-* **`-0` | `--null`:** Emits NUL-delimited canonical paths (`mapfile -d ''` / `xargs -0`) in `locate -0`, `search -0`, and `list -0 loaded`. Cannot be combined with `-d` or `-v`.
+* **`-a` | `--all`:** Includes private underscore-prefixed files (`_helper.bash`) and functions (`_fn`) in `search -a`, `doc -a`, and `status -a` (ignored by directory `source`, which always skips `_*` files so internal helpers must be loaded explicitly with `source --rel _helper`).
+* **`-A` | `--assets`:** Includes non-shell assets (such as `.py` workers, `.json` configs, or `.md` files) alongside `.bash`/`.sh` libraries in `search -A`, `doc <dir> -A`, and `status <dir> -A`.
+* **`-0` | `--null`:** Emits NUL-delimited canonical paths (`mapfile -d ''` / `xargs -0`) in `locate -0`, `search -0`, `list -0 loaded`, `status -0 <target>`, and `doc -0 <target>`. Cannot be combined with `-d` or `-v`.
 * **`-E` | `--regex` (POSIX Extended Regular Expressions):** Available on `search -E` and `locate -E` (implies pattern scanning on `locate`, so `-f` is optional). Matches queries using Bash's native `=~` ERE engine, validates pattern syntax up front (exiting `1` on invalid regex), and honors `-i` | `--ignore-case` without leaking `shopt nocasematch`.
 
 ---

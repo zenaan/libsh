@@ -2214,33 +2214,49 @@ _libsh_subcmd_help() {
 			;;
 		search)
 			builtin printf '%s\n' \
-				"Usage: libsh search [-r|--recurse] [-a|--all] [-d|--doc] [-v|--verbose|--full] [-E|--regex] [-i|--ignore-case] [-0|--null] [query...]" \
+				"Usage: libsh search [-r|--recurse] [-a|--all] [-A|--assets] [-d|--doc] [-v|--verbose|--full] [-E|--regex] [-i|--ignore-case] [-0|--null] [query...]" \
 				"" \
-				"Browse available libraries across LIBSH_PATH respecting shadow precedence." \
+				"Browse available libraries (and top-level modules in flat mode) across LIBSH_PATH respecting shadow precedence." \
 				"" \
 				"Options:" \
 				"  -r, --recurse          Search subdirectories recursively (flat by default)" \
-				"  -a, --all              Include private underscore-prefixed (_*) files" \
-				"  -A, --assets           Include non-shell assets (fob-out.py, _settings.json, etc.)" \
-				"  -d, --doc              Show @brief summary line for each library" \
+				"  -a, --all              Include private underscore-prefixed (_*) files and directories" \
+				"  -A, --assets           Include non-shell assets alongside libraries" \
+				"  -d, --doc              Show @brief summary line for each library or allow-listed text asset" \
 				"  -v, --verbose, --full  Show LIBSH_PATH origin, shadowed files, @description, and functions" \
 				"  -E, --regex            Match queries as POSIX extended regular expressions" \
-				"  -i, --ignore-case      Case-insensitive substring filtering" \
+				"  -i, --ignore-case      Case-insensitive substring or regex matching" \
 				"  -0, --null             Emit NUL-delimited canonical paths" \
 				"  -h, --help, help       Show this subcommand help"
 			;;
 		doc|info)
 			builtin printf '%s\n' \
-				"Usage: libsh doc|info [-r|--recurse] [-v|--verbose|--full] [-a|--all] [--rel] <module_or_lib>" \
+				"Usage: libsh doc|info [-r|--recurse] [-v|--verbose|--full] [-a|--all] [-A|--assets] [-0|--null] [--rel] <module_or_lib_or_asset>" \
 				"" \
-				"Print zero-fork shdoc metadata, load state, and function signatures." \
+				"Print zero-fork shdoc metadata, load/asset state, and function signatures." \
 				"" \
 				"Options:" \
 				"  -r, --recurse          Include nested subdirectories when inspecting a module directory" \
 				"  -v, --verbose, --full  Expand @description and function signatures/listings" \
 				"  -a, --all              Include private underscore-prefixed (_*) functions/files" \
+				"  -A, --assets           Include non-shell assets when inspecting a module directory" \
+				"  -0, --null             Emit NUL-delimited canonical file/member paths" \
 				"      --rel              Resolve target relative to the calling file's directory" \
-				"  -A, --assets           Include non-shell assets (fob-out.py, _settings.json, etc.)" \
+				"  -h, --help, help       Show this subcommand help"
+			;;
+		status)
+			builtin printf '%s\n' \
+				"Usage: libsh status [-d|--doc] [-v|--verbose|--full] [-r|--recurse] [-a|--all] [-A|--assets] [-0|--null] [library_or_module_or_asset...]" \
+				"" \
+				"Print LIBSH_* runtime summary, or inspect specific libraries/modules/assets (merged across LIBSH_PATH)." \
+				"" \
+				"Options:" \
+				"  -d, --doc              Show @brief summary line for each target" \
+				"  -v, --verbose, --full  Show LIBSH_PATH origin, shadowed files, @description, and public functions" \
+				"  -r, --recurse          Include nested modules when inspecting a directory" \
+				"  -a, --all              Include private underscore-prefixed (_*) files and functions" \
+				"  -A, --assets           Include non-shell assets when inspecting a module directory" \
+				"  -0, --null             Emit NUL-delimited canonical file/member paths" \
 				"  -h, --help, help       Show this subcommand help"
 			;;
 		list|ls)
@@ -2260,20 +2276,6 @@ _libsh_subcmd_help() {
 				"  -d, --doc              Show @brief summary line for each loaded library" \
 				"  -v, --verbose, --full  Expand @description and public function names" \
 				"  -0, --null             Emit NUL-delimited paths (loaded only)" \
-				"  -h, --help, help       Show this subcommand help"
-			;;
-		status)
-			builtin printf '%s\n' \
-				"Usage: libsh status [-d|--doc] [-v|--verbose|--full] [-r|--recurse] [library_or_module...]" \
-				"" \
-				"Print LIBSH_* runtime summary, or inspect specific modules or libraries (merged across LIBSH_PATH)." \
-				"" \
-				"Options:" \
-				"  -d, --doc              Show @brief summary line for each target" \
-				"  -v, --verbose, --full  Show LIBSH_PATH origin, shadowed files, @description, and public functions" \
-				"  -r, --recurse          Include nested modules when inspecting a directory" \
-				"  -a, --all              Include private underscore-prefixed (_*) files" \
-				"  -A, --assets           Include non-shell assets (fob-out.py, _settings.json, etc.)" \
 				"  -h, --help, help       Show this subcommand help"
 			;;
 		guard)
@@ -2504,10 +2506,10 @@ _libsh_version() {
 #   | :--- | :--- | :--- |
 #   | `source` (`.`) | `-r`, `--rel`, `-o` | Load libraries (`.bash` -> `.sh` fallback) or module directories (flat by default, recursive with `-r\|--recurse`, caller-relative with `--rel`, optional with `-o\|--optional\|--if-exists`). |
 #   | `locate` | `-r`, `--rel`, `-f`, `-E`, `-i`, `-0` | Resolve an asset, module or library path across `LIBSH_PATH` (flat by default, recursive with `-r\|--recurse`, caller-relative with `--rel`); `-f\|--fuzzy` matches literal substrings, `-E\|--regex` matches POSIX ERE, `-i\|--ignore-case`, and `-0\|--null` for `xargs -0`. |
-#   | `search` | `-r`, `-a`, `-d`, `-v`, `-E`, `-i`, `-0` | Browse available libraries, modules and top-level modules in flat mode, across `LIBSH_PATH` respecting shadow precedence (flat by default, `-r` recursive, `-a\|--all` includes `_*`, `-d\|--doc` shows `@brief`, `-v\|--verbose\|--full` shows shadows & functions, `-E\|--regex` POSIX ERE). |
+#   | `search` | `-r`, `-a`, `-A`, `-d`, `-v`, `-E`, `-i`, `-0` | Browse available libraries (and top-level modules in flat mode) across `LIBSH_PATH` respecting shadow precedence (`-r` recursive, `-a\|--all` includes `_*`, `-A\|--assets` includes non-shell assets, `-d\|--doc` shows `@brief`, `-v\|--verbose\|--full` shows shadows & functions, `-E\|--regex` POSIX ERE, `-0\|--null` NUL-delimited). |
+#   | `doc` / `info` | `-r`, `-v`, `-a`, `-A`, `-0`, `--rel` | Print zero-fork `shdoc` metadata, `@brief` summary, load/asset state, and function list for `libsh`, a library, an allow-listed text asset (`etc/scannable-exts.conf`), or a module directory merged across `LIBSH_PATH` (`-r\|--recurse` traverses sub-modules, `-v\|--verbose\|--full` expands descriptions and signatures, `-a\|--all` includes `_*`, `-A\|--assets` includes assets, `-0\|--null` NUL-delimited). |
 #   | `list` (`ls`) | `-r`, `-d`, `-v`, `-0` | Inspect loaded files in load order (`.`\|`sourced`), dependency edges (`tree`), or `LIBSH_PATH` origins and shadows (`paths`); accepts multiple subcommands or `all`, optional prefixes, `-d\|--doc`, and `-v\|--verbose\|--full`. |
-#   | `doc` / `info` | `-r`, `-v`, `-a`, `--rel` | Print zero-fork `shdoc` metadata, `@brief` summary, load/asset state, and function list for `libsh`, a library, an allow-listed text asset (`etc/scannable-exts.conf`), or a module directory merged across `LIBSH_PATH` (`-r\|--recurse` traverses sub-modules, `-v\|--verbose\|--full` expands descriptions and signatures). |
-#   | `status` | `-d`, `-v`, `-r` | Print `LIBSH_*` runtime summary and loaded counts, or inspect specific libraries/modules/assets (load or `[asset]` state, `@version` / `<MOD>_VERSION`, path, and `-d\|--doc` / `-v\|--verbose\|--full` origin, shadows & metadata). |
+#   | `status` | `-d`, `-v`, `-r`, `-a`, `-A`, `-0` | Print `LIBSH_*` runtime summary and loaded counts, or inspect specific libraries/modules/assets (load or `[asset]` state, `@version` / `<MOD>_VERSION`, path, `-d\|--doc` / `-v\|--verbose\|--full` origin, shadows & metadata, `-a\|--all`, `-A\|--assets`, `-0\|--null`). |
 #   | `guard` | — | Zero-fork include guard placed at top of libraries (`libsh guard && return 0`). |
 #   | `reload` | `--core`, `--all` | Hot-reload core (`--core`\|`libsh`), a single library (`<lib>`), or core followed by all loaded libraries (`--all`), setting `LIBSH_DIRTY=1`. |
 #   | `install` | `--prefix`, `--destdir`, `-f`, `-n` | Install components (`all`, `core`, `zudio`, `fob`) into `--prefix` (default `~/.local`), tracking `.libsh-manifest` (including `etc/scannable-exts.conf`) and requiring `-f\|--force` on downgrades. |
@@ -2539,7 +2541,7 @@ _libsh_version() {
 #   , min-version 99.0 || echo "Minimum version 99.0 failed!"
 #
 # @arg $1 string Subcommand: `source` (`.`), `locate`, `search`, `doc` (`info`), `guard`, `reload`, `list` (`ls`), `install`, `uninstall`, `env`, `status`, `help`, `man`, or `version` (`min-version`, `--version`, `-V`).
-# @arg $@ any Subcommand flags (`-r|--recurse`, `--rel`, `-o|--optional|--if-exists`, `-f|--fuzzy`, `-E|--regex`, `-i|--ignore-case`, `-a|--all`, `-d|--doc`, `-v|--verbose|--full`, `-0|--null`, `--min`, `--core`, `--all`, `--prefix`, `--destdir`, `-f|--force`, `-n|--dry-run`, `-q|--quiet`, `--help`, `--version`) and target arguments.
+# @arg $@ any Subcommand flags (`-r|--recurse`, `--rel`, `-o|--optional|--if-exists`, `-f|--fuzzy`, `-E|--regex`, `-i|--ignore-case`, `-a|--all`, `-A|--assets`, `-d|--doc`, `-v|--verbose|--full`, `-0|--null`, `--min`, `--core`, `--all`, `--prefix`, `--destdir`, `-f|--force`, `-n|--dry-run`, `-q|--quiet`, `--help`, `--version`) and target arguments.
 #
 # @stdout Canonical file path for `locate`, library & function metadata for `doc`/`info`/`search`/`status`, version string for `version`, dependency output for `list`, runtime summary for `status`, `KEY=VALUE` pairs for `env`, or install/uninstall summary.
 # @stderr Usage hints, missing-library diagnostics, downgrade refusal errors, `libsh-env` redirect warnings, or circular dependency chains on error.
