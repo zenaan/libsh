@@ -193,7 +193,7 @@ libsh-env status
 | **`source` (`.`)** | `-r`, `--rel`, `-o` | Load libraries (`.bash` -> `.sh` fallback) or module directories (flat by default, `-r\|--recurse` recursive, `--rel` caller-relative, `-o\|--optional` skip missing). |
 | **`locate`** | `-r`, `--rel`, `-f`, `-E`, `-i`, `-0` | Resolve an asset, module, or library path across `LIBSH_PATH` (flat by default, `-r\|--recurse`, `--rel`); `-f\|--fuzzy` matches literal substrings, `-E\|--regex` matches POSIX ERE (`-i` ignore-case, `-0` NUL-delimited). |
 | **`search`** | `-r`, `-a`, `-A`, `-d`, `-v`, `-E`, `-i`, `-0` | Browse available libraries (and top-level modules in flat mode) across `LIBSH_PATH` respecting shadow precedence (`-r` recursive, `-a\|--all` includes `_*`, `-A\|--assets` includes non-shell assets, `-d\|--doc` `@brief`, `-v\|--verbose\|--full` shadows & functions, `-E\|--regex` POSIX ERE, `-0\|--null` NUL-delimited). |
-| **`doc` / `info`** | `-r`, `-v`, `-a`, `-A`, `-0`, `--rel` | Print zero-fork `shdoc` metadata, `@brief` summary, load/asset state, and function list for `libsh`, a library, an allow-listed text asset (`etc/scannable-exts.conf`), or a module directory merged across `LIBSH_PATH` (`-r\|--recurse` traverses sub-modules, `-v\|--verbose\|--full` expands descriptions and signatures, `-a\|--all` includes `_*`, `-A\|--assets` includes assets, `-0\|--null` NUL-delimited). |
+| **`doc` (`info`)** | `-r`, `-v`, `-a`, `-A`, `-0`, `--rel` | Print zero-fork `shdoc` metadata, `@brief` summary, load/asset state, and function list for `libsh`, a library, an allow-listed text asset (`etc/scannable-exts.conf`), or a module directory merged across `LIBSH_PATH` (`-r\|--recurse` traverses sub-modules, `-v\|--verbose\|--full` expands descriptions and signatures, `-a\|--all` includes `_*`, `-A\|--assets` includes assets, `-0\|--null` NUL-delimited). |
 | **`list` (`ls`)** | `-r`, `-d`, `-v`, `-0` | Inspect loaded files (`.`\|`sourced`), dependency edges (`tree`), or `LIBSH_PATH` origins and shadows (`paths`), or `all` (`-d\|--doc` `@brief`, `-v\|--verbose\|--full` expanded). |
 | **`status`** | `-d`, `-v`, `-r`, `-a`, `-A`, `-0` | Print `LIBSH_*` runtime summary, or inspect specific libraries/modules/assets (load or `[asset]` state, `@version` / `<MOD>_VERSION`, path, `-d\|--doc` / `-v\|--verbose\|--full` origin, shadows & metadata, `-a\|--all`, `-A\|--assets`, `-0\|--null`). |
 | **`guard`** | — | Zero-fork include guard placed at the top of libraries (`libsh guard && return 0`). |
@@ -264,14 +264,14 @@ For executables shipped inside LibSH (`{libsh_dir/}bin/<app>`) or installed into
 #!/usr/bin/env bash
 set -euo pipefail
 
-_self="\${BASH_SOURCE[0]}"
-[[ -L "\(_self" ]] && _self="\)(command readlink -f -- "\$_self")"
-[[ "\(_self" != */* ]] && _self="./\)_self"
-if [[ -r "\${_self%/*}/../libsh.bash" ]]; then
-	. "\${_self%/*}/../libsh.bash"
-elif [[ -r "\${_self%/*}/../share/libsh/libsh.bash" ]]; then
+_self="${BASH_SOURCE[0]}"
+[[ -L "$_self" ]] && _self="$(command readlink -f -- "$_self")"
+[[ "$_self" != */* ]] && _self="./$_self"
+if [[ -r "${_self%/*}/../libsh.bash" ]]; then
+	. "${_self%/*}/../libsh.bash"
+elif [[ -r "${_self%/*}/../share/libsh/libsh.bash" ]]; then
 	# shellcheck source=/dev/null
-	. "\${_self%/*}/../share/libsh/libsh.bash"
+	. "${_self%/*}/../share/libsh/libsh.bash"
 else
 	printf 'FATAL: unable to locate libsh.bash\n' >&2
 	exit 1
