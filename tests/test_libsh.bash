@@ -832,10 +832,15 @@ cat > "$SANDBOX/proj/lib/core/documented.bash" <<'EOF'
 # @file core/documented.bash
 # @brief Documented test library for introspection.
 # @description Longer description explaining documented.bash behavior.
+# @example
+#   libsh source core/documented
+#   doc_greet "LibSH"
 
 libsh guard && return 0
 
 # @description Public greeting helper.
+# @example
+#   doc_greet "LibSH"
 # @arg $1 string Target name.
 # @stdout Formatted greeting line.
 # @exitcode 0 Always succeeds.
@@ -880,7 +885,7 @@ out_doc_media_rec="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh doc media 
 assert_contains "28p. libsh doc <dir> -r traverses nested sub-modules recursively" "audio/dsp/eq.bash" "$out_doc_media_rec"
 
 out_doc_dir_v="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh doc core -v')"
-assert_contains "28q. libsh doc <dir> -v expands member @description" "Desc:  Longer description explaining documented.bash behavior." "$out_doc_dir_v"
+assert_contains "28q. libsh doc <dir> -v expands member @description" "Desc:   Longer description explaining documented.bash behavior." "$out_doc_dir_v"
 assert_contains "28r. libsh doc <dir> -v expands member public functions" "Funcs: doc_greet" "$out_doc_dir_v"
 
 out_doc_merge="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh doc core')"
@@ -939,6 +944,14 @@ out_doc_nul="$(bash -c '
 	printf "N=%d|first=%s\n" "${#items[@]}" "${items[0]##*/}"
 ')"
 assert_contains "28z. libsh doc <dir> -0 emits NUL-delimited canonical member paths" "N=" "$out_doc_nul"
+
+out_doc_ex="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh doc core/documented -v')"
+assert_contains "28aa. libsh doc -v renders file-level @example block" \
+	"Example:" "$out_doc_ex"
+assert_contains "28ab. libsh doc -v renders function-level @example block" \
+	"    example:" "$out_doc_ex"
+assert_contains "28ac. libsh doc -v preserves indented example code" \
+	"      doc_greet \"LibSH\"" "$out_doc_ex"
 
 # ---------------------------------------------------------------------------
 # Test 29: Module, asset & library discovery across LIBSH_PATH (`libsh search`)

@@ -1901,11 +1901,13 @@ _libsh_status() {
 #   _LIBSH_DOC_VERSION:     @version either <FILE>_VERSION or <MOD>_VERSION
 #   _LIBSH_DOC_BRIEF:       @brief one-liner
 #   _LIBSH_DOC_DESC:        @description block
+#   _LIBSH_DOC_EXAMPLE:     @example block
 #   _LIBSH_DOC_FUNCS:       ordered list of discovered function names
 #   _LIBSH_DOC_FUNC_DESC:   fn -> @description
 #   _LIBSH_DOC_FUNC_ARGS:   fn -> newline-separated @arg lines
 #   _LIBSH_DOC_FUNC_OUT:    fn -> @stdout / @stderr lines
 #   _LIBSH_DOC_FUNC_EXIT:   fn -> newline-separated @exitcode lines
+#   _LIBSH_DOC_FUNC_EXAMPLE:   fn -> @example
 _libsh_parse_doc() {
 	local file="$1"
 	local full="${2:-0}"
@@ -1914,13 +1916,15 @@ _libsh_parse_doc() {
 	_LIBSH_DOC_FILE=""
 	_LIBSH_DOC_BRIEF=""
 	_LIBSH_DOC_DESC=""
+	_LIBSH_DOC_EXAMPLE=""
 	_LIBSH_DOC_VERSION=""
 	_LIBSH_DOC_FUNCS=()
-	unset _LIBSH_DOC_FUNC_DESC _LIBSH_DOC_FUNC_ARGS _LIBSH_DOC_FUNC_OUT _LIBSH_DOC_FUNC_EXIT
+	unset _LIBSH_DOC_FUNC_DESC _LIBSH_DOC_FUNC_ARGS _LIBSH_DOC_FUNC_OUT _LIBSH_DOC_FUNC_EXIT _LIBSH_DOC_FUNC_EXAMPLE
 	declare -gA _LIBSH_DOC_FUNC_DESC=()
 	declare -gA _LIBSH_DOC_FUNC_ARGS=()
 	declare -gA _LIBSH_DOC_FUNC_OUT=()
 	declare -gA _LIBSH_DOC_FUNC_EXIT=()
+	declare -gA _LIBSH_DOC_FUNC_EXAMPLE=()
 
 	[[ -r "$file" ]] || return 1
 	_LIBSH_DOC_FILE="${file##*/}"
@@ -1933,7 +1937,7 @@ _libsh_parse_doc() {
 
 	local line="" stripped="" rest="" cur_tag=""
 	local in_header=1
-	local buf_desc="" buf_args="" buf_out="" buf_exit="" buf_tag=""
+	local buf_desc="" buf_args="" buf_out="" buf_exit="" buf_ex="" buf_tag=""
 	local fn_name=""
 
 	while IFS= builtin read -r line || [[ -n "$line" ]]; do
@@ -1962,6 +1966,14 @@ _libsh_parse_doc() {
 					@description)
 						cur_tag="desc"
 						;;
+					@example\ *)
+						rest="${stripped#@example }"
+						_LIBSH_DOC_EXAMPLE+="${_LIBSH_DOC_EXAMPLE:+$'\n'}${rest}"
+						cur_tag="example"
+						;;
+					@example)
+						cur_tag="example"
+						;;
 					@version\ *)
 						_LIBSH_DOC_VERSION="${stripped#@version }"
 						cur_tag=""
@@ -1970,11 +1982,19 @@ _libsh_parse_doc() {
 						cur_tag=""
 						;;
 					*)
-						stripped="${stripped#"${stripped%%[![:space:]]*}"}"
-						if [[ "$cur_tag" == "desc" && -n "$stripped" ]]; then
-							_LIBSH_DOC_DESC+="${_LIBSH_DOC_DESC:+ }${stripped}"
-						elif [[ "$cur_tag" == "brief" && -n "$stripped" ]]; then
-							_LIBSH_DOC_BRIEF+="${_LIBSH_DOC_BRIEF:+ }${stripped}"
+						if [[ "$cur_tag" == "example" ]]; then
+							# Strip standard 2-space shdoc example indent if present
+							[[ "$stripped" == "  "* ]] && stripped="${stripped#  }"
+							if [[ -n "$stripped" || -n "$_LIBSH_DOC_EXAMPLE" ]]; then
+								_LIBSH_DOC_EXAMPLE+="${_LIBSH_DOC_EXAMPLE:+$'\n'}${stripped}"
+							fi
+						else
+							stripped="${stripped#"${stripped%%[![:space:]]*}"}"
+							if [[ "$cur_tag" == "desc" && -n "$stripped" ]]; then
+								_LIBSH_DOC_DESC+="${_LIBSH_DOC_DESC:+ }${stripped}"
+							elif [[ "$cur_tag" == "brief" && -n "$stripped" ]]; then
+								_LIBSH_DOC_BRIEF+="${_LIBSH_DOC_BRIEF:+ }${stripped}"
+							fi
 						fi
 						;;
 				esac
@@ -1987,6 +2007,14 @@ _libsh_parse_doc() {
 						;;
 					@description)
 						buf_tag="desc"
+						;;
+					@example\ *)
+						rest="${stripped#@example }"
+						buf_ex+="${buf_ex:+$'\n'}${rest}"
+						buf_tag="example"
+						;;
+					@example)
+						buf_tag="example"
 						;;
 					@arg\ *)
 						rest="${stripped#@arg }"
@@ -2012,9 +2040,16 @@ _libsh_parse_doc() {
 						buf_tag=""
 						;;
 					*)
-						stripped="${stripped#"${stripped%%[![:space:]]*}"}"
-						if [[ "$buf_tag" == "desc" && -n "$stripped" ]]; then
-							buf_desc+="${buf_desc:+ }${stripped}"
+						if [[ "$buf_tag" == "example" ]]; then
+							[[ "$stripped" == "  "* ]] && stripped="${stripped#  }"
+							if [[ -n "$stripped" || -n "$buf_ex" ]]; then
+								buf_ex+="${buf_ex:+$'\n'}${stripped}"
+							fi
+						else
+							stripped="${stripped#"${stripped%%[![:space:]]*}"}"
+							if [[ "$buf_tag" == "desc" && -n "$stripped" ]]; then
+								buf_desc+="${buf_desc:+ }${stripped}"
+							fi
 						fi
 						;;
 				esac
@@ -2022,12 +2057,12 @@ _libsh_parse_doc() {
 			continue
 		fi
 
-		# Blank line: ends header block if @brief/@description was seen, resets function doc buffer
+		# Blank line: ends header block if @brief/@description/@example was seen, resets function doc buffer
 		if [[ -z "$stripped" ]]; then
-			if (( in_header )) && [[ -n "$_LIBSH_DOC_BRIEF" || -n "$_LIBSH_DOC_DESC" ]]; then
+			if (( in_header )) && [[ -n "$_LIBSH_DOC_BRIEF" || -n "$_LIBSH_DOC_DESC" || -n "$_LIBSH_DOC_EXAMPLE" ]]; then
 				in_header=0
 			fi
-			buf_desc="" buf_args="" buf_out="" buf_exit="" buf_tag=""
+			buf_desc="" buf_args="" buf_out="" buf_exit="" buf_ex="" buf_tag=""
 			continue
 		fi
 
@@ -2056,12 +2091,13 @@ _libsh_parse_doc() {
 						[[ -n "$buf_args" ]] && _LIBSH_DOC_FUNC_ARGS["$fn_name"]="$buf_args"
 						[[ -n "$buf_out" ]]  && _LIBSH_DOC_FUNC_OUT["$fn_name"]="$buf_out"
 						[[ -n "$buf_exit" ]] && _LIBSH_DOC_FUNC_EXIT["$fn_name"]="$buf_exit"
+						[[ -n "$buf_ex" ]]   && _LIBSH_DOC_FUNC_EXAMPLE["$fn_name"]="$buf_ex"
 					fi
 				fi
 			fi
 		fi
 
-		buf_desc="" buf_args="" buf_out="" buf_exit="" buf_tag=""
+		buf_desc="" buf_args="" buf_out="" buf_exit="" buf_ex="" buf_tag=""
 	done < "$file"
 
 	[[ -z "$_LIBSH_DOC_FILE" ]] && _LIBSH_DOC_FILE="${file##*/}"
@@ -2419,9 +2455,16 @@ _libsh_info() {
 				builtin printf '  %s%s%s\n' "$_lc_name" "$rel_m" "$_lc_rst"
 			fi
 			if (( full )); then
-				[[ -n "$_LIBSH_DOC_DESC" ]] && builtin printf '    Desc:  %s\n' "$_LIBSH_DOC_DESC"
+				[[ -n "$_LIBSH_DOC_DESC" ]] && builtin printf 'Desc:   %s\n' "$_LIBSH_DOC_DESC"
 				if (( ${#_LIBSH_DOC_FUNCS[@]} > 0 )); then
 					builtin printf '    Funcs: %s\n' "${_LIBSH_DOC_FUNCS[*]}"
+				fi
+				if [[ -n "$_LIBSH_DOC_EXAMPLE" ]]; then
+					builtin printf 'Example:\n'
+					local ex_line=""
+					while IFS= builtin read -r ex_line; do
+						builtin printf '  %s\n' "$ex_line"
+					done <<< "$_LIBSH_DOC_EXAMPLE"
 				fi
 			fi
 		done
@@ -2443,8 +2486,15 @@ _libsh_info() {
 	builtin printf 'Path:   %s (%s%s%s)\n' "$target" "$state_color" "$state" "$_lc_rst"
 	builtin printf 'File:   %s%s%s%s\n' "$_lc_name" "$_LIBSH_DOC_FILE" "$_lc_rst" "$ver_tag"
 	[[ -n "$_LIBSH_DOC_BRIEF" ]] && builtin printf 'Brief:  %s\n' "$_LIBSH_DOC_BRIEF"
-	if (( full )) && [[ -n "$_LIBSH_DOC_DESC" ]]; then
-		builtin printf 'Desc:   %s\n' "$_LIBSH_DOC_DESC"
+	if (( full )); then
+		[[ -n "$_LIBSH_DOC_DESC" ]] && builtin printf 'Desc:   %s\n' "$_LIBSH_DOC_DESC"
+		if [[ -n "$_LIBSH_DOC_EXAMPLE" ]]; then
+			builtin printf 'Example:\n'
+			local ex_line=""
+			while IFS= builtin read -r ex_line; do
+				builtin printf '  %s\n' "$ex_line"
+			done <<< "$_LIBSH_DOC_EXAMPLE"
+		fi
 	fi
 
 	if (( ${#_LIBSH_DOC_FUNCS[@]} > 0 )); then
@@ -2475,6 +2525,12 @@ _libsh_info() {
 					while IFS= builtin read -r item; do
 						builtin printf '    exit: %s\n' "$item"
 					done <<< "${_LIBSH_DOC_FUNC_EXIT[$fn]}"
+				fi
+				if [[ -n "${_LIBSH_DOC_FUNC_EXAMPLE[$fn]:-}" ]]; then
+					builtin printf '    example:\n'
+					while IFS= builtin read -r item; do
+						builtin printf '      %s\n' "$item"
+					done <<< "${_LIBSH_DOC_FUNC_EXAMPLE[$fn]}"
 				fi
 			done
 		fi
