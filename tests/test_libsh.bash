@@ -1009,6 +1009,19 @@ assert_contains "29q. libsh search -r -A discovers non-shell assets" "audio/fob-
 out_srch_fuzzy="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh search -f -r documented')"
 assert_contains "29r. libsh search -f|--fuzzy works as an accepted alias" "core/documented.bash" "$out_srch_fuzzy"
 
+# Test 29s-29u: `libsh search` header label adapts to modules vs libraries vs mixed entries
+out_srch_mods_only="$(LIBSH_PATH="$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh search audio')"
+assert_contains "29s. libsh search prints 'Available modules' when only module directories match" \
+	"Available modules (1):" "$out_srch_mods_only"
+
+out_srch_libs_only="$(LIBSH_PATH="$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh search -r')"
+assert_contains "29t. libsh search -r prints 'Available libraries' when only libraries match" \
+	"Available libraries (" "$out_srch_libs_only"
+
+out_srch_mixed="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh search')"
+assert_contains "29u. libsh search prints 'Available entries' when both libraries and modules match" \
+	"Available entries (" "$out_srch_mixed"
+
 # ---------------------------------------------------------------------------
 # Test 30: `libsh list` (`ls`) with `-d|--doc` and `-v|--verbose|--full`
 # ---------------------------------------------------------------------------

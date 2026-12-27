@@ -2187,8 +2187,24 @@ _libsh_search() {
 
 	(( ignore_case && regex && ! had_nocasematch )) && builtin shopt -u nocasematch
 
-	local kind_label="libraries"
-	(( include_assets )) && kind_label="entries"
+	local has_mod=0 has_lib=0 has_asset=0 t=""
+	for rel_stem in "${ordered_stems[@]}"; do
+		t="${winner_canon[$rel_stem]}"
+		if [[ -d "$t" ]]; then
+			has_mod=1
+		elif [[ "$t" == *.bash || "$t" == *.sh ]]; then
+			has_lib=1
+		else
+			has_asset=1
+		fi
+	done
+
+	local kind_label="entries"
+	if (( has_mod && ! has_lib && ! has_asset )); then
+		kind_label="modules"
+	elif (( has_lib && ! has_mod && ! has_asset )); then
+		kind_label="libraries"
+	fi
 
 	if (( ${#ordered_stems[@]} == 0 )); then
 		(( ${#queries[@]} > 0 )) && return 2
