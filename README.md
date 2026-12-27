@@ -10,7 +10,7 @@ SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 [![Bash 4.3+](https://img.shields.io/badge/%23!%2Fusr%2Fbin%2Fenv%20bash-4.3%2B-1f425f.svg?logo=gnubash&logoColor=white)](https://www.gnu.org/software/bash/)
 [![ShellCheck](https://img.shields.io/badge/ShellCheck-passing-brightgreen.svg?logo=gnubash&logoColor=white)](https://www.shellcheck.net/)
 
-**LibSH** zero-fork, cozy library, module and asset dependency loader and tracker
+**LibSH** zero-fork, cozy library, module and asset dependency loader and tracker<br>
 _Another Sound℗ GNU Tech℠ Level Up™ FTFW®™©_
 
 LibSH for GNU Bash 4.3+: load + track shell libraries (`.bash`/`.sh` files), modules (dirs) & locate assets (other files) in `LIBSH_PATH` (hierarchical, deterministic, symlink-aware, circular-dependency guarding); fast 0-fork, 0-deps, cozy + lean, performance first, end-to-end test suite. ... a tidy little thing.
