@@ -1345,4 +1345,38 @@ assert_contains "35d-2. check-libsh versions reports missing version in .module.
 	"Missing version in lib/audio/.module.sh:" "$missing_mod_out"
 
 # ---------------------------------------------------------------------------
+# Test 36: TTY & core/msg-aware colorized output in doc, search, and status
+# ---------------------------------------------------------------------------
+out_plain_pipe="$(LIBSH_HOME="$SANDBOX/proj" bash -c '
+	. "'"$SANDBOX"'/proj/libsh.bash"
+	libsh doc core/versioned
+	libsh search -r versioned
+	libsh status core/versioned
+')"
+if [[ "$out_plain_pipe" == *$'\033'* ]]; then
+	assert_eq "36a. Piped doc/search/status output has no ANSI escapes by default" "no-ansi" "has-ansi"
+else
+	assert_eq "36a. Piped doc/search/status output has no ANSI escapes by default" "no-ansi" "no-ansi"
+fi
+
+out_forced_standalone="$(FORCE_COLOR=1 LIBSH_HOME="$SANDBOX/proj" bash -c '
+	. "'"$SANDBOX"'/proj/libsh.bash"
+	libsh doc core/versioned
+	libsh search -r versioned
+	libsh status core/versioned
+')"
+assert_contains "36b. FORCE_COLOR=1 highlights names with cyan (36m) without core/msg" \
+	$'\033[36mcore/versioned.bash\033[0m' "$out_forced_standalone"
+assert_contains "36c. FORCE_COLOR=1 highlights [not loaded] badge without core/msg" \
+	$'[\033[33mnot loaded\033[0m]' "$out_forced_standalone"
+
+out_forced_msg_light="$(FORCE_COLOR=1 MSG_THEME=light LIBSH_HOME="$SANDBOX/proj" bash -c '
+	. "'"$SANDBOX"'/proj/libsh.bash"
+	libsh source core/msg core/versioned
+	libsh status core/versioned
+')"
+assert_contains "36d. Reuses core/msg light theme (_C_INFO=34m) for [loaded] badge when core/msg is loaded" \
+	$'[\033[34mloaded    \033[0m]' "$out_forced_msg_light"
+
+# ---------------------------------------------------------------------------
 test_summary

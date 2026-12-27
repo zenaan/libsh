@@ -84,7 +84,7 @@ export LIBSH_PATH
 [[ -v _LIBSH_REQ_TARGET ]] || declare -gA _LIBSH_REQ_TARGET=()           # Maps request key (e.g. "core/msg") -> canonical target path
 [[ -v _LIBSH_DEP_SEEN ]]   || declare -gA _LIBSH_DEP_SEEN=()             # Deduplicates "caller|target" edges
 [[ -v _LIBSH_LOAD_ORDER ]] || declare -ga _LIBSH_LOAD_ORDER=()
-[[ -v _LIBSH_DEPS ]]       || declare -ga _LIBSH_DEPS=()
+[[ -v _LIBSH_DEPS ]]       || declare -ga _LIBSH_DEPS=()                 # Map dependency edges
 [[ -v _LIBSH_LOADING ]]    || declare -gA _LIBSH_LOADING=()              # Maps canonical path -> 1 while actively sourcing
 [[ -v _LIBSH_LOAD_STACK ]] || declare -ga _LIBSH_LOAD_STACK=()           # Ordered active import chain for cycle diagnostics
 
@@ -1583,6 +1583,146 @@ _libsh_collect_module_members() {
 	done
 }
 
+# Populate local color variables (_lc_name, _lc_loaded, _lc_unloaded, _lc_ver, _lc_dim, _lc_rst)
+# for stdout-facing inspection subcommands (doc/info, search, status).
+# Reuses core/msg palette if already loaded; otherwise uses built-in ANSI codes when stdout is a TTY.
+_libsh_init_colors() {
+	_lc_name=""
+	_lc_loaded=""
+	_lc_unloaded=""
+	_lc_ver=""
+	_lc_dim=""
+	_lc_rst=""
+
+	if [[ "${FORCE_COLOR:-}" != "1" ]]; then
+		[[ -n "${NO_COLOR:-}" || ! -t 1 ]] && return 0
+	fi
+
+	if [[ -n "${_C_RESET:-}" ]]; then
+		_lc_name="${_C_CMD:-}"
+		_lc_loaded="${_C_INFO:-}"
+		_lc_unloaded="${_C_WARN:-}"
+		_lc_ver="${_C_INFO:-}"
+		_lc_dim=$'\033[2m'
+		_lc_rst="$_C_RESET"
+	else
+		local is_light=0
+		if [[ "${MSG_THEME:-}" == "light" ]]; then
+			is_light=1
+		elif [[ "${MSG_THEME:-}" != "dark" && -n "${COLORFGBG:-}" ]]; then
+			local bg="${COLORFGBG##*;}"
+			[[ "$bg" =~ ^[0-9]+$ ]] && (( bg >= 7 )) && is_light=1
+		fi
+		if (( is_light )); then
+			_lc_name=$'\033[36m'
+			_lc_loaded=$'\033[34m'
+			_lc_unloaded=$'\033[35m'
+			_lc_ver=$'\033[34m'
+		else
+			_lc_name=$'\033[36m'
+			_lc_loaded=$'\033[32m'
+			_lc_unloaded=$'\033[33m'
+			_lc_ver=$'\033[32m'
+		fi
+		_lc_dim=$'\033[2m'
+		_lc_rst=$'\033[0m'
+	fi
+}
+
+# Print status line (and optional -d / -v metadata + shadows) for one resolved file.
+# Uses caller-scoped variables: show_doc, full, include_private, null_sep, and _lc_*.
+_libsh_status_one_file() {
+	local disp_name="$1" fpath="$2" stem_hint="${3:-$1}"
+	if (( null_sep )); then
+		builtin printf '%s\0' "$fpath"
+		return 0
+	fi
+
+	local state_label="not loaded" state_color="$_lc_unloaded"
+	if [[ "$fpath" == "${LIBSH_HOME}/libsh.bash" ]] || [[ -n "${_LIBSH_LOADED[$fpath]:-}" ]]; then
+		state_label="loaded    "
+		state_color="$_lc_loaded"
+	elif [[ "$fpath" != *.bash && "$fpath" != *.sh ]]; then
+		state_label="asset     "
+		state_color="$_lc_dim"
+	fi
+
+	_libsh_parse_doc "$fpath" "$full" "$include_private"
+	local ver_tag="" req_tag="" doc_tag=""
+	[[ -n "$_LIBSH_DOC_VERSION" ]] && ver_tag=" ${_lc_ver}v${_LIBSH_DOC_VERSION}${_lc_rst}"
+	[[ -n "${_LIBSH_MIN_VERSIONS[$fpath]:-}" ]] && req_tag=" ${_lc_dim}(requires >= ${_LIBSH_MIN_VERSIONS[$fpath]})${_lc_rst}"
+	if (( show_doc )) && [[ -n "$_LIBSH_DOC_BRIEF" ]]; then
+		doc_tag="  $_LIBSH_DOC_BRIEF"
+	fi
+
+	local pad=""
+	if (( ${#disp_name} < 24 )); then
+		builtin printf -v pad '%*s' "$(( 24 - ${#disp_name} ))" ""
+	fi
+
+	if (( full )); then
+		local origin="<direct>"
+		local -a search_dirs=() shadows=()
+		local sdir="" cand="" ext="" stem_no_ext="${stem_hint%.*}"
+		if [[ -n "${LIBSH_PATH:-}" ]]; then
+			IFS=':' builtin read -ra search_dirs <<< "$LIBSH_PATH"
+		fi
+		for sdir in "${search_dirs[@]}"; do
+			[[ -z "$sdir" ]] && continue
+			sdir="${sdir%/}"
+			if [[ "$fpath" == "$sdir/"* ]]; then
+				origin="$sdir"
+				break
+			fi
+		done
+		if [[ "$origin" != "<direct>" && "$stem_no_ext" != /* && "$stem_no_ext" != ./* && "$stem_no_ext" != ../* ]]; then
+			local passed_winner=0
+			for sdir in "${search_dirs[@]}"; do
+				[[ -z "$sdir" ]] && continue
+				sdir="${sdir%/}"
+				[[ "$sdir" == "$origin" ]] && { passed_winner=1; }
+				(( passed_winner )) || continue
+				if [[ "$disp_name" == *.* && "$disp_name" != *.bash ]]; then
+					cand="${sdir}/${disp_name}"
+					if [[ -f "$cand" && -r "$cand" ]]; then
+						_libsh_resolve_path cand "$cand" 2>/dev/null || true
+						[[ "$cand" != "$fpath" ]] && shadows+=("$cand")
+					fi
+				else
+					for ext in bash sh; do
+						cand="${sdir}/${stem_no_ext}.${ext}"
+						if [[ -f "$cand" && -r "$cand" ]]; then
+							_libsh_resolve_path cand "$cand" 2>/dev/null || true
+							[[ "$cand" != "$fpath" ]] && shadows+=("$cand")
+						fi
+					done
+				fi
+			done
+		fi
+
+		builtin printf '  %s%s%s%s  [%s%s%s]%s%s  %s(%s)  [%s]%s\n' \
+			"$_lc_name" "$disp_name" "$_lc_rst" "$pad" \
+			"$state_color" "$state_label" "$_lc_rst" \
+			"$ver_tag" "$req_tag" \
+			"$_lc_dim" "$fpath" "$origin" "$_lc_rst"
+		local sh_item=""
+		for sh_item in "${shadows[@]}"; do
+			builtin printf '    %s(shadows %s)%s\n' "$_lc_dim" "$sh_item" "$_lc_rst"
+		done
+		[[ -n "$_LIBSH_DOC_BRIEF" ]] && builtin printf '    Brief: %s\n' "$_LIBSH_DOC_BRIEF"
+		[[ -n "$_LIBSH_DOC_DESC" ]]  && builtin printf '    Desc:  %s\n' "$_LIBSH_DOC_DESC"
+		if (( ${#_LIBSH_DOC_FUNCS[@]} > 0 )); then
+			builtin printf '    Funcs: %s\n' "${_LIBSH_DOC_FUNCS[*]}"
+		fi
+	else
+		builtin printf '  %s%s%s%s  [%s%s%s]%s%s%s  %s(%s)%s\n' \
+			"$_lc_name" "$disp_name" "$_lc_rst" "$pad" \
+			"$state_color" "$state_label" "$_lc_rst" \
+			"$ver_tag" "$req_tag" "$doc_tag" \
+			"$_lc_dim" "$fpath" "$_lc_rst"
+	fi
+}
+
 _libsh_status() {
 	local show_doc=0 full=0 recurse=0 include_private=0 include_assets=0 null_sep=0
 	local -a targets=()
@@ -1615,68 +1755,30 @@ _libsh_status() {
 		fi
 	fi
 
+	local _lc_name="" _lc_loaded="" _lc_unloaded="" _lc_ver="" _lc_dim="" _lc_rst=""
+	_libsh_init_colors
+
 	if (( ${#targets[@]} == 0 )); then
-		builtin printf 'LIBSH_VERSION:    %s\n' "${LIBSH_VERSION:-<unset>}"
+		if (( null_sep )); then
+			builtin printf 'FATAL: libsh status -0|--null requires at least one target\n' >&2
+			return 1
+		fi
+		local dirty_val="${LIBSH_DIRTY:-0}" dirty_color=""
+		[[ "$dirty_val" == "1" ]] && dirty_color="$_lc_unloaded"
+		builtin printf 'LIBSH_VERSION:    %s%s%s\n' "$_lc_ver" "${LIBSH_VERSION:-<unset>}" "$_lc_rst"
 		builtin printf 'LIBSH_HOME:       %s\n' "${LIBSH_HOME:-<unset>}"
 		builtin printf 'LIBSH_PATH:       %s\n' "${LIBSH_PATH:-<unset>}"
-		builtin printf 'LIBSH_DIRTY:      %s\n' "${LIBSH_DIRTY:-0}"
+		builtin printf 'LIBSH_MODE:       %s\n' "${LIBSH_MODE:-<not managed by libsh-env>}"
+		builtin printf 'LIBSH_DIRTY:      %s%s%s\n' "$dirty_color" "$dirty_val" "$_lc_rst"
 		builtin printf 'Loaded libraries: %d\n' "${#_LIBSH_LOAD_ORDER[@]}"
 		builtin printf 'Dependency edges: %d\n' "${#_LIBSH_DEPS[@]}"
-		(( ${#_LIBSH_MIN_VERSIONS[@]} > 0 )) && \
-		builtin printf 'Version reqs:     %d\n' "${#_LIBSH_MIN_VERSIONS[@]}"
-		builtin printf "Hint: run 'libsh-env status' for bootstrap mode and saved state.\n"
+		(( ${#_LIBSH_MIN_VERSIONS[@]} > 0 )) && builtin printf 'Version reqs:     %d\n' "${#_LIBSH_MIN_VERSIONS[@]}"
+		#if [[ -z "${LIBSH_MODE:-}" ]]; then
+		#	builtin printf '\nHint: source bin/libsh-env (or etc/libsh.bashrc) in ~/.bashrc for seamless mode switching.\n'
+		#fi
+		builtin printf '\nHint: run '\''libsh-env status'\'' to inspect persisted environment mode and shell integration.\n'
 		return 0
 	fi
-
-	_libsh_status_one_file() {
-		local label="$1" fpath="$2" req_hint="${3:-}"
-		if (( null_sep )); then
-			builtin printf '%s\0' "$fpath"
-			return 0
-		fi
-		local state="not loaded"
-		if [[ "$fpath" != *.bash && "$fpath" != *.sh ]]; then
-			state="asset"
-		elif [[ "$fpath" == "${LIBSH_HOME}/libsh.bash" ]] || [[ -n "${_LIBSH_LOADED[$fpath]:-}" ]]; then
-			state="loaded"
-		fi
-
-		_libsh_parse_doc "$fpath" "$full" "$include_private"
-		local ver="$_LIBSH_DOC_VERSION"
-		[[ "$fpath" == "${LIBSH_HOME}/libsh.bash" && -z "$ver" ]] && ver="${LIBSH_VERSION:-}"
-
-		local ver_tag=""
-		[[ -n "$ver" ]] && ver_tag=" v${ver}"
-
-		local req_tag=""
-		[[ -n "${_LIBSH_MIN_VERSIONS[$fpath]:-}" ]] && req_tag=" (requires >= ${_LIBSH_MIN_VERSIONS[$fpath]})"
-
-		local origin=""
-		local -a shadows=()
-		if (( full )); then
-			_libsh_resolve_origins origin shadows "$fpath" "$req_hint"
-		fi
-
-		if (( show_doc )) && [[ -n "$_LIBSH_DOC_BRIEF" ]] && (( ! full )); then
-			builtin printf '  %-24s [%-10s]%s%s  %s  (%s)\n' "$label" "$state" "$ver_tag" "$req_tag" "$_LIBSH_DOC_BRIEF" "$fpath"
-		elif (( full )); then
-			builtin printf '  %-24s [%-10s]%s%s  (%s)  [%s]\n' "$label" "$state" "$ver_tag" "$req_tag" "$fpath" "$origin"
-		else
-			builtin printf '  %-24s [%-10s]%s%s  (%s)\n' "$label" "$state" "$ver_tag" "$req_tag" "$fpath"
-		fi
-
-		if (( full )); then
-			local sh_item=""
-			for sh_item in "${shadows[@]}"; do
-				builtin printf '    (shadows %s)\n' "$sh_item"
-			done
-			[[ -n "$_LIBSH_DOC_BRIEF" ]] && builtin printf '    Brief: %s\n' "$_LIBSH_DOC_BRIEF"
-			[[ -n "$_LIBSH_DOC_DESC" ]]  && builtin printf '    Desc:  %s\n' "$_LIBSH_DOC_DESC"
-			if (( ${#_LIBSH_DOC_FUNCS[@]} > 0 )); then
-				builtin printf '    Funcs: %s\n' "${_LIBSH_DOC_FUNCS[*]}"
-			fi
-		fi
-	}
 
 	local req="" target="" mod_dir="" first=1
 	for req in "${targets[@]}"; do
@@ -1711,12 +1813,14 @@ _libsh_status() {
 				local meta_file="" ver_tag="" req_tag="" mod_brief="" mod_desc=""
 				if _libsh_find_module_meta meta_file "${req%/}"; then
 					_libsh_parse_doc "$meta_file" "$full" 0
-					[[ -n "$_LIBSH_DOC_VERSION" ]] && ver_tag=" v${_LIBSH_DOC_VERSION}"
-					[[ -n "${_LIBSH_MIN_VERSIONS[$meta_file]:-}" ]] && req_tag=" (requires >= ${_LIBSH_MIN_VERSIONS[$meta_file]})"
+					[[ -n "$_LIBSH_DOC_VERSION" ]] && ver_tag=" ${_lc_ver}v${_LIBSH_DOC_VERSION}${_lc_rst}"
+					[[ -n "${_LIBSH_MIN_VERSIONS[$meta_file]:-}" ]] && req_tag=" ${_lc_dim}(requires >= ${_LIBSH_MIN_VERSIONS[$meta_file]})${_lc_rst}"
 					mod_brief="$_LIBSH_DOC_BRIEF"
 					mod_desc="$_LIBSH_DOC_DESC"
 				fi
-				builtin printf 'Module %s%s%s (%s/, %d %s):\n' "$disp_mod" "$ver_tag" "$req_tag" "${mod_dir%/}" "${#merged_files[@]}" "$kind_label"
+				builtin printf 'Module %s%s%s%s%s %s(%s/, %d %s)%s:\n' \
+					"$_lc_name" "$disp_mod" "$_lc_rst" "$ver_tag" "$req_tag" \
+					"$_lc_dim" "${mod_dir%/}" "${#merged_files[@]}" "$kind_label" "$_lc_rst"
 
 				if (( show_doc || full )) && [[ -n "$mod_brief" ]]; then
 					builtin printf '  Brief: %s\n' "$mod_brief"
@@ -2099,53 +2203,60 @@ _libsh_search() {
 		return 0
 	fi
 
+	local _lc_name="" _lc_loaded="" _lc_unloaded="" _lc_ver="" _lc_dim="" _lc_rst=""
+	_libsh_init_colors
+
 	builtin printf 'Available %s (%d):\n' "$kind_label" "${#ordered_stems[@]}"
-	local target="" origin="" sh_item="" meta_file=""
+	local target="" origin="" sh_item="" meta_file="" pad=""
 	for rel_stem in "${ordered_stems[@]}"; do
 		rel_path="${winner_rel[$rel_stem]}"
 		target="${winner_canon[$rel_stem]}"
 		origin="${winner_origin[$rel_stem]}"
+		pad=""
+		if (( ${#rel_path} < 28 )); then
+			builtin printf -v pad '%*s' "$(( 28 - ${#rel_path} ))" ""
+		fi
 
 		if [[ -f "$target" ]] && (( show_doc || full )); then
 			_libsh_parse_doc "$target" "$full" "$include_private"
 			if (( full )); then
-				builtin printf '  %s  [%s]\n' "$rel_path" "$origin"
+				builtin printf '  %s%s%s  %s[%s]%s\n' "$_lc_name" "$rel_path" "$_lc_rst" "$_lc_dim" "$origin" "$_lc_rst"
 				[[ -n "$_LIBSH_DOC_BRIEF" ]] && builtin printf '    Brief: %s\n' "$_LIBSH_DOC_BRIEF"
 				[[ -n "$_LIBSH_DOC_DESC" ]]  && builtin printf '    Desc:  %s\n' "$_LIBSH_DOC_DESC"
 				if (( ${#_LIBSH_DOC_FUNCS[@]} > 0 )); then
 					builtin printf '    Funcs: %s\n' "${_LIBSH_DOC_FUNCS[*]}"
 				fi
 			elif [[ -n "$_LIBSH_DOC_BRIEF" ]]; then
-				builtin printf '  %-28s %s\n' "$rel_path" "$_LIBSH_DOC_BRIEF"
+				builtin printf '  %s%s%s%s %s\n' "$_lc_name" "$rel_path" "$_lc_rst" "$pad" "$_LIBSH_DOC_BRIEF"
 			else
-				builtin printf '  %s\n' "$rel_path"
+				builtin printf '  %s%s%s\n' "$_lc_name" "$rel_path" "$_lc_rst"
 			fi
 		elif [[ -d "$target" ]] && (( show_doc || full )); then
 			if _libsh_find_module_meta meta_file "${rel_path%/}"; then
 				_libsh_parse_doc "$meta_file" "$full" 0
 				if (( full )); then
-					builtin printf '  %s  [%s]\n' "$rel_path" "$origin"
+					builtin printf '  %s%s%s  %s[%s]%s\n' "$_lc_name" "$rel_path" "$_lc_rst" "$_lc_dim" "$origin" "$_lc_rst"
 					[[ -n "$_LIBSH_DOC_BRIEF" ]] && builtin printf '    Brief: %s\n' "$_LIBSH_DOC_BRIEF"
 					[[ -n "$_LIBSH_DOC_DESC" ]]  && builtin printf '    Desc:  %s\n' "$_LIBSH_DOC_DESC"
 				elif [[ -n "$_LIBSH_DOC_BRIEF" ]]; then
-					builtin printf '  %-28s %s\n' "$rel_path" "$_LIBSH_DOC_BRIEF"
+					builtin printf '  %s%s%s%s %s\n' "$_lc_name" "$rel_path" "$_lc_rst" "$pad" "$_LIBSH_DOC_BRIEF"
 				else
-					builtin printf '  %s\n' "$rel_path"
+					builtin printf '  %s%s%s\n' "$_lc_name" "$rel_path" "$_lc_rst"
 				fi
 			elif (( full )); then
-				builtin printf '  %s  [%s]\n' "$rel_path" "$origin"
+				builtin printf '  %s%s%s  %s[%s]%s\n' "$_lc_name" "$rel_path" "$_lc_rst" "$_lc_dim" "$origin" "$_lc_rst"
 			else
-				builtin printf '  %s\n' "$rel_path"
+				builtin printf '  %s%s%s\n' "$_lc_name" "$rel_path" "$_lc_rst"
 			fi
 		elif (( full )); then
-			builtin printf '  %s  [%s]\n' "$rel_path" "$origin"
+			builtin printf '  %s%s%s  %s[%s]%s\n' "$_lc_name" "$rel_path" "$_lc_rst" "$_lc_dim" "$origin" "$_lc_rst"
 		else
-			builtin printf '  %s\n' "$rel_path"
+			builtin printf '  %s%s%s\n' "$_lc_name" "$rel_path" "$_lc_rst"
 		fi
 
 		if (( full )) && [[ -n "${shadows_map[$rel_stem]:-}" ]]; then
 			while IFS= builtin read -r sh_item; do
-				builtin printf '    (shadows %s)\n' "$sh_item"
+				builtin printf '    %s(shadows %s)%s\n' "$_lc_dim" "$sh_item" "$_lc_rst"
 			done <<< "${shadows_map[$rel_stem]}"
 		fi
 	done
@@ -2241,6 +2352,9 @@ _libsh_info() {
 		return 2
 	fi
 
+	local _lc_name="" _lc_loaded="" _lc_unloaded="" _lc_ver="" _lc_dim="" _lc_rst=""
+	_libsh_init_colors
+
 	if (( is_dir )); then
 		local single_dir="" meta_file=""
 		(( rel )) || [[ "$req" == /* || "$req" == ./* || "$req" == ../* ]] && single_dir="$target"
@@ -2248,19 +2362,21 @@ _libsh_info() {
 		local ver_tag="" mod_brief="" mod_desc=""
 		if _libsh_find_module_meta meta_file "${req%/}" "$single_dir"; then
 			_libsh_parse_doc "$meta_file" "$full" 0
-			[[ -n "$_LIBSH_DOC_VERSION" ]] && ver_tag=" (v${_LIBSH_DOC_VERSION})"
+			[[ -n "$_LIBSH_DOC_VERSION" ]] && ver_tag=" ${_lc_ver}(v${_LIBSH_DOC_VERSION})${_lc_rst}"
 			mod_brief="$_LIBSH_DOC_BRIEF"
 			mod_desc="$_LIBSH_DOC_DESC"
 		fi
 
-		builtin printf 'Module: %s/%s\n' "${req%/}" "$ver_tag"
-		builtin printf 'Path:   %s/\n' "${target%/}"
+		builtin printf 'Module: %s%s/%s%s\n' "$_lc_name" "${req%/}" "$_lc_rst" "$ver_tag"
+		builtin printf 'Path:   %s%s/%s\n' "$_lc_dim" "${target%/}" "$_lc_rst"
 		[[ -n "$mod_brief" ]] && builtin printf 'Brief:  %s\n' "$mod_brief"
 		if (( full )) && [[ -n "$mod_desc" ]]; then
 			builtin printf 'Desc:   %s\n' "$mod_desc"
 		fi
 
+		local -a merged_rels=() merged_files=()
 		_libsh_collect_module_members merged_rels merged_files "${req%/}" "$recurse" "$include_private" "$single_dir" "$include_assets"
+
 		if (( null_sep )); then
 			local m=""
 			for m in "${merged_files[@]}"; do
@@ -2269,30 +2385,28 @@ _libsh_info() {
 			return 0
 		fi
 
-		local kind_label="Libraries"
-		(( include_assets )) && kind_label="Entries"
-		builtin printf '%s (%d):\n' "$kind_label" "${#merged_files[@]}"
-
-		local i=0 m="" rel_m=""
+		local kind_label="libraries"
+		(( include_assets )) && kind_label="entries"
+		builtin printf 'Members (%d %s):\n' "${#merged_files[@]}" "$kind_label"
+		local i=0 rel_m="" fpath="" pad=""
 		for (( i = 0; i < ${#merged_files[@]}; i++ )); do
 			rel_m="${merged_rels[$i]}"
-			m="${merged_files[$i]}"
-			_libsh_parse_doc "$m" "$full" "$include_private"
+			fpath="${merged_files[$i]}"
+			_libsh_parse_doc "$fpath" "$full" "$include_private"
+			pad=""
+			if (( ${#rel_m} < 28 )); then
+				builtin printf -v pad '%*s' "$(( 28 - ${#rel_m} ))" ""
+			fi
+			if [[ -n "$_LIBSH_DOC_BRIEF" ]]; then
+				builtin printf '  %s%s%s%s %s\n' "$_lc_name" "$rel_m" "$_lc_rst" "$pad" "$_LIBSH_DOC_BRIEF"
+			else
+				builtin printf '  %s%s%s\n' "$_lc_name" "$rel_m" "$_lc_rst"
+			fi
 			if (( full )); then
-				if (( null_sep )); then
-					builtin printf '%s\0' "$target"
-					return 0
-				fi
-				builtin printf '  %s\n' "$rel_m"
-				[[ -n "$_LIBSH_DOC_BRIEF" ]] && builtin printf '    Brief: %s\n' "$_LIBSH_DOC_BRIEF"
-				[[ -n "$_LIBSH_DOC_DESC" ]]  && builtin printf '    Desc:  %s\n' "$_LIBSH_DOC_DESC"
+				[[ -n "$_LIBSH_DOC_DESC" ]] && builtin printf '    Desc:  %s\n' "$_LIBSH_DOC_DESC"
 				if (( ${#_LIBSH_DOC_FUNCS[@]} > 0 )); then
 					builtin printf '    Funcs: %s\n' "${_LIBSH_DOC_FUNCS[*]}"
 				fi
-			elif [[ -n "$_LIBSH_DOC_BRIEF" ]]; then
-				builtin printf '  %-24s %s\n' "$rel_m" "$_LIBSH_DOC_BRIEF"
-			else
-				builtin printf '  %s\n' "$rel_m"
 			fi
 		done
 		return 0
@@ -2300,16 +2414,18 @@ _libsh_info() {
 
 	_libsh_parse_doc "$target" "$full" "$include_private"
 
-	local state="not loaded"
+	local state="not loaded" state_color="$_lc_unloaded"
 	if [[ "$target" != *.bash && "$target" != *.sh ]]; then
 		state="asset"
+		state_color="$_lc_dim"
 	elif [[ "$target" == "${LIBSH_HOME}/libsh.bash" ]] || [[ -n "${_LIBSH_LOADED[$target]:-}" ]]; then
 		state="loaded"
+		state_color="$_lc_loaded"
 	fi
 	local ver_tag=""
-	[[ -n "$_LIBSH_DOC_VERSION" ]] && ver_tag=" (v${_LIBSH_DOC_VERSION})"
-	builtin printf 'Path:   %s (%s)\n' "$target" "$state"
-	builtin printf 'File:   %s%s\n' "$_LIBSH_DOC_FILE" "$ver_tag"
+	[[ -n "$_LIBSH_DOC_VERSION" ]] && ver_tag=" ${_lc_ver}(v${_LIBSH_DOC_VERSION})${_lc_rst}"
+	builtin printf 'Path:   %s (%s%s%s)\n' "$target" "$state_color" "$state" "$_lc_rst"
+	builtin printf 'File:   %s%s%s%s\n' "$_lc_name" "$_LIBSH_DOC_FILE" "$_lc_rst" "$ver_tag"
 	[[ -n "$_LIBSH_DOC_BRIEF" ]] && builtin printf 'Brief:  %s\n' "$_LIBSH_DOC_BRIEF"
 	if (( full )) && [[ -n "$_LIBSH_DOC_DESC" ]]; then
 		builtin printf 'Desc:   %s\n' "$_LIBSH_DOC_DESC"
@@ -2319,31 +2435,35 @@ _libsh_info() {
 		if (( ! full )); then
 			builtin printf 'Funcs:  %s\n' "${_LIBSH_DOC_FUNCS[*]}"
 		else
-			builtin printf '\nFunctions (%d):\n' "${#_LIBSH_DOC_FUNCS[@]}"
-			local fn="" line_item=""
+			builtin printf 'Functions:\n'
+			local fn="" item=""
 			for fn in "${_LIBSH_DOC_FUNCS[@]}"; do
-				builtin printf '  %s()\n' "$fn"
-				if [[ -n "${_LIBSH_DOC_FUNC_DESC[$fn]:-}" ]]; then
-					builtin printf '    %s\n' "${_LIBSH_DOC_FUNC_DESC[$fn]}"
-				fi
+				builtin printf '  %s%s()%s\n' "$_lc_name" "$fn" "$_lc_rst"
+				[[ -n "${_LIBSH_DOC_FUNC_DESC[$fn]:-}" ]] && builtin printf '    %s\n' "${_LIBSH_DOC_FUNC_DESC[$fn]}"
 				if [[ -n "${_LIBSH_DOC_FUNC_ARGS[$fn]:-}" ]]; then
-					while IFS= builtin read -r line_item; do
-						builtin printf '    arg:  %s\n' "$line_item"
+					while IFS= builtin read -r item; do
+						builtin printf '    arg:  %s\n' "$item"
 					done <<< "${_LIBSH_DOC_FUNC_ARGS[$fn]}"
 				fi
 				if [[ -n "${_LIBSH_DOC_FUNC_OUT[$fn]:-}" ]]; then
-					while IFS= builtin read -r line_item; do
-						builtin printf '    %s\n' "$line_item"
+					while IFS= builtin read -r item; do
+						builtin printf '    out:  %s\n' "$item"
 					done <<< "${_LIBSH_DOC_FUNC_OUT[$fn]}"
 				fi
+				#if [[ -n "${_LIBSH_DOC_FUNC_ERR[$fn]:-}" ]]; then
+				#	while IFS= builtin read -r item; do
+				#		builtin printf '    err:  %s\n' "$item"
+				#	done <<< "${_LIBSH_DOC_FUNC_ERR[$fn]}"
+				#fi
 				if [[ -n "${_LIBSH_DOC_FUNC_EXIT[$fn]:-}" ]]; then
-					while IFS= builtin read -r line_item; do
-						builtin printf '    exit: %s\n' "$line_item"
+					while IFS= builtin read -r item; do
+						builtin printf '    exit: %s\n' "$item"
 					done <<< "${_LIBSH_DOC_FUNC_EXIT[$fn]}"
 				fi
 			done
 		fi
 	fi
+	return 0
 }
 
 # Return 0 if `help`, `-h`, or `--help` appears anywhere before `--`.
