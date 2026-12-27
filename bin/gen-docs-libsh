@@ -159,12 +159,20 @@ render_lib_reference() {
 
 		local -a files=("libsh.bash")
 		local -a docs=()
-		local file="" doc=""
+		local -A mod_briefs=()
+		local -A mod_docs=()
+		local file="" doc="" mod_dir=""
 
 		doc="$(run_shdoc libsh.bash)"
 		docs+=("$doc")
 
 		while IFS= read -r -d '' file; do
+			if [[ "${file##*/}" == ".module.sh" ]]; then
+				mod_dir="${file%/.module.sh}"
+				mod_briefs["$mod_dir"]="$(_file_brief "$file")"
+				mod_docs["$mod_dir"]="$(run_shdoc "$file")"
+				continue
+			fi
 			doc="$(run_shdoc "$file")"
 			if [[ -n "$doc" ]]; then
 				files+=("$file")
@@ -195,7 +203,12 @@ render_lib_reference() {
 				prefix="${prefix:+${prefix}/}${part}"
 				if [[ -z "${seen_dirs[$prefix]:-}" ]]; then
 					seen_dirs["$prefix"]=1
-					printf '%s* **%s/**\n' "$indent" "$prefix"
+					if [[ -n "${mod_docs[$prefix]:-}" ]]; then
+						anchor="$(_md_anchor "${prefix}/.module.sh")"
+						printf '%s* **[%s/](#%s)**%s\n' "$indent" "$prefix" "$anchor" "${mod_briefs[$prefix]:+ — ${mod_briefs[$prefix]}}"
+					else
+						printf '%s* **%s/**\n' "$indent" "$prefix"
+					fi
 				fi
 				indent+="  "
 			done
@@ -204,8 +217,24 @@ render_lib_reference() {
 			printf '%s* [%s](#%s)%s\n' "$indent" "$file" "$anchor" "${brief:+ — $brief}"
 		done
 
+		local -A rendered_mod_docs=()
 		for (( i = 0; i < ${#files[@]}; i++ )); do
-			anchor="$(_md_anchor "${files[$i]}")"
+			file="${files[$i]}"
+			if [[ "$file" == */* ]]; then
+				dir="${file%/*}"
+				IFS='/' read -ra parts <<< "$dir"
+				prefix=""
+				for part in "${parts[@]}"; do
+					prefix="${prefix:+${prefix}/}${part}"
+					if [[ -n "${mod_docs[$prefix]:-}" && -z "${rendered_mod_docs[$prefix]:-}" ]]; then
+						rendered_mod_docs["$prefix"]=1
+						anchor="$(_md_anchor "${prefix}/.module.sh")"
+						printf '\n---\n\n<a id="%s"></a>\n\n%s\n' "$anchor" "${mod_docs[$prefix]}"
+					fi
+				done
+			fi
+
+			anchor="$(_md_anchor "$file")"
 			printf '\n---\n\n<a id="%s"></a>\n\n%s\n' "$anchor" "${docs[$i]}"
 		done
 	)

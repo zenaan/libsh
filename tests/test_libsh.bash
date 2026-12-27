@@ -1180,4 +1180,47 @@ assert_contains "32g. status collide/ inspects Module collide/" \
 	"Module collide/ (" "$out_col"
 
 # ---------------------------------------------------------------------------
+# Test 33: Per-module metadata (`lib/<module>/.module.sh`)
+# ---------------------------------------------------------------------------
+mkdir -p "$SANDBOX/proj/lib/modmeta"
+cat > "$SANDBOX/proj/lib/modmeta/.module.sh" <<'EOF'
+# @file modmeta/.module.sh
+# @version 0.3.0
+# @brief Module metadata test module.
+# @description Foundational test module with per-module shdoc metadata.
+[[ -v MODMETA_VERSION ]] || readonly MODMETA_VERSION="0.3.0"
+MODMETA_MODULE_SOURCED=1
+EOF
+
+cat > "$SANDBOX/proj/lib/modmeta/sample.bash" <<'EOF'
+libsh guard && return 0
+modmeta_fn() { printf 'modmeta-ok'; }
+EOF
+
+out_mod_meta="$(LIBSH_HOME="$SANDBOX/proj" bash -c '
+	set -euo pipefail
+	. "'"$SANDBOX"'/proj/libsh.bash"
+	, . modmeta/
+	printf "SOURCED_FLAG=%s\n" "${MODMETA_MODULE_SOURCED:-0}"
+	libsh doc modmeta/ -v
+	libsh status modmeta/ -d
+	libsh search -d
+')"
+assert_contains "33a. libsh source modmeta/ does not source .module.sh as a library" \
+	"SOURCED_FLAG=0" "$out_mod_meta"
+assert_contains "33b. libsh doc modmeta/ displays module version from .module.sh" \
+	"Module: modmeta/ (v0.3.0)" "$out_mod_meta"
+assert_contains "33c. libsh doc modmeta/ -v displays module @brief and @description" \
+	"Desc:   Foundational test module with per-module shdoc metadata." "$out_mod_meta"
+assert_contains "33d. libsh status modmeta/ -d displays module version and @brief" \
+	"Module modmeta/ v0.3.0 (" "$out_mod_meta"
+assert_contains "33e. libsh search -d displays module @brief for modmeta/" \
+	"Module metadata test module." "$out_mod_meta"
+
+bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh install --prefix /opt/libsh --destdir "'"$SANDBOX"'/mod-stage" core >/dev/null'
+assert_eq "33f. libsh install installs .module.sh into share/libsh/lib/modmeta/.module.sh" "yes" \
+	"$([[ -r "$SANDBOX/mod-stage/opt/libsh/share/libsh/lib/modmeta/.module.sh" ]] && echo yes || echo no)"
+bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh uninstall --prefix /opt/libsh --destdir "'"$SANDBOX"'/mod-stage" --quiet'
+
+# ---------------------------------------------------------------------------
 test_summary

@@ -9,21 +9,21 @@ SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 * [libsh.bash](#libshbash) — Fast zero-fork GNU Bash 4.3+ library and module loader, tracker, and installer, and asset locator.
 * **lib/**
-  * **lib/audio/**
+  * **[lib/audio/](#libaudiomodulesh)** — Audio control surface, MIDI, and DSP utilities.
     * [lib/audio/audio.bash](#libaudioaudiobash) — Carla MIDI control, PipeWire sink routing, and shared tmpfs audio state.
-    * **lib/audio/ctrl/**
+    * **[lib/audio/ctrl/](#libaudioctrlmodulesh)** — MIDI Control surface hardware drivers.
       * [lib/audio/ctrl/faderport_v1.bash](#libaudioctrlfaderport-v1bash) — Multi-instance PreSonus FaderPort Classic V1 hardware driver.
     * [lib/audio/faderport.bash](#libaudiofaderportbash) — PreSonus FaderPort Classic V1 hardware control, LEDs, motor fader, and PipeWire USB-MIDI keepalive.
     * [lib/audio/pw.bash](#libaudiopwbash) — Zero-subshell PipeWire & WirePlumber node, port, and metadata helpers.
-  * **lib/core/**
+  * **[lib/core/](#libcoremodulesh)** — Core runtime primitives for messaging, traps, and configuration loading.
     * [lib/core/msg.bash](#libcoremsgbash) — Stream-aware, theme-adaptive structured message output.
     * [lib/core/trap.bash](#libcoretrapbash) — Composable LIFO EXIT cleanup stack with INT/TERM signal forwarding.
     * [lib/core/yaml.bash](#libcoreyamlbash) — Layered YAML-to-Bash compiler and mtime-cached config loader.
-  * **lib/shm/**
+  * **[lib/shm/](#libshmmodulesh)** — Shared-memory and low-latency state persistence helpers.
     * [lib/shm/state.bash](#libshmstatebash) — Atomic file-backed state persistence (designed for `/dev/shm` or tmpfs).
-  * **lib/text/**
+  * **[lib/text/](#libtextmodulesh)** — Text processing, formatting, and string utilities.
     * [lib/text/format.bash](#libtextformatbash) — Human-readable byte and text formatting helpers.
-  * **lib/vcs/**
+  * **[lib/vcs/](#libvcsmodulesh)** — Version control system helpers and ignore-filter utilities.
     * [lib/vcs/ignore.bash](#libvcsignorebash) — Filter file path streams using active Version Control System ignore rules.
 
 ---
@@ -125,6 +125,19 @@ worker_py="$(libsh locate audio/fob-out.py)"
 
 ---
 
+<a id="libaudiomodulesh"></a>
+
+## audio/.module.sh
+
+Audio control surface, MIDI, and DSP utilities.
+
+### Overview
+
+Libraries and worker assets for audio hardware integration, fader/controller mapping,
+and audio host control.
+
+---
+
 <a id="libaudioaudiobash"></a>
 
 ## lib/audio/audio.bash
@@ -140,6 +153,25 @@ for volume, stereo pan, mute, compressor1, and LSP A/B Tester channel selection.
 Supports injectable outbound transport hooks (`AUDIO_MIDI_SEND_FN` and
 `AUDIO_OSC_SEND_FN`) so long-lived daemons like `fob` can dispatch MIDI/OSC
 through a persistent worker without per-event process forks.
+
+---
+
+<a id="libaudioctrlmodulesh"></a>
+
+## audio/ctrl/.module.sh
+
+MIDI Control surface hardware drivers.
+
+### Overview
+
+A controller surface driver is a pure hardware abstraction layer for a (one
+or more) particular audio control surface hardware device.
+Each driver translates raw `aseqdump` MIDI streams into normalized semantic
+control events (`fader`, `fader_touch`, `pan_encoder`, `btn_*`) and renders
+LED / 10-bit motorized fader feedback.
+
+A driver contains zero host (Carla/PipeWire) coupling and zero state
+persistence policy.
 
 ---
 
@@ -528,6 +560,19 @@ Retrieve the currently active `default.audio.sink` node name from PipeWire metad
 
 ---
 
+<a id="libcoremodulesh"></a>
+
+## core/.module.sh
+
+Core runtime primitives for messaging, traps, and configuration loading.
+
+### Overview
+
+Universal foundational libraries for structured diagnostic output (`core/msg`),
+LIFO exit and signal trap chaining (`core/trap`), and layered YAML configuration (`core/yaml`).
+
+---
+
 <a id="libcoremsgbash"></a>
 
 ## lib/core/msg.bash
@@ -878,6 +923,18 @@ Recompiles only when any source YAML or the compiler script is newer than `$cach
 
 ---
 
+<a id="libshmmodulesh"></a>
+
+## shm/.module.sh
+
+Shared-memory and low-latency state persistence helpers.
+
+### Overview
+
+Atomic file and `/dev/shm` state read/write primitives (`shm/state`).
+
+---
+
 <a id="libshmstatebash"></a>
 
 ## lib/shm/state.bash
@@ -952,6 +1009,18 @@ shm_state_set "/dev/shm/zudio.vol" "0.42"
 
 ---
 
+<a id="libtextmodulesh"></a>
+
+## text/.module.sh
+
+Text processing, formatting, and string utilities.
+
+### Overview
+
+Pure-Bash and lightweight text manipulation libraries.
+
+---
+
 <a id="libtextformatbash"></a>
 
 ## lib/text/format.bash
@@ -991,6 +1060,18 @@ format_bytes 1073741824  # -> 1G
 ##### Output on stdout
 
 * Formatted size string (integer value with unit suffix).
+
+---
+
+<a id="libvcsmodulesh"></a>
+
+## vcs/.module.sh
+
+Version control system helpers and ignore-filter utilities.
+
+### Overview
+
+Git and VCS integration libraries such as `.gitignore` stream filtering (`vcs/ignore`).
 
 ---
 

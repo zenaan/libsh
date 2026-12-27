@@ -859,6 +859,38 @@ _libsh_find_module_dir() {
 	return 1
 }
 
+# Resolve the winning .module.sh metadata file for a module directory across LIBSH_PATH (or single_dir).
+# Usage: _libsh_find_module_meta <out_var> <req> [single_dir]
+_libsh_find_module_meta() {
+	local -n _lfmm_out="$1"
+	local req="${2%/}"
+	local single_dir="${3:-}"
+	local -a cand_dirs=()
+
+	if [[ -n "$single_dir" ]]; then
+		cand_dirs=("${single_dir%/}")
+	elif [[ "$req" == /* ]]; then
+		cand_dirs=("$req")
+	elif [[ -n "${LIBSH_PATH:-}" ]]; then
+		local -a search_dirs=()
+		local sdir=""
+		IFS=':' builtin read -ra search_dirs <<< "$LIBSH_PATH"
+		for sdir in "${search_dirs[@]}"; do
+			[[ -z "$sdir" ]] && continue
+			cand_dirs+=("${sdir%/}/${req#/}")
+		done
+	fi
+
+	local cdir="" meta=""
+	for cdir in "${cand_dirs[@]}"; do
+		meta="${cdir}/.module.sh"
+		if [[ -f "$meta" && -r "$meta" ]]; then
+			_libsh_resolve_path _lfmm_out "$meta" && return 0
+		fi
+	done
+	return 1
+}
+
 # Source all non-hidden, non-private (.bash/.sh) libraries inside a module directory.
 # Usage: _libsh_source_dir <dir_path> <recurse=0|1> <caller_file>
 _libsh_source_dir() {
@@ -1168,10 +1200,8 @@ _libsh_list() {
 }
 
 _libsh_install_usage() {
-	{
-		builtin printf 'Usage: libsh install [--prefix DIR] [--destdir DIR] [-f|--force] [-n|--dry-run] [all|core|zudio|fob]...\n'
-		builtin printf 'Defaults: PREFIX=~/.local (env: PREFIX, DESTDIR), components: all\n'
-	} >&2
+	builtin printf 'Usage: libsh install [--prefix DIR] [--destdir DIR] [-f|--force] [-n|--dry-run] [all|core|zudio|fob]...\n'
+	builtin printf 'Defaults: PREFIX=~/.local (env: PREFIX, DESTDIR), components: all\n'
 }
 
 # Return 0 if $1 < $2 (semver / version sort), 1 otherwise
@@ -1359,7 +1389,7 @@ _libsh_install() {
 		local mode="$1" src_dir="$2" dst_dir="$3"
 		[[ -d "$src_dir" ]] || return 0
 		local -a files=()
-		builtin mapfile -d '' -t files < <(command find "$src_dir" -type f ! -name '.*' -print0 | LC_ALL=C command sort -z)
+		builtin mapfile -d '' -t files < <(command find "$src_dir" -type f \( ! -name '.*' -o -name '.module.sh' \) -print0 | LC_ALL=C command sort -z)
 		local f="" rel=""
 		for f in "${files[@]}"; do
 			rel="${f#"$src_dir"/}"
@@ -1674,10 +1704,25 @@ _libsh_status() {
 					done
 					continue
 				fi
+
 				local disp_mod="${req%/}/"
 				local kind_label="libraries"
 				(( include_assets )) && kind_label="entries"
-				builtin printf 'Module %s (%s/, %d %s):\n' "$disp_mod" "${mod_dir%/}" "${#merged_files[@]}" "$kind_label"
+				local meta_file="" ver_tag="" mod_brief="" mod_desc=""
+				if _libsh_find_module_meta meta_file "${req%/}"; then
+					_libsh_parse_doc "$meta_file" "$full" 0
+					[[ -n "$_LIBSH_DOC_VERSION" ]] && ver_tag=" v${_LIBSH_DOC_VERSION}"
+					mod_brief="$_LIBSH_DOC_BRIEF"
+					mod_desc="$_LIBSH_DOC_DESC"
+				fi
+				builtin printf 'Module %s%s (%s/, %d %s):\n' "$disp_mod" "$ver_tag" "${mod_dir%/}" "${#merged_files[@]}" "$kind_label"
+				if (( show_doc || full )) && [[ -n "$mod_brief" ]]; then
+					builtin printf '  Brief: %s\n' "$mod_brief"
+				fi
+				if (( full )) && [[ -n "$mod_desc" ]]; then
+					builtin printf '  Desc:  %s\n' "$mod_desc"
+				fi
+
 				local i=0 rel_m=""
 				for (( i = 0; i < ${#merged_files[@]}; i++ )); do
 					rel_m="${merged_rels[$i]}"
@@ -1710,10 +1755,25 @@ _libsh_status() {
 				done
 				continue
 			fi
+
 			local disp_mod="${req%/}/"
 			local kind_label="libraries"
 			(( include_assets )) && kind_label="entries"
-			builtin printf 'Module %s (%s/, %d %s):\n' "$disp_mod" "${mod_dir%/}" "${#merged_files[@]}" "$kind_label"
+			local meta_file="" ver_tag="" mod_brief="" mod_desc=""
+			if _libsh_find_module_meta meta_file "${req%/}"; then
+				_libsh_parse_doc "$meta_file" "$full" 0
+				[[ -n "$_LIBSH_DOC_VERSION" ]] && ver_tag=" v${_LIBSH_DOC_VERSION}"
+				mod_brief="$_LIBSH_DOC_BRIEF"
+				mod_desc="$_LIBSH_DOC_DESC"
+			fi
+			builtin printf 'Module %s%s (%s/, %d %s):\n' "$disp_mod" "$ver_tag" "${mod_dir%/}" "${#merged_files[@]}" "$kind_label"
+			if (( show_doc || full )) && [[ -n "$mod_brief" ]]; then
+				builtin printf '  Brief: %s\n' "$mod_brief"
+			fi
+			if (( full )) && [[ -n "$mod_desc" ]]; then
+				builtin printf '  Desc:  %s\n' "$mod_desc"
+			fi
+
 			local i=0 rel_m=""
 			for (( i = 0; i < ${#merged_files[@]}; i++ )); do
 				rel_m="${merged_rels[$i]}"
@@ -2036,7 +2096,7 @@ _libsh_search() {
 	fi
 
 	builtin printf 'Available %s (%d):\n' "$kind_label" "${#ordered_stems[@]}"
-	local target="" origin="" sh_item=""
+	local target="" origin="" sh_item="" meta_file=""
 	for rel_stem in "${ordered_stems[@]}"; do
 		rel_path="${winner_rel[$rel_stem]}"
 		target="${winner_canon[$rel_stem]}"
@@ -2053,6 +2113,23 @@ _libsh_search() {
 				fi
 			elif [[ -n "$_LIBSH_DOC_BRIEF" ]]; then
 				builtin printf '  %-28s %s\n' "$rel_path" "$_LIBSH_DOC_BRIEF"
+			else
+				builtin printf '  %s\n' "$rel_path"
+			fi
+		elif [[ -d "$target" ]] && (( show_doc || full )); then
+			if _libsh_find_module_meta meta_file "${rel_path%/}"; then
+				_libsh_parse_doc "$meta_file" "$full" 0
+				if (( full )); then
+					builtin printf '  %s  [%s]\n' "$rel_path" "$origin"
+					[[ -n "$_LIBSH_DOC_BRIEF" ]] && builtin printf '    Brief: %s\n' "$_LIBSH_DOC_BRIEF"
+					[[ -n "$_LIBSH_DOC_DESC" ]]  && builtin printf '    Desc:  %s\n' "$_LIBSH_DOC_DESC"
+				elif [[ -n "$_LIBSH_DOC_BRIEF" ]]; then
+					builtin printf '  %-28s %s\n' "$rel_path" "$_LIBSH_DOC_BRIEF"
+				else
+					builtin printf '  %s\n' "$rel_path"
+				fi
+			elif (( full )); then
+				builtin printf '  %s  [%s]\n' "$rel_path" "$origin"
 			else
 				builtin printf '  %s\n' "$rel_path"
 			fi
@@ -2161,11 +2238,24 @@ _libsh_info() {
 	fi
 
 	if (( is_dir )); then
-		builtin printf 'Module: %s/\n' "${req%/}"
-		builtin printf 'Path:   %s/\n' "${target%/}"
-		local -a merged_rels=() merged_files=()
-		local single_dir=""
+		local single_dir="" meta_file=""
 		(( rel )) || [[ "$req" == /* || "$req" == ./* || "$req" == ../* ]] && single_dir="$target"
+
+		local ver_tag="" mod_brief="" mod_desc=""
+		if _libsh_find_module_meta meta_file "${req%/}" "$single_dir"; then
+			_libsh_parse_doc "$meta_file" "$full" 0
+			[[ -n "$_LIBSH_DOC_VERSION" ]] && ver_tag=" (v${_LIBSH_DOC_VERSION})"
+			mod_brief="$_LIBSH_DOC_BRIEF"
+			mod_desc="$_LIBSH_DOC_DESC"
+		fi
+
+		builtin printf 'Module: %s/%s\n' "${req%/}" "$ver_tag"
+		builtin printf 'Path:   %s/\n' "${target%/}"
+		[[ -n "$mod_brief" ]] && builtin printf 'Brief:  %s\n' "$mod_brief"
+		if (( full )) && [[ -n "$mod_desc" ]]; then
+			builtin printf 'Desc:   %s\n' "$mod_desc"
+		fi
+
 		_libsh_collect_module_members merged_rels merged_files "${req%/}" "$recurse" "$include_private" "$single_dir" "$include_assets"
 		if (( null_sep )); then
 			local m=""
