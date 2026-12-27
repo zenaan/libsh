@@ -29,9 +29,11 @@ Source `~/.local/share/libsh/etc/libsh.bashrc` (or `~/dev/libsh/etc/libsh.bashrc
 Or create an inline bootstrap block in `~/.bashrc`:
 
 ```bash
-# Bootstrap LibSH
+# Tweak LIBSH_PATH:
 #libsh_env_post_load() { export LIBSH_PATH="$HOME/dev/my-libs:$LIBSH_PATH"; }
 #libsh_env_post_unload() { ...; }   # post unload hook
+
+# Bootstrap LibSH
 if [[ -r "$HOME/.local/bin/libsh-env" ]]; then
 	. "$HOME/.local/bin/libsh-env"      # load LibSH environment manager
 	libsh-env init -q "$@"              # restore saved mode (or default/auto) quietly
@@ -158,18 +160,18 @@ git config core.hooksPath etc/git-hooks
 
 ---
 
-## 4. Library Structure, Naming & Coding Conventions
+## 4. Module & Library Structure, Naming & Coding Conventions
 
 * **File extensions:**
   * `.bash` for libraries requiring GNU Bash 4.3+ features.
   * `.sh` for POSIX-compliant shell libraries (use `_LIBSH_GUARD_<PATH>=1` instead of `libsh guard`).
   * No extension for user-facing executables in `bin/`.
-* **Flat domain folders:** Keep `core/` for universal primitives (`core/msg`, `core/trap`) and place domain modules (`audio/`, `video/`, `shm/`, `vcs/`) directly under `lib/`. Factor internal helpers into underscore-prefixed sibling files (`_helper.bash`) loaded with `libsh source --rel _helper`. Use sub-modules (sub-folders) where sensible (`lib/audio/ctrl/faderport_v1.bash`).
+* **Flat module (purpose domain) folders:** Keep `core/` for universal primitives (`core/msg`, `core/trap`) and place domain modules (`audio/`, `video/`, `shm/`, `vcs/`) directly under `lib/`. If desired, factor internal helpers into underscore-prefixed sibling files (`_helper.bash`) loaded with `libsh source --rel _helper`. Use sub-modules (sub-folders) where sensible (e.g `lib/audio/ctrl/faderport_v1.bash` where `audio/ctrl` contains the MIDI controller surface drivers).
 * **Namespace hygiene:** In general, prefix public functions with their `module_library_...` name (e.g., `shm_state_get()` rather than `get()`) to avoid collisions in user shells (minimize namespace pollution).
 * **Nameref variable naming (`local -n`):** Name every `local -n` reference variable `_<funcname>_out` (or `_<modname>_<funcname>_out` when `<funcname>` is short) to prevent GNU Bash circular nameref `SIGSEGV` collisions without runtime string comparisons.
 * **Shell compatibility (`cd` and `CDPATH`):** Avoid `cd --` (unsupported in Bash < 5.3); normalize leading-dash paths (`[[ "$dir" == -* ]] && dir="./$dir"`) and `unset CDPATH` inside subshells that capture `cd` output.
 * **Reload-friendly guards:** Use `libsh guard && return 0` at the top of libraries and guard `readonly` constants with `[[ -v VAR ]] || readonly VAR=...` so `libsh reload` works cleanly.
-* **Library & asset `shdoc` headers (`@brief`, `@version`, `<MOD>_VERSION`, `etc/scannable-exts.conf`):** Start every library under `lib/` (and self-describing text/script assets such as `.py` workers whose extensions are listed in `etc/scannable-exts.conf`) with `# @file`, `# @version X.Y.Z`, and `# @brief ...` lines (separated from the SPDX header by a standard blank line) followed by a reload-safe version constant (`[[ -v CORE_MSG_VERSION ]] || readonly CORE_MSG_VERSION="0.1.0"`). Both `shdoc` (`docs/reference.md`) and `libsh`'s built-in zero-fork introspection (`libsh doc`, `libsh search -d`, `libsh list -d`, and `libsh status <target>`) read these headers directly while skipping binary/NUL files. (Enforced automatically by `./bin/check-libsh versions`; see [Version Metadata Policy](ci-and-contributing.md#version-metadata-policy-bincheck-libsh-versions).
+* **Library & asset `shdoc` headers (`@brief`, `@version`, `@example`, `<MOD>_<LIB>_VERSION`, `etc/scannable-exts.conf`):** Start every library under `lib/` (and self-describing text/script assets such as `.py` workers whose extensions are listed in `etc/scannable-exts.conf`) with `# @file`, `# @version X.Y.Z`, and `# @brief ...` lines (separated from the SPDX header by a standard blank line) followed by a reload-safe version constant (`[[ -v CORE_MSG_VERSION ]] || readonly CORE_MSG_VERSION="0.1.0"`). Both `shdoc` (`docs/reference.md`) and `libsh`'s built-in zero-fork introspection (`libsh doc`, `libsh search -d`, `libsh list -d`, and `libsh status <target>`) read these headers directly while skipping binary/NUL files. (Enforced automatically by `./bin/check-libsh versions`; see [Version Metadata Policy](ci-and-contributing.md#version-metadata-policy-bincheck-libsh-versions).
 * **Per-module metadata (`lib/<module>/.module.sh`):** Place a `.module.sh` file inside each module directory (e.g., `lib/core/.module.sh`, `lib/audio/.module.sh`) containing `# @file <module>/.module.sh`, `# @version X.Y.Z`, `# @brief ...`, `# @description ...`, and `[[ -v <MOD>_VERSION ]] || readonly <MOD>_VERSION="X.Y.Z"`. Because `.module.sh` is dot-prefixed, `libsh source` and `libsh install` never treat it as a regular library, while `libsh doc <module>`, `libsh status <module>`, `libsh search -d`, and `bin/gen-docs-libsh` read it automatically for module-level version and summary metadata.
 * **On-demand completions without sourcing `libsh.bash`:** If you do not load `libsh.bash` in `~/.bashrc` but still want `bash-completion` to autoload completions on `<Tab>`:
 
