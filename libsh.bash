@@ -2306,8 +2306,10 @@ _libsh_info() {
 	elif [[ "$target" == "${LIBSH_HOME}/libsh.bash" ]] || [[ -n "${_LIBSH_LOADED[$target]:-}" ]]; then
 		state="loaded"
 	fi
+	local ver_tag=""
+	[[ -n "$_LIBSH_DOC_VERSION" ]] && ver_tag=" (v${_LIBSH_DOC_VERSION})"
 	builtin printf 'Path:   %s (%s)\n' "$target" "$state"
-	builtin printf 'File:   %s\n' "$_LIBSH_DOC_FILE"
+	builtin printf 'File:   %s%s\n' "$_LIBSH_DOC_FILE" "$ver_tag"
 	[[ -n "$_LIBSH_DOC_BRIEF" ]] && builtin printf 'Brief:  %s\n' "$_LIBSH_DOC_BRIEF"
 	if (( full )) && [[ -n "$_LIBSH_DOC_DESC" ]]; then
 		builtin printf 'Desc:   %s\n' "$_LIBSH_DOC_DESC"

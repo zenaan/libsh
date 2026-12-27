@@ -905,6 +905,8 @@ assert_contains "28u-1. libsh doc extracts @brief from allow-listed .py asset" \
 	"Python worker asset with shdoc metadata." "$out_doc_py"
 assert_not_contains "28u-2. libsh doc does not extract shell functions from non-shell assets" \
 	"Funcs:" "$out_doc_py"
+assert_contains "28u-3. libsh doc extracts @version from allow-listed .py asset" \
+	"File:   audio/documented-worker.py (v2.1.0)" "$out_doc_py"
 
 out_st_py="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh status audio/documented-worker.py -d')"
 assert_contains "28v. libsh status -d displays @version and @brief for .py asset" \
@@ -1040,8 +1042,11 @@ ver_fn() { printf 'ok'; }
 EOF
 
 out_st_unloaded="$(LIBSH_HOME="$SANDBOX/proj" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh status core/versioned -d')"
+out_doc_ver="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh doc core/versioned')"
 assert_contains "31a. libsh status reports not loaded state before sourcing" "[not loaded]" "$out_st_unloaded"
 assert_contains "31b. libsh status displays library @version" "v1.2.3" "$out_st_unloaded"
+assert_contains "31b-doc. libsh doc displays library @version on File line" \
+	"File:   core/versioned.bash (v1.2.3)" "$out_doc_ver"
 assert_contains "31c. libsh status -d displays @brief summary" "Versioned library for status inspection." "$out_st_unloaded"
 
 out_st_loaded="$(LIBSH_HOME="$SANDBOX/proj" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , . core/versioned; libsh status core/versioned -v')"
