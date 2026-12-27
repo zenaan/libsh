@@ -705,9 +705,9 @@ _libsh_reload() {
 	if [[ "$req" == "--all" ]]; then
 		_libsh_reload --core || return
 		local -a snapshot=("${_LIBSH_LOAD_ORDER[@]}")
-		local mod=""
-		for mod in "${snapshot[@]}"; do
-			_libsh_reload "$mod" || return
+		local lib=""
+		for lib in "${snapshot[@]}"; do
+			_libsh_reload "$lib" || return
 		done
 		return 0
 	fi
@@ -1655,9 +1655,10 @@ _libsh_status() {
 	done
 }
 
-# Parse file-level and (when full=1) function-level shdoc annotations in pure Bash (zero forks).
+# Parse module-level (`core/.module.sh`), file-level and (when full=1) function-level shdoc annotations in pure Bash (zero forks).
 # Populates nameref or global arrays:
 #   _LIBSH_DOC_FILE:        @file value (or basename fallback)
+#   _LIBSH_DOC_VERSION:     @version either <FILE>_VERSION or <MOD>_VERSION
 #   _LIBSH_DOC_BRIEF:       @brief one-liner
 #   _LIBSH_DOC_DESC:        @description block
 #   _LIBSH_DOC_FUNCS:       ordered list of discovered function names
@@ -1793,6 +1794,7 @@ _libsh_parse_doc() {
 		# Any non-comment, non-blank line exits the file header
 		in_header=0
 
+		# Extract @version or <ASSET>_VERSION / <LIB>_VERSION / <MOD>_VERSION
 		if [[ -z "$_LIBSH_DOC_VERSION" && "$stripped" =~ ^(readonly[[:space:]]+)?[A-Z][A-Z0-9_]*_VERSION=[\"\']?([^\"\']+)[\"\']? ]]; then
 			_LIBSH_DOC_VERSION="${BASH_REMATCH[2]}"
 		fi

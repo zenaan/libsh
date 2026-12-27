@@ -110,7 +110,7 @@ fi
 # How LIBSH_PATH resolution & flattening works:
 #   1. Iterates through colon-separated directories in `LIBSH_PATH` left-to-right,
 #      matching `_libsh_find_lib()` precedence in `libsh.bash`.
-#   2. Copies and rewrites only the FIRST occurrence of each relative module path
+#   2. Copies and rewrites only the FIRST occurrence of each relative library path
 #      into `$SHADOW_DIR/lib/$rel`, so earlier directories in `LIBSH_PATH` cleanly
 #      shadow later ones without overwriting.
 #   3. Rewrites `libsh|, source|.` lines into single-line `. "$SHADOW_DIR/lib/..."`
@@ -171,7 +171,7 @@ rewrite_stream() {
 		if ((getline _ < path) >= 0) { close(path); return ". \"" path "\"" }
 		return is_opt ? ":" : ". \"" base ".bash\""
 	}
-	function resolve_mod(req, recurse, is_opt, d, cand, path) {
+	function resolve_target(req, recurse, is_opt, d, cand, path) {
 		if (req ~ /\.(bash|sh)$/) {
 			for (d = 1; d <= n_dirs; d++) {
 				if (search_dirs[d] == "") continue
@@ -209,7 +209,7 @@ rewrite_stream() {
 			if (m == "-r" || m == "--recurse") { is_rec = 1; continue }
 			if (m == "-o" || m == "--optional" || m == "--if-exists") { is_opt = 1; continue }
 			if (m ~ /^(-|--|\$)/) continue
-			stmt = is_rel ? resolve_rel(m, is_rec, is_opt) : resolve_mod(m, is_rec, is_opt)
+			stmt = is_rel ? resolve_rel(m, is_rec, is_opt) : resolve_target(m, is_rec, is_opt)
 			if (stmt != "") {
 				if (out != "") out = out "; "
 				out = out stmt

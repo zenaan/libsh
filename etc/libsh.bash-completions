@@ -81,11 +81,11 @@ __libsh_complete() {
 				builtin mapfile -t COMPREPLY < <(builtin compgen -W "-r --recurse --rel -o --optional --if-exists --help -h --version -V" -- "$cur")
 				return 0
 			fi
-			local -a mods=("help")
+			local -a targets=("help")
 			local -a found=()
 			builtin mapfile -t found < <(__libsh_collect_candidates 0 1 0 0)
-			mods+=("${found[@]}")
-			builtin mapfile -t COMPREPLY < <(builtin compgen -W "${mods[*]}" -- "$cur")
+			targets+=("${found[@]}")
+			builtin mapfile -t COMPREPLY < <(builtin compgen -W "${targets[*]}" -- "$cur")
 			return 0
 			;;
 		locate)
@@ -150,9 +150,9 @@ __libsh_complete() {
 					loaded_items+=("${rel%.*}")
 				done
 			else
-				local -a all_mods=()
-				builtin mapfile -t all_mods < <(__libsh_collect_candidates 0 0 0 0)
-				loaded_items+=("${all_mods[@]}")
+				local -a all_targets=()
+				builtin mapfile -t all_targets < <(__libsh_collect_candidates 0 0 0 0)
+				loaded_items+=("${all_targets[@]}")
 			fi
 			builtin mapfile -t COMPREPLY < <(builtin compgen -W "${loaded_items[*]}" -- "$cur")
 			return 0
@@ -163,9 +163,9 @@ __libsh_complete() {
 				return 0
 			fi
 			local -a candidates=(. sourced loaded tree paths all help)
-			local -a mods=()
-			builtin mapfile -t mods < <(__libsh_collect_candidates 0 1 0 0)
-			candidates+=("${mods[@]}")
+			local -a targets=()
+			builtin mapfile -t targets < <(__libsh_collect_candidates 0 1 0 0)
+			candidates+=("${targets[@]}")
 			builtin mapfile -t COMPREPLY < <(builtin compgen -W "${candidates[*]}" -- "$cur")
 			return 0
 			;;

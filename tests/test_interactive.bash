@@ -67,7 +67,7 @@ out="$(bash -c '
 ' 2>&1)" || rc=$?
 log_verbose_output "Test 1 (rc=$rc)" "$out"
 assert_eq "1a. Custom cd() wrapper exits cleanly" "0" "$rc"
-assert_contains "1b. Directory & relative module resolution succeed under cd() wrapper" \
+assert_contains "1b. Directory & relative library resolution succeed under cd() wrapper" \
 	"RES=core-util-ok|play:audio-helper-ok" "$out"
 assert_not_contains "1c. Custom cd() stdout does not leak into resolved paths" \
 	"HIJACKED_LS_OUTPUT" "$out"
@@ -85,7 +85,7 @@ out="$(CDPATH="$SANDBOX/cdpath_trap" bash -c '
 ' 2>&1)" || rc=$?
 log_verbose_output "Test 2 (rc=$rc)" "$out"
 assert_eq "2a. Polluted CDPATH does not hijack directory resolution" "0" "$rc"
-assert_contains "2b. Module loads from LIBSH_HOME despite CDPATH collision" "RES=core-util-ok" "$out"
+assert_contains "2b. Module libraries load from LIBSH_HOME despite CDPATH collision" "RES=core-util-ok" "$out"
 
 # ---------------------------------------------------------------------------
 # Test 3: Hostile interactive aliases with expand_aliases enabled
@@ -118,8 +118,8 @@ out="$(bash -c '
 	printf "RES=%s\n" "$(core_util)"
 ' 2>&1)" || rc=$?
 log_verbose_output "Test 4 (rc=$rc)" "$out"
-assert_eq "4a. Custom IFS and glob shopts do not break module loading" "0" "$rc"
-assert_contains "4b. Core module loads cleanly under non-default IFS/shopts" "RES=core-util-ok" "$out"
+assert_eq "4a. Custom IFS and glob shopts do not break core/ module loading" "0" "$rc"
+assert_contains "4b. Module core/ loads cleanly under non-default IFS/shopts" "RES=core-util-ok" "$out"
 
 # ---------------------------------------------------------------------------
 # Test 5: Interactive shell safety — sourcing libsh must NOT enable `set -e` or `set -u`
@@ -159,7 +159,7 @@ out="$(bash -c '
 ' 2>&1)" || rc=$?
 log_verbose_output "Test 6 (rc=$rc)" "$out"
 assert_eq "6a. Hostile external command functions do not break libsh" "0" "$rc"
-assert_contains "6b. Module load, install, and uninstall succeed despite shadowed tools" \
+assert_contains "6b. Module core/ load, install, and uninstall succeed despite shadowed tools" \
 	"HOSTILE_CMDS_OK=core-util-ok" "$out"
 assert_not_contains "6c. No hijacked external command wrapper executed" \
 	"HIJACKED_" "$out"

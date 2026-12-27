@@ -31,13 +31,13 @@ assert_contains "1d. libsh env reports LIBSH_PATH" "LIBSH_PATH=$LIBSH_PATH" "$en
 assert_contains "1e. libsh env reports LIBSH_DIRTY=0" "LIBSH_DIRTY=0" "$env_out"
 
 # ---------------------------------------------------------------------------
-# Test 2: `libsh status` prints runtime summary, module counts, and `libsh-env` hint
+# Test 2: `libsh status` prints runtime summary, library counts, and `libsh-env` hint
 # ---------------------------------------------------------------------------
 libsh source core/msg
 status_out="$(libsh status)"
 assert_contains "2a. libsh status shows version" "LIBSH_VERSION:    $LIBSH_VERSION" "$status_out"
 assert_contains "2b. libsh status shows LIBSH_HOME" "LIBSH_HOME:       $LIBSH_HOME" "$status_out"
-assert_contains "2c. libsh status shows loaded module count" "Loaded libraries: 1" "$status_out"
+assert_contains "2c. libsh status shows loaded library count" "Loaded libraries: 1" "$status_out"
 assert_contains "2d. libsh status includes libsh-env status hint" "libsh-env status" "$status_out"
 
 # ---------------------------------------------------------------------------
@@ -62,7 +62,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# Test 4: `libsh status <target>` inspects specific libraries, modules, and versions
+# Test 4: `libsh status <target>` inspects specific libraries, modules, assets & versions
 # ---------------------------------------------------------------------------
 status_core="$(libsh status libsh)"
 assert_contains "4a. libsh status libsh shows loaded state and version" "[loaded    ] v$LIBSH_VERSION" "$status_core"

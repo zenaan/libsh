@@ -28,11 +28,11 @@ trap 'rm -rf -- "$SANDBOX"' EXIT
 
 mkdir -p "$SANDBOX/proj/bin" "$SANDBOX/proj/lib/core" "$SANDBOX/proj/lib/audio" "$SANDBOX/ext_lib"
 
-# Copy core libsh.bash into sandbox root (LIBSH_HOME) and modules into lib/
+# Copy core libsh.bash into sandbox root (LIBSH_HOME) and mods/libs into lib/
 cp "$PROJECT_ROOT/libsh.bash"         "$SANDBOX/proj/"
 cp "$PROJECT_ROOT/lib/core/msg.bash"  "$SANDBOX/proj/lib/core/"
 
-# Create sibling helper and parent module using libsh guard
+# Create sibling helper and parent library using libsh guard
 cat > "$SANDBOX/proj/lib/audio/_codecs.bash" <<'EOF'
 libsh guard && return 0
 CODEC_LOAD_COUNT=$(( ${CODEC_LOAD_COUNT:-0} + 1 ))
@@ -61,7 +61,7 @@ EQ_LOAD_COUNT=$(( ${EQ_LOAD_COUNT:-0} + 1 ))
 eq_preset() { printf 'eq:%s' "$(eq_filter)"; }
 EOF
 
-# Create two modules with identical basenames in different folders (core/utils.bash vs audio/utils.bash)
+# Create two libraries with identical basenames in different folders (core/utils.bash vs audio/utils.bash)
 cat > "$SANDBOX/proj/lib/core/utils.bash" <<'EOF'
 libsh guard && return 0
 core_util() { printf 'core-util'; }
@@ -79,26 +79,26 @@ _LIBSH_GUARD_CORE_POSIX_ONLY=1
 posix_fn() { printf 'posix-ok'; }
 EOF
 
-# Create a dual-extension module (.bash + .sh) to test module-stem collision warning
-cat > "$SANDBOX/proj/lib/core/dual-mod.bash" <<'EOF'
+# Create a dual-extension library (.bash + .sh) to test library-stem collision warning
+cat > "$SANDBOX/proj/lib/core/dual-lib.bash" <<'EOF'
 libsh guard && return 0
 dual_fn() { printf 'bash-impl'; }
 EOF
 
-cat > "$SANDBOX/proj/lib/core/dual-mod.sh" <<'EOF'
-[ -n "${_LIBSH_GUARD_CORE_DUAL_MOD:-}" ] && return 0
-_LIBSH_GUARD_CORE_DUAL_MOD=1
+cat > "$SANDBOX/proj/lib/core/dual-lib.sh" <<'EOF'
+[ -n "${_LIBSH_GUARD_CORE_DUAL_LIB:-}" ] && return 0
+_LIBSH_GUARD_CORE_DUAL_LIB=1
 dual_fn() { printf 'sh-impl'; }
 EOF
 
-# Create a reloadable module to test libsh reload with libsh guard
+# Create a reloadable library to test libsh reload with libsh guard
 cat > "$SANDBOX/proj/lib/core/reloadable.bash" <<'EOF'
 libsh guard && return 0
 reload_ver() { printf 'v1'; }
 EOF
 
-# Create an external module in LIBSH_PATH
-cat > "$SANDBOX/ext_lib/ext-mod.bash" <<'EOF'
+# Create an external library in LIBSH_PATH
+cat > "$SANDBOX/ext_lib/ext-lib.bash" <<'EOF'
 libsh guard && return 0
 ext_hello() { printf 'hello-from-ext'; }
 EOF
@@ -113,7 +113,7 @@ printf '{"sibling":true}\n' > "$SANDBOX/proj/lib/audio/_settings.json"
 cat > "$SANDBOX/proj/lib/audio/asset-caller.bash" <<'EOF'
 libsh guard && return 0
 locate_rel_json() { libsh locate --rel _settings.json; }
-locate_rel_mod()  { libsh locate --rel _codecs; }
+locate_rel_lib()  { libsh locate --rel _codecs; }
 EOF
 
 # Create an entry script exercising all features
@@ -125,7 +125,7 @@ set -euo pipefail
   || . "/opt/libsh/libsh.bash" \
   || exit 1
 
-# Require modules multiple times (both with and without extensions, via libsh and ',')
+# Require libraries multiple times (both with and without extensions, via libsh and ',')
 libsh source core/msg
 , source audio/faderport.bash
 , source core/msg.bash
@@ -152,7 +152,7 @@ if [[ -n "${TEST_DEEP:-}" ]]; then
 fi
 
 if [[ -n "${TEST_EXT:-}" ]]; then
-	, source ext-mod
+	, source ext-lib
 	printf 'EXT=%s\n' "$(ext_hello)"
 fi
 
@@ -162,8 +162,8 @@ if [[ -n "${TEST_POSIX:-}" ]]; then
 fi
 
 if [[ -n "${TEST_STEM_WARN:-}" ]]; then
-	, source core/dual-mod
-	, source core/dual-mod.sh
+	, source core/dual-lib
+	, source core/dual-lib.sh
 	printf 'DUAL=%s\n' "$(dual_fn)"
 fi
 
@@ -171,10 +171,10 @@ if [[ -n "${TEST_RELOAD:-}" ]]; then
 	, source core/reloadable
 	before="$(reload_ver)"
 	# Modify the file on disk and reload it
-	cat > "${LIBSH_HOME}/lib/core/reloadable.bash" <<'MODEOF'
+	cat > "${LIBSH_HOME}/lib/core/reloadable.bash" <<'LIBEOF'
 libsh guard && return 0
 reload_ver() { printf 'v2'; }
-MODEOF
+LIBEOF
 	libsh reload core/reloadable
 	after="$(reload_ver)"
 	printf 'RELOAD=%s->%s DIRTY=%s\n' "$before" "$after" "${LIBSH_DIRTY:-0}"
@@ -186,7 +186,7 @@ if [[ -n "${TEST_LOCATE:-}" ]]; then
 	printf 'LOC_RAW=%s\n' "$(libsh locate core/manifest)"
 	printf 'LOC_SH=%s\n' "$(libsh locate core/posix-only)"
 	printf 'LOC_REL_JSON=%s\n' "$(locate_rel_json)"
-	printf 'LOC_REL_MOD=%s\n' "$(locate_rel_mod)"
+	printf 'LOC_REL_LIB=%s\n' "$(locate_rel_lib)"
 	if libsh locate does/not/exist.txt >/dev/null 2>&1; then
 		printf 'LOC_MISSING=unexpected-ok\n'
 	else
@@ -203,7 +203,7 @@ if [[ -n "${TEST_DIR_MOD:-}" ]]; then
 	libsh source -r media
 	printf 'DIR_REC=%s\n' "$(eq_preset)"
 
-	# Passing a library file (not a directory) to `-r` must fail cleanly
+	# Passing a library file (not a module directory) to `-r` must fail cleanly
 	if libsh source -r core/msg >/dev/null 2>&1; then
 		printf 'DIR_REC_FILE=unexpected-ok\n'
 	else
@@ -289,13 +289,13 @@ out="$("$SANDBOX/proj-link/bin/app.bash" 2>&1)" || true
 assert_contains "4. Symlinked parent directory resolves cleanly" "plain-stdout-line" "$out"
 
 # ---------------------------------------------------------------------------
-# Test 5: Deduplication (each module parsed strictly once despite multiple requires + direct source)
+# Test 5: Deduplication (each library parsed strictly once despite multiple requires + direct source)
 # ---------------------------------------------------------------------------
-assert_contains "5. Modules sourced only once" "AUDIO_LOADS=1 CODEC_LOADS=1" "$out"
+assert_contains "5. Libraries sourced only once" "AUDIO_LOADS=1 CODEC_LOADS=1" "$out"
 
-# Test 5b: Deeply nested (>1 level) module loading, relative helper, and hierarchical guard
+# Test 5b: Deeply nested (>1 level) library loading, relative helper, and hierarchical guard
 out="$(TEST_DEEP=1 "$SANDBOX/proj/bin/app.bash" 2>&1)" || true
-assert_contains "5b. Deep (>1 level) module loads with relative helper and guard" \
+assert_contains "5b. Deep (>1 level) library loads with relative helper and guard" \
 	"DEEP=eq:lowpass LOADS=1 GUARD=1" "$out"
 
 # ---------------------------------------------------------------------------
@@ -323,20 +323,20 @@ assert_contains "8. LIBSH_PATH resolves external library" "EXT=hello-from-ext" "
 # Test 9: Introspection helpers (libsh list loaded & libsh list tree)
 # ---------------------------------------------------------------------------
 out="$(TEST_TREE=1 "$SANDBOX/proj/bin/app.bash" 2>&1)" || true
-assert_contains "9a. libsh list loaded reports 3 loaded modules" "Loaded libraries (3):" "$out"
+assert_contains "9a. libsh list loaded reports 3 loaded libraries" "Loaded libraries (3):" "$out"
 assert_contains "9b. Full dependency graph records app -> msg edge" "app.bash -> $SANDBOX/proj/lib/core/msg.bash" "$out"
 assert_contains "9c. Full dependency graph records audio -> msg edge" "faderport.bash -> $SANDBOX/proj/lib/core/msg.bash" "$out"
 
-# Test 9d & 9e: `libsh list` is flat by default and shows nested (>1 level) modules only with `-r|--recurse`
+# Test 9d & 9e: `libsh list` is flat by default and shows nested (>1 level) libraries only with `-r|--recurse`
 out_nested="$(TEST_TREE=1 TEST_DEEP=1 "$SANDBOX/proj/bin/app.bash" 2>&1)" || true
 if [[ "$out_nested" == *"media/audio/dsp/eq.bash"* ]]; then
-	assert_eq "9d. libsh list . omits deeply nested modules by default (without -r)" "flat-only" "recursed-by-default"
+	assert_eq "9d. libsh list . omits deeply nested libraries by default (without -r)" "flat-only" "recursed-by-default"
 else
-	assert_eq "9d. libsh list . omits deeply nested modules by default (without -r)" "flat-only" "flat-only"
+	assert_eq "9d. libsh list . omits deeply nested libraries by default (without -r)" "flat-only" "flat-only"
 fi
 
 out_nested_rec="$(LIBSH_HOME="$SANDBOX/proj" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , . media/audio/dsp/eq; libsh ls -r loaded')" || true
-assert_contains "9e. libsh ls -r loaded includes deeply nested modules" "media/audio/dsp/eq.bash" "$out_nested_rec"
+assert_contains "9e. libsh ls -r loaded includes deeply nested libraries" "media/audio/dsp/eq.bash" "$out_nested_rec"
 
 # Test 9f, 9g & 9h: `libsh list` optional module/prefix filtering with relative depth rules
 out_pfx_exact="$(LIBSH_HOME="$SANDBOX/proj" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , . core/msg media/audio/dsp/eq; libsh ls . media/audio/dsp')"
@@ -384,12 +384,12 @@ assert_contains "11. Cross-extension stem collision emits warning" "WARN:  libsh
 assert_contains "12. Extensionless source prefers .bash over .sh and preserves it" "DUAL=bash-impl" "$out"
 
 # ---------------------------------------------------------------------------
-# Test 13: Interactive module hot-reloading via libsh reload (with libsh guard)
+# Test 13: Interactive library hot-reloading via libsh reload (with libsh guard)
 # ---------------------------------------------------------------------------
 out="$(TEST_RELOAD=1 "$SANDBOX/proj/bin/app.bash" 2>&1)" || true
 assert_contains "13. libsh reload hot-reloads updated function and sets LIBSH_DIRTY=1" "RELOAD=v1->v2 DIRTY=1" "$out"
 
-# Test 13b & 13c: `libsh reload --core` / `libsh` and `libsh reload --all` preserve registries and reload core + modules
+# Test 13b & 13c: `libsh reload --core` / `libsh` and `libsh reload --all` preserve registries and reload core + libraries
 cp -r "$SANDBOX/proj" "$SANDBOX/reload_proj"
 out="$(LIBSH_HOME="$SANDBOX/reload_proj" bash -c '
 	set -euo pipefail
@@ -400,34 +400,34 @@ out="$(LIBSH_HOME="$SANDBOX/reload_proj" bash -c '
 	libsh reload libsh 2>&1
 	printf "CORE_RELOAD=%s|COUNT=%d|DIRTY=%s\n" "$LIBSH_VERSION" "${#_LIBSH_LOAD_ORDER[@]}" "${LIBSH_DIRTY:-0}"
 
-	# Modify core/utils.bash on disk and run `libsh reload --all` (must reload core AND loaded modules)
+	# Modify core/utils.bash on disk and run `libsh reload --all` (must reload core AND loaded libs)
 	sed -i "s/^LIBSH_VERSION=\"[^\"]*\"/LIBSH_VERSION=\"99.9.10-all\"/" "'"$SANDBOX"'/reload_proj/libsh.bash"
-	cat > "'"$SANDBOX"'/reload_proj/lib/core/utils.bash" <<'\''MODEOF'\''
+	cat > "'"$SANDBOX"'/reload_proj/lib/core/utils.bash" <<'\''LIBEOF'\''
 libsh guard && return 0
 core_util() { printf "core-util-v2"; }
-MODEOF
+LIBEOF
 	libsh reload --all 2>&1
 	printf "ALL_RELOAD=%s|%s|COUNT=%d\n" "$LIBSH_VERSION" "$(core_util)" "${#_LIBSH_LOAD_ORDER[@]}"
 ')"
 assert_contains "13b. libsh reload libsh reloads libsh.bash in-place, sets LIBSH_DIRTY=1, and preserves load order" \
 	"CORE_RELOAD=99.9.9-core|COUNT=1|DIRTY=1" "$out"
-assert_contains "13c. libsh reload --all reloads both libsh.bash core and all loaded modules" \
+assert_contains "13c. libsh reload --all reloads both libsh.bash core and all loaded libraries" \
 	"ALL_RELOAD=99.9.10-all|core-util-v2|COUNT=1" "$out"
 
-# Test 14 & 15: Same-basename modules across different folders get distinct hierarchical guards
+# Test 14 & 15: Same-basename libraries across different folders get distinct hierarchical guards
 out="$(TEST_SAME_BASENAME=1 "$SANDBOX/proj/bin/app.bash" 2>&1)" || true
-assert_contains "14. Same-basename modules in different folders both load" "UTILS=core-util+audio-util" "$out"
+assert_contains "14. Same-basename libraries in different folders both load" "UTILS=core-util+audio-util" "$out"
 assert_contains "15. Hierarchical guard variables set independently" "GUARDS=1,1" "$out"
 
 # ---------------------------------------------------------------------------
-# Test 16: Asset & module path resolution via `libsh locate` (LIBSH_PATH precedence, extensions, --rel, missing)
+# Test 16: Asset, module and library path resolution via `libsh locate` (LIBSH_PATH precedence, extensions, --rel, missing)
 # ---------------------------------------------------------------------------
 out="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" TEST_LOCATE=1 "$SANDBOX/proj/bin/app.bash" 2>&1)" || true
 assert_contains "16a. libsh locate respects LIBSH_PATH override order" "LOC_PY=$SANDBOX/ext_lib/audio/fob-out.py" "$out"
 assert_contains "16b. libsh locate resolves extensionless raw assets" "LOC_RAW=$SANDBOX/proj/lib/core/manifest" "$out"
-assert_contains "16c. libsh locate falls back to .sh for extensionless modules" "LOC_SH=$SANDBOX/proj/lib/core/posix-only.sh" "$out"
+assert_contains "16c. libsh locate falls back to .sh for extensionless libraries" "LOC_SH=$SANDBOX/proj/lib/core/posix-only.sh" "$out"
 assert_contains "16d. libsh locate --rel resolves sibling asset" "LOC_REL_JSON=$SANDBOX/proj/lib/audio/_settings.json" "$out"
-assert_contains "16e. libsh locate --rel resolves sibling module" "LOC_REL_MOD=$SANDBOX/proj/lib/audio/_codecs.bash" "$out"
+assert_contains "16e. libsh locate --rel resolves sibling library" "LOC_REL_LIB=$SANDBOX/proj/lib/audio/_codecs.bash" "$out"
 assert_contains "16f. libsh locate returns non-zero on missing asset" "LOC_MISSING=failed-cleanly" "$out"
 
 # Test 16g-16k: `libsh locate -f|--fuzzy` and `-i|--ignore-case`
@@ -666,7 +666,7 @@ if command -v shellcheck >/dev/null 2>&1; then
 fi
 
 # ---------------------------------------------------------------------------
-# Test 22: `libsh list paths` displays LIBSH_PATH search order, module origins, and shadowed overrides
+# Test 22: `libsh list paths` displays LIBSH_PATH search order, module, asset & library origins, and shadowed overrides
 # ---------------------------------------------------------------------------
 mkdir -p "$SANDBOX/ext_lib/core"
 cat > "$SANDBOX/ext_lib/core/utils.bash" <<'EOF'
@@ -676,9 +676,9 @@ EOF
 
 out="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , . core/utils core/msg; libsh list paths')"
 assert_contains "22a. libsh list paths lists LIBSH_PATH entries in order" "1. $SANDBOX/ext_lib" "$out"
-assert_contains "22b. libsh list paths shows winning LIBSH_PATH origin for overridden module" "core/utils.bash  [$SANDBOX/ext_lib]" "$out"
-assert_contains "22c. libsh list paths reports shadowed lower-priority module" "(shadows $SANDBOX/proj/lib/core/utils.bash)" "$out"
-assert_contains "22d. libsh list paths shows default LIBSH_PATH origin for non-overridden module" "core/msg.bash  [$SANDBOX/proj/lib]" "$out"
+assert_contains "22b. libsh list paths shows winning LIBSH_PATH origin for overridden library" "core/utils.bash  [$SANDBOX/ext_lib]" "$out"
+assert_contains "22c. libsh list paths reports shadowed lower-priority library" "(shadows $SANDBOX/proj/lib/core/utils.bash)" "$out"
+assert_contains "22d. libsh list paths shows default LIBSH_PATH origin for non-overridden library" "core/msg.bash  [$SANDBOX/proj/lib]" "$out"
 
 out_multi="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , . core/utils core/msg; libsh ls paths tree')"
 assert_contains "22e. libsh ls accepts multiple subcommands in requested order" "Loaded library origins (2):" "$out_multi"
@@ -688,7 +688,7 @@ out_all="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBO
 assert_contains "22g. libsh ls all prints loaded, paths, and tree sections" "Loaded libraries (2):" "$out_all"
 
 # ---------------------------------------------------------------------------
-# Test 23: Optional module loading (`-o` | `--optional` | `--if-exists`)
+# Test 23: Optional module, asset & library loading (`-o` | `--optional` | `--if-exists`)
 # ---------------------------------------------------------------------------
 out="$(bash -c '
 	set -euo pipefail
@@ -739,14 +739,14 @@ assert_eq "23d. libsh source -o still fails with code 4 when an existing optiona
 rc=0; bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh --unknown-flag' >/dev/null 2>&1 || rc=$?
 assert_eq "24a. Invalid CLI option exits with code 1" "1" "$rc"
 
-rc=0; bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh source no/such/module' >/dev/null 2>&1 || rc=$?
+rc=0; bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh source no/such/lib' >/dev/null 2>&1 || rc=$?
 assert_eq "24b. Missing library on source exits with code 2" "2" "$rc"
 
 rc=0; bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh locate no/such/asset.txt' >/dev/null 2>&1 || rc=$?
 assert_eq "24c. Missing asset on locate exits with code 2" "2" "$rc"
 
-rc=0; bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh reload no/such/module' >/dev/null 2>&1 || rc=$?
-assert_eq "24d. Missing module on reload exits with code 2" "2" "$rc"
+rc=0; bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh reload no/such/lib' >/dev/null 2>&1 || rc=$?
+assert_eq "24d. Missing library on reload exits with code 2" "2" "$rc"
 
 # ---------------------------------------------------------------------------
 # Test 25: Minimum version requirement assertions (`libsh version --min` & `libsh min-version`)
@@ -776,7 +776,7 @@ out_pos="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '
 	. "'"$SANDBOX"'/proj/libsh.bash"
 
 	# 1. source: trailing -o and -r
-	, . core/utils missing/opt_mod -o
+	, . core/utils missing/opt_lib -o
 	, . media -r
 	printf "SRC=%s|%s\n" "$(core_util)" "$(eq_preset)"
 
@@ -818,11 +818,15 @@ assert_eq "27c. libsh locate <basename> -r resolves nested asset respecting LIBS
 	"$SANDBOX/ext_lib/audio/fob-out.py" "$out_loc_rec"
 
 out_loc_deep="$(LIBSH_PATH="$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , locate dsp/eq -r')"
-assert_eq "27d. libsh locate <subpath> -r resolves nested module with extension inference" \
+assert_eq "27d. libsh locate <subpath> -r resolves nested library with extension inference" \
 	"$SANDBOX/proj/lib/media/audio/dsp/eq.bash" "$out_loc_deep"
 
+out_loc_dir_rec="$(LIBSH_PATH="$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , locate dsp -r')"
+assert_eq "27e. libsh locate <subdir> -r resolves nested module/asset directory" \
+	"$SANDBOX/proj/lib/media/audio/dsp" "$out_loc_dir_rec"
+
 # ---------------------------------------------------------------------------
-# Test 28: Module & library introspection (`libsh doc` / `libsh info`)
+# Test 28: Module, asset & library introspection (`libsh doc` / `libsh info`)
 # ---------------------------------------------------------------------------
 cat > "$SANDBOX/proj/lib/core/documented.bash" <<'EOF'
 # @file core/documented.bash
@@ -843,10 +847,6 @@ _doc_internal() {
 	return 0
 }
 EOF
-
-out_loc_dir_rec="$(LIBSH_PATH="$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , locate dsp -r')"
-assert_eq "27e. libsh locate <subdir> -r resolves nested module/asset directory" \
-	"$SANDBOX/proj/lib/media/audio/dsp" "$out_loc_dir_rec"
 
 out_doc_sum="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh doc core/documented')"
 assert_contains "28a. libsh doc prints @brief summary" "Brief:  Documented test library for introspection." "$out_doc_sum"
@@ -870,8 +870,8 @@ assert_contains "28l. libsh info <module_dir> lists member libraries and @brief 
 assert_contains "28m. libsh info <module_dir> renders member @brief text" "Documented test library for introspection." "$out_doc_dir"
 
 rc=0
-bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh doc no/such/module' >/dev/null 2>&1 || rc=$?
-assert_eq "28n. libsh doc exits with code 2 when module is not found" "2" "$rc"
+bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh doc no/such/library' >/dev/null 2>&1 || rc=$?
+assert_eq "28n. libsh doc exits with code 2 when library is not found" "2" "$rc"
 
 out_doc_media_flat="$(bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh doc media -v')"
 assert_not_contains "28o. libsh doc <dir> -v is flat by default (omits nested sub-modules without -r)" "dsp/eq.bash" "$out_doc_media_flat"
@@ -938,18 +938,11 @@ out_doc_nul="$(bash -c '
 ')"
 assert_contains "28z. libsh doc <dir> -0 emits NUL-delimited canonical member paths" "N=" "$out_doc_nul"
 
-# Test 29q-29r: `libsh search -A|--assets` and `-f|--fuzzy`
-out_srch_assets="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh search fob-out.py -r -A -d')"
-assert_contains "29q. libsh search -r -A discovers non-shell assets" "audio/fob-out.py" "$out_srch_assets"
-
-out_srch_fuzzy="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh search -f -r documented')"
-assert_contains "29r. libsh search -f|--fuzzy works as an accepted alias" "core/documented.bash" "$out_srch_fuzzy"
-
 # ---------------------------------------------------------------------------
-# Test 29: Module & library discovery across LIBSH_PATH (`libsh search`)
+# Test 29: Module, asset & library discovery across LIBSH_PATH (`libsh search`)
 # ---------------------------------------------------------------------------
 out_srch_flat="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh search')"
-assert_contains "29a. libsh search lists top-level libraries in LIBSH_PATH" "ext-mod.bash" "$out_srch_flat"
+assert_contains "29a. libsh search lists top-level libraries in LIBSH_PATH" "ext-lib.bash" "$out_srch_flat"
 assert_not_contains "29b. libsh search is flat by default (omits subdirectory modules without -r)" "core/documented.bash" "$out_srch_flat"
 
 out_srch_rec="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh search -r')"
@@ -1007,6 +1000,13 @@ rc=0
 bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh search -E "["' >/dev/null 2>&1 || rc=$?
 assert_eq "29p. libsh search -E exits with code 1 on invalid regex syntax" "1" "$rc"
 
+# Test 29q-29r: `libsh search -A|--assets` and `-f|--fuzzy`
+out_srch_assets="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh search fob-out.py -r -A -d')"
+assert_contains "29q. libsh search -r -A discovers non-shell assets" "audio/fob-out.py" "$out_srch_assets"
+
+out_srch_fuzzy="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh search -f -r documented')"
+assert_contains "29r. libsh search -f|--fuzzy works as an accepted alias" "core/documented.bash" "$out_srch_fuzzy"
+
 # ---------------------------------------------------------------------------
 # Test 30: `libsh list` (`ls`) with `-d|--doc` and `-v|--verbose|--full`
 # ---------------------------------------------------------------------------
@@ -1027,7 +1027,7 @@ bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh ls -0 -d loaded' >/dev/null 2>&
 assert_eq "30e. libsh ls -0 rejects -d|--doc with code 1" "1" "$rc"
 
 # ---------------------------------------------------------------------------
-# Test 31: `libsh status <library|module>` with version metadata and `-d` / `-v`
+# Test 31: `libsh status <library|asset|module>` with version metadata and `-d` / `-v`
 # ---------------------------------------------------------------------------
 cat > "$SANDBOX/proj/lib/core/versioned.bash" <<'EOF'
 # @file core/versioned.bash
