@@ -158,7 +158,14 @@ rewrite_stream() {
 		close(cmd)
 		return res
 	}
-	function resolve_rel(req, recurse, is_opt, base, path) {
+	function resolve_rel(req, recurse, is_opt, base, path, dir_req) {
+		if (req ~ /\/$/) {
+			dir_req = req
+			sub(/\/+$/, "", dir_req)
+			base = (src_rel_dir != "") ? shadow_root "/" src_rel_dir "/" dir_req : shadow_root "/" dir_req
+			if (is_dir(base)) return expand_dir(base, base, recurse)
+			return is_opt ? ":" : ". \"" base "\""
+		}
 		base = (src_rel_dir != "") ? shadow_root "/" src_rel_dir "/" req : shadow_root "/" req
 		if (is_dir(base)) return expand_dir(base, base, recurse)
 		if (req ~ /\.(bash|sh)$/) {
@@ -171,7 +178,17 @@ rewrite_stream() {
 		if ((getline _ < path) >= 0) { close(path); return ". \"" path "\"" }
 		return is_opt ? ":" : ". \"" base ".bash\""
 	}
-	function resolve_target(req, recurse, is_opt, d, cand, path) {
+	function resolve_target(req, recurse, is_opt, d, cand, path, dir_req) {
+		if (req ~ /\/$/) {
+			dir_req = req
+			sub(/\/+$/, "", dir_req)
+			for (d = 1; d <= n_dirs; d++) {
+				if (search_dirs[d] == "") continue
+				path = search_dirs[d] "/" dir_req
+				if (is_dir(path)) return expand_dir(path, shadow_lib "/" dir_req, recurse)
+			}
+			return is_opt ? ":" : ". \"" shadow_lib "/" dir_req "\""
+		}
 		if (req ~ /\.(bash|sh)$/) {
 			for (d = 1; d <= n_dirs; d++) {
 				if (search_dirs[d] == "") continue

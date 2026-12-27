@@ -42,7 +42,7 @@ __libsh_collect_candidates() {
 		if (( include_dirs )); then
 			while IFS= builtin read -r -d '' file; do
 				rel="${file#"$dir/"}"
-				items+=("$rel")
+				items+=("${rel}/")
 			done < <(command find -L "$dir" -mindepth 1 -maxdepth 4 -type d "${name_filter[@]}" -print0 2>/dev/null)
 		fi
 	done

@@ -1133,4 +1133,51 @@ bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh min-version 9.9.9 core/versione
 assert_eq "31w. libsh min-version exits 1 when library version is older than required" "1" "$rc"
 
 # ---------------------------------------------------------------------------
+# Test 32: Library vs. module collision precedence & trailing '/' disambiguation
+# ---------------------------------------------------------------------------
+mkdir -p "$SANDBOX/proj/lib/collide"
+cat > "$SANDBOX/proj/lib/collide.bash" <<'EOF'
+# @file collide.bash
+# @brief Top-level library sharing a stem with module collide/.
+libsh guard && return 0
+collide_lib_fn() { printf 'from-collide-lib'; }
+EOF
+
+cat > "$SANDBOX/proj/lib/collide/member.bash" <<'EOF'
+# @file collide/member.bash
+# @brief Member library inside module collide/.
+libsh guard && return 0
+collide_mod_fn() { printf 'from-collide-mod'; }
+EOF
+
+out_col="$(LIBSH_HOME="$SANDBOX/proj" bash -c '
+	set -euo pipefail
+	. "'"$SANDBOX"'/proj/libsh.bash"
+	printf "LOC_LIB=%s\n" "$(libsh locate collide)"
+	printf "LOC_MOD=%s\n" "$(libsh locate collide/)"
+	, . collide
+	printf "SRC_LIB=%s\n" "$(collide_lib_fn)"
+	, . collide/
+	printf "SRC_MOD=%s\n" "$(collide_mod_fn)"
+	libsh doc collide
+	libsh doc collide/
+	libsh status collide
+	libsh status collide/
+')"
+assert_contains "32a. locate collide prefers collide.bash over collide/" \
+	"LOC_LIB=$SANDBOX/proj/lib/collide.bash" "$out_col"
+assert_contains "32b. locate collide/ resolves module directory collide/" \
+	"LOC_MOD=$SANDBOX/proj/lib/collide" "$out_col"
+assert_contains "32c. source collide loads collide.bash library" \
+	"SRC_LIB=from-collide-lib" "$out_col"
+assert_contains "32d. source collide/ loads collide/ module members" \
+	"SRC_MOD=from-collide-mod" "$out_col"
+assert_contains "32e. doc collide inspects collide.bash library" \
+	"File:   collide.bash" "$out_col"
+assert_contains "32f. doc collide/ inspects Module collide/" \
+	"Module: collide/" "$out_col"
+assert_contains "32g. status collide/ inspects Module collide/" \
+	"Module collide/ (" "$out_col"
+
+# ---------------------------------------------------------------------------
 test_summary

@@ -235,11 +235,11 @@ _libsh_find_lib() {
 	fi
 
 	if (( asset_mode )); then
-		# Asset mode: check exact name first, then .bash / .sh fallback if extensionless
+		# Asset mode: explicit extension first; otherwise check .bash -> .sh -> exact file
 		if [[ "${req##*/}" == *.* ]]; then
 			candidates=("$req")
 		else
-			candidates=("$req" "${req}.bash" "${req}.sh")
+			candidates=("${req}.bash" "${req}.sh" "$req")
 		fi
 	else
 		# Library mode: explicit .bash/.sh first, otherwise infer .bash then .sh
@@ -254,7 +254,7 @@ _libsh_find_lib() {
 		[[ -z "$search_dir" ]] && continue
 		for ext in "${candidates[@]}"; do
 			candidate="${search_dir}/${ext}"
-			if [[ -r "$candidate" ]]; then
+			if [[ -f "$candidate" && -r "$candidate" ]]; then
 				if _libsh_resolve_path _libsh_find_lib_out "$candidate"; then
 					return 0
 				fi
@@ -278,7 +278,7 @@ _libsh_validate_regex() {
 }
 
 # Locate an asset, module or library across LIBSH_PATH (or relative to caller with --rel,
-# or substring search across LIBSH_PATH with -f|--fuzzy).
+# or substring/regex search across LIBSH_PATH with -f|--fuzzy / -E|--regex).
 _libsh_locate() {
 	local rel=0 fuzzy=0 regex=0 ignore_case=0 null_sep=0 recurse=0
 	local -a args=()
@@ -378,34 +378,50 @@ _libsh_locate() {
 
 		local caller_dir="${caller_file%/*}"
 		local base="${caller_dir}/${req}"
-		if [[ -r "$base" ]]; then
-			_libsh_resolve_path target "$base" || return
-		elif [[ "${req##*/}" != *.* && -r "${base}.bash" ]]; then
-			_libsh_resolve_path target "${base}.bash" || return
-		elif [[ "${req##*/}" != *.* && -r "${base}.sh" ]]; then
-			_libsh_resolve_path target "${base}.sh" || return
-		elif (( recurse )); then
-			local -a matches=()
-			if [[ "${req##*/}" == *.* ]]; then
+		if [[ "$req" == */ ]]; then
+			local dir_base="${base%/}"
+			if [[ -d "$dir_base" ]]; then
+				_libsh_resolve_path target "$dir_base" || return
+			elif (( recurse )); then
+				local -a matches=()
 				builtin mapfile -d '' -t matches < <(
-					command find -L "$caller_dir" -mindepth 1 \( -type f -o -type d \) ! -name '.*' -path "*/${req}" -print0 | LC_ALL=C command sort -z
+					command find -L "$caller_dir" -mindepth 1 -type d ! -name '.*' -path "*/${req%/}" -print0 | LC_ALL=C command sort -z
 				)
+				(( ${#matches[@]} > 0 )) || return 2
+				_libsh_resolve_path target "${matches[0]}" || return
 			else
-				builtin mapfile -d '' -t matches < <(
-					command find -L "$caller_dir" -mindepth 1 \( -type f -o -type d \) ! -name '.*' \
-						\( -path "*/${req}" -o -path "*/${req}.bash" -o -path "*/${req}.sh" \) -print0 | LC_ALL=C command sort -z
-				)
+				return 2
 			fi
+		elif [[ "${req##*/}" == *.* ]]; then
+			if [[ -f "$base" && -r "$base" ]]; then
+				_libsh_resolve_path target "$base" || return
+			elif (( recurse )); then
+				local -a matches=()
+				builtin mapfile -d '' -t matches < <(
+					command find -L "$caller_dir" -mindepth 1 -type f ! -name '.*' -path "*/${req}" -print0 | LC_ALL=C command sort -z
+				)
+				(( ${#matches[@]} > 0 )) || return 2
+				_libsh_resolve_path target "${matches[0]}" || return
+			else
+				return 2
+			fi
+		elif [[ -f "${base}.bash" && -r "${base}.bash" ]]; then
+			_libsh_resolve_path target "${base}.bash" || return
+		elif [[ -f "${base}.sh" && -r "${base}.sh" ]]; then
+			_libsh_resolve_path target "${base}.sh" || return
+		elif [[ -f "$base" && -r "$base" ]]; then
+			_libsh_resolve_path target "$base" || return
+		elif [[ -d "$base" ]]; then
+			_libsh_resolve_path target "$base" || return
 		elif (( recurse )); then
 			local -a matches=()
-			if [[ "${req##*/}" == *.* ]]; then
+			builtin mapfile -d '' -t matches < <(
+				command find -L "$caller_dir" -mindepth 1 -type f ! -name '.*' \
+					\( -path "*/${req}.bash" -o -path "*/${req}.sh" -o -path "*/${req}" \) -print0 | LC_ALL=C command sort -z
+			)
+			if (( ${#matches[@]} == 0 )); then
 				builtin mapfile -d '' -t matches < <(
-					command find -L "$caller_dir" -type f ! -name '.*' -path "*/${req}" -print0 | LC_ALL=C command sort -z
-				)
-			else
-				builtin mapfile -d '' -t matches < <(
-					command find -L "$caller_dir" -type f ! -name '.*' \
-						\( -path "*/${req}" -o -path "*/${req}.bash" -o -path "*/${req}.sh" \) -print0 | LC_ALL=C command sort -z
+					command find -L "$caller_dir" -mindepth 1 -type d ! -name '.*' -path "*/${req}" -print0 | LC_ALL=C command sort -z
 				)
 			fi
 			(( ${#matches[@]} > 0 )) || return 2
@@ -414,37 +430,73 @@ _libsh_locate() {
 			return 2
 		fi
 	else
-		if ! _libsh_find_lib target "$req" 1; then
-			(( recurse )) || return 2
-			local -a search_dirs=() matches=()
-			local search_dir=""
-			if [[ "$req" == /* ]]; then
-				local dir_part="${req%/*}"
-				search_dirs=("${dir_part:-/}")
-				req="${req##*/}"
-			elif [[ -n "${LIBSH_PATH:-}" ]]; then
-				IFS=':' builtin read -ra search_dirs <<< "$LIBSH_PATH"
+		local mod_dir=""
+		if [[ "$req" == */ ]]; then
+			if _libsh_find_module_dir mod_dir "${req%/}"; then
+				target="$mod_dir"
+			elif (( recurse )); then
+				local -a search_dirs=() matches=()
+				local search_dir="" dir_req="${req%/}"
+				if [[ "$dir_req" == /* ]]; then
+					local dir_part="${dir_req%/*}"
+					search_dirs=("${dir_part:-/}")
+					dir_req="${dir_req##*/}"
+				elif [[ -n "${LIBSH_PATH:-}" ]]; then
+					IFS=':' builtin read -ra search_dirs <<< "$LIBSH_PATH"
+				fi
+				for search_dir in "${search_dirs[@]}"; do
+					[[ -z "$search_dir" || ! -d "$search_dir" ]] && continue
+					search_dir="${search_dir%/}"
+					builtin mapfile -d '' -t matches < <(
+						command find -L "$search_dir" -mindepth 1 -type d ! -name '.*' -path "*/${dir_req}" -print0 | LC_ALL=C command sort -z
+					)
+					if (( ${#matches[@]} > 0 )); then
+						_libsh_resolve_path target "${matches[0]}" || return
+						break
+					fi
+				done
 			fi
-
-			for search_dir in "${search_dirs[@]}"; do
-				[[ -z "$search_dir" || ! -d "$search_dir" ]] && continue
-				search_dir="${search_dir%/}"
-				if [[ "${req##*/}" == *.* ]]; then
-					builtin mapfile -d '' -t matches < <(
-						command find -L "$search_dir" -mindepth 1 \( -type f -o -type d \) ! -name '.*' -path "*/${req}" -print0 | LC_ALL=C command sort -z
-					)
-				else
-					builtin mapfile -d '' -t matches < <(
-						command find -L "$search_dir" -mindepth 1 \( -type f -o -type d \) ! -name '.*' \
-							\( -path "*/${req}" -o -path "*/${req}.bash" -o -path "*/${req}.sh" \) -print0 | LC_ALL=C command sort -z
-					)
-				fi
-				if (( ${#matches[@]} > 0 )); then
-					_libsh_resolve_path target "${matches[0]}" || return
-					break
-				fi
-			done
 			[[ -n "$target" ]] || return 2
+		elif ! _libsh_find_lib target "$req" 1; then
+			if _libsh_find_module_dir mod_dir "$req"; then
+				target="$mod_dir"
+			else
+				(( recurse )) || return 2
+				local -a search_dirs=() matches=()
+				local search_dir=""
+				if [[ "$req" == /* ]]; then
+					local dir_part="${req%/*}"
+					search_dirs=("${dir_part:-/}")
+					req="${req##*/}"
+				elif [[ -n "${LIBSH_PATH:-}" ]]; then
+					IFS=':' builtin read -ra search_dirs <<< "$LIBSH_PATH"
+				fi
+
+				for search_dir in "${search_dirs[@]}"; do
+					[[ -z "$search_dir" || ! -d "$search_dir" ]] && continue
+					search_dir="${search_dir%/}"
+					if [[ "${req##*/}" == *.* ]]; then
+						builtin mapfile -d '' -t matches < <(
+							command find -L "$search_dir" -mindepth 1 -type f ! -name '.*' -path "*/${req}" -print0 | LC_ALL=C command sort -z
+						)
+					else
+						builtin mapfile -d '' -t matches < <(
+							command find -L "$search_dir" -mindepth 1 -type f ! -name '.*' \
+								\( -path "*/${req}.bash" -o -path "*/${req}.sh" -o -path "*/${req}" \) -print0 | LC_ALL=C command sort -z
+						)
+						if (( ${#matches[@]} == 0 )); then
+							builtin mapfile -d '' -t matches < <(
+								command find -L "$search_dir" -mindepth 1 -type d ! -name '.*' -path "*/${req}" -print0 | LC_ALL=C command sort -z
+							)
+						fi
+					fi
+					if (( ${#matches[@]} > 0 )); then
+						_libsh_resolve_path target "${matches[0]}" || return
+						break
+					fi
+				done
+				[[ -n "$target" ]] || return 2
+			fi
 		fi
 	fi
 
@@ -577,7 +629,7 @@ _libsh_source() {
 	local req="" target="" mod_dir=""
 	for req in "${args[@]}"; do
 		if (( recurse )); then
-			if ! _libsh_find_module_dir mod_dir "$req" "$caller_file"; then
+			if ! _libsh_find_module_dir mod_dir "${req%/}" "$caller_file"; then
 				(( optional )) && continue
 				builtin printf 'FATAL: libsh source -r|--recurse requires a module directory, not found: "%s"\n' "$req" >&2
 				# Not-found paths (return exitcode 2)
@@ -588,10 +640,30 @@ _libsh_source() {
 		fi
 
 		if (( rel )); then
-			if _libsh_find_module_dir mod_dir "$req" "$caller_file"; then
+			if [[ "$req" == */ ]]; then
+				if ! _libsh_find_module_dir mod_dir "${req%/}" "$caller_file"; then
+					(( optional )) && continue
+					builtin printf 'FATAL: libsh source --rel cannot locate module directory "%s"\n' "$req" >&2
+					return 2
+				fi
+				_libsh_source_dir "$mod_dir" 0 "$bash_source" || return
+			elif _libsh_find_module_dir mod_dir "$req" "$caller_file"; then
 				_libsh_source_dir "$mod_dir" 0 "$bash_source" || return
 			else
 				_libsh_source_rel "$req" "$caller_file" "$bash_source" "$optional" || return
+			fi
+			continue
+		fi
+
+		# Explicit trailing '/' resolves strictly as a module directory (bypassing library lookup)
+		if [[ "$req" == */ ]]; then
+			if _libsh_find_module_dir mod_dir "${req%/}"; then
+				_libsh_source_dir "$mod_dir" 0 "$bash_source" || return
+			else
+				(( optional )) && continue
+				builtin printf 'FATAL: libsh source (.) cannot locate module directory "%s" (LIBSH_PATH=%s)\n' \
+					"$req" "${LIBSH_PATH:-<unset>}" >&2
+				return 2
 			fi
 			continue
 		fi
@@ -1611,26 +1683,26 @@ _libsh_status() {
 					rel_m="${merged_rels[$i]}"
 					_libsh_status_one_file "${req%/}/${rel_m}" "${merged_files[$i]}" "${req%/}/${rel_m%.*}"
 				done
-			elif [[ -r "$req" ]]; then
+			elif [[ "$req" != */ && -r "$req" ]]; then
 				_libsh_resolve_path target "$req" || return 2
 				_libsh_status_one_file "$req" "$target" "$req"
-			elif [[ "${req##*/}" != *.* && -r "${req}.bash" ]]; then
+			elif [[ "$req" != */ && "${req##*/}" != *.* && -r "${req}.bash" ]]; then
 				_libsh_resolve_path target "${req}.bash" || return 2
 				_libsh_status_one_file "$req" "$target" "$req"
-			elif [[ "${req##*/}" != *.* && -r "${req}.sh" ]]; then
+			elif [[ "$req" != */ && "${req##*/}" != *.* && -r "${req}.sh" ]]; then
 				_libsh_resolve_path target "${req}.sh" || return 2
 				_libsh_status_one_file "$req" "$target" "$req"
 			else
 				builtin printf 'FATAL: libsh status: cannot locate "%s"\n' "$req" >&2
 				return 2
 			fi
-		elif _libsh_find_lib target "$req" 1 && [[ ! -d "$target" ]]; then
+		elif [[ "$req" != */ ]] && _libsh_find_lib target "$req" 1 && [[ ! -d "$target" ]]; then
 			_libsh_status_one_file "$req" "$target" "$req"
-		elif _libsh_find_module_dir mod_dir "$req"; then
+		elif _libsh_find_module_dir mod_dir "${req%/}"; then
 			local -a merged_rels=() merged_files=()
 			local single_dir=""
 			[[ "$req" == /* ]] && single_dir="$mod_dir"
-			_libsh_collect_module_members merged_rels merged_files "$req" "$recurse" "$include_private" "$single_dir" "$include_assets"
+			_libsh_collect_module_members merged_rels merged_files "${req%/}" "$recurse" "$include_private" "$single_dir" "$include_assets"
 			if (( null_sep )); then
 				local m=""
 				for m in "${merged_files[@]}"; do
@@ -1645,7 +1717,7 @@ _libsh_status() {
 			local i=0 rel_m=""
 			for (( i = 0; i < ${#merged_files[@]}; i++ )); do
 				rel_m="${merged_rels[$i]}"
-				_libsh_status_one_file "${req}/${rel_m}" "${merged_files[$i]}" "${req}/${rel_m%.*}"
+				_libsh_status_one_file "${req%/}/${rel_m}" "${merged_files[$i]}" "${req%/}/${rel_m%.*}"
 			done
 		else
 			builtin printf 'FATAL: libsh status: cannot locate "%s" (LIBSH_PATH=%s)\n' \
@@ -2046,11 +2118,11 @@ _libsh_info() {
 		if [[ -d "$base" ]]; then
 			target="$base"
 			is_dir=1
-		elif [[ -r "$base" ]]; then
+		elif [[ "$req" != */ && -r "$base" ]]; then
 			_libsh_resolve_path target "$base" || return
-		elif [[ "${req##*/}" != *.* && -r "${base}.bash" ]]; then
+		elif [[ "$req" != */ && "${req##*/}" != *.* && -r "${base}.bash" ]]; then
 			_libsh_resolve_path target "${base}.bash" || return
-		elif [[ "${req##*/}" != *.* && -r "${base}.sh" ]]; then
+		elif [[ "$req" != */ && "${req##*/}" != *.* && -r "${base}.sh" ]]; then
 			_libsh_resolve_path target "${base}.sh" || return
 		else
 			builtin printf 'FATAL: libsh info: cannot locate "%s"\n' "$req" >&2
@@ -2068,19 +2140,19 @@ _libsh_info() {
 			[[ "$target" == -* ]] && target="./$target"
 			target="$(builtin unset CDPATH; builtin cd -P "$target" 2>/dev/null && builtin printf '%s' "$PWD")" || return 2
 			is_dir=1
-		elif [[ -r "$req" ]]; then
+		elif [[ "$req" != */ && -r "$req" ]]; then
 			_libsh_resolve_path target "$req" || return 2
-		elif [[ "${req##*/}" != *.* && -r "${req}.bash" ]]; then
+		elif [[ "$req" != */ && "${req##*/}" != *.* && -r "${req}.bash" ]]; then
 			_libsh_resolve_path target "${req}.bash" || return 2
-		elif [[ "${req##*/}" != *.* && -r "${req}.sh" ]]; then
+		elif [[ "$req" != */ && "${req##*/}" != *.* && -r "${req}.sh" ]]; then
 			_libsh_resolve_path target "${req}.sh" || return 2
 		else
 			builtin printf 'FATAL: libsh info: cannot locate "%s"\n' "$req" >&2
 			return 2
 		fi
-	elif _libsh_find_lib target "$req" 1 && [[ ! -d "$target" ]]; then
+	elif [[ "$req" != */ ]] && _libsh_find_lib target "$req" 1 && [[ ! -d "$target" ]]; then
 		is_dir=0
-	elif _libsh_find_module_dir target "$req"; then
+	elif _libsh_find_module_dir target "${req%/}"; then
 		is_dir=1
 	else
 		builtin printf 'FATAL: libsh info: cannot locate "%s" (LIBSH_PATH=%s)\n' \
@@ -2094,7 +2166,7 @@ _libsh_info() {
 		local -a merged_rels=() merged_files=()
 		local single_dir=""
 		(( rel )) || [[ "$req" == /* || "$req" == ./* || "$req" == ../* ]] && single_dir="$target"
-		_libsh_collect_module_members merged_rels merged_files "$req" "$recurse" "$include_private" "$single_dir" "$include_assets"
+		_libsh_collect_module_members merged_rels merged_files "${req%/}" "$recurse" "$include_private" "$single_dir" "$include_assets"
 		if (( null_sep )); then
 			local m=""
 			for m in "${merged_files[@]}"; do
