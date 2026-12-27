@@ -51,12 +51,15 @@ Every push to `main` and every pull request automatically triggers `.github/work
 
 ## 3. Adding New Modules or Tests
 
-* **New library modules (`lib/<domain>/<name>.bash`):**
-  * Start with the two `# SPDX-*` comment lines, `shdoc` annotations (`# @file`, `# @version 0.1.0`, `# @brief`, `# @description`), `libsh guard && return 0`, `[[ -v <MOD>_VERSION ]] || readonly <MOD>_VERSION="0.1.0"`.
-  * Keep the module strict-mode (`set -euo pipefail`) and `libsh reload` friendly (guard `readonly` variables with `[[ -v VAR ]] || readonly VAR=...`).
-  * Remember: always pass `-g` for module-level arrays and associative arrays (`declare -ga my_list=(...)`, `declare -gA my_map=(...)`). Plain assignments (`FOO=1`, `readonly BAR=2`) bind globally automatically.
+* **New module directories (`lib/<modname>/.module.sh`):**
+  * Place a `.module.sh` metadata file inside each module directory (`lib/<modname>/.module.sh`) starting with the two `# SPDX-*` comment lines, `shdoc` annotations (`# @file <modname>/.module.sh`, `# @version 0.1.0`, `# @brief`, `# @description`), and `[[ -v <MOD>_VERSION ]] || readonly <MOD>_VERSION="0.1.0"`.
+  * Because `.module.sh` is dot-prefixed, `libsh source` skips it when loading module directories, while `libsh doc`, `libsh status`, `libsh search -d`, `libsh version`, and `bin/gen-docs-libsh` use it for module-level version and summary metadata.
+* **New libraries (`lib/<modname>/<library>.bash`):**
+  * Start with the two `# SPDX-*` comment lines, `shdoc` annotations (`# @file`, `# @version 0.1.0`, `# @brief`, `# @description`), `libsh guard && return 0`, and `[[ -v <LIB>_VERSION ]] || readonly <LIB>_VERSION="0.1.0"`.
+  * Keep the library strict-mode (`set -euo pipefail`) and `libsh reload` friendly (guard `readonly` variables with `[[ -v VAR ]] || readonly VAR=...`).
+  * Remember: always pass `-g` for library-level (global) arrays and associative arrays (`declare -ga my_list=(...)`, `declare -gA my_map=(...)`). Plain assignments (`FOO=1`, `readonly BAR=2`) bind globally automatically.
 * **New test suites (`tests/test_<name>.bash`):**
-  * Name library suites `tests/test_<module>-<library>.bash` (matching `lib/<module>/<library>.bash`) and make the file executable (`chmod +x tests/test_<name>.bash`).
+  * Name library suites `tests/test_<modname>-<library>.bash` (matching `lib/<modname>/<library>.bash`) and make the file executable (`chmod +x tests/test_<name>.bash`).
   * `./bin/check-libsh` automatically discovers and executes any `tests/test_*.bash` file.
 * **New dotfiles or non-code assets:**
   * Add inline `# SPDX-*` headers where supported, or register the path in `REUSE.toml`.

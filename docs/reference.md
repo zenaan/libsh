@@ -77,7 +77,7 @@ up to `--`). Also exposed via the zero-friction `,` alias for `libsh` and `.` al
 | `install` | `--prefix`, `--destdir`, `-f`, `-n` | Install components (`all`, `core`, `zudio`, `fob`) into `--prefix` (default `~/.local`), tracking `.libsh-manifest` (including `etc/scannable-exts.conf`) and requiring `-f\|--force` on downgrades. |
 | `uninstall` | `--prefix`, `--destdir`, `-q` | Remove installed files recorded in `.libsh-manifest` and prune empty directories. |
 | `env` | — | Print machine-readable `LIBSH_VERSION`, `LIBSH_DIRTY`, `LIBSH_HOME`, and `LIBSH_PATH` `KEY=VALUE` lines. |
-| `version` | `--min`, `--reqs` | Print `$LIBSH_VERSION` (or a library's version), assert and record a minimum required version (`libsh version --min <ver> [lib]` / `libsh min-version <ver> [lib]`), or list recorded requirements (`--reqs`). |
+| `version` | `--min`, `--reqs` | Print `$LIBSH_VERSION` (or a library, module, or asset's version), assert and record a minimum required version (`libsh version --min <ver> [target]` / `libsh min-version <ver> [target]`), or list recorded requirements (`--reqs`). |
 | `help` / `man` | `-v`, `-h` | Show grouped command overview (`help`), subcommand details (`help <cmd>` / `man <cmd>`), or full paged manual (`help -v` / `man`). |
 
 ##### Example

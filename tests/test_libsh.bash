@@ -1223,4 +1223,42 @@ assert_eq "33f. libsh install installs .module.sh into share/libsh/lib/modmeta/.
 bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh uninstall --prefix /opt/libsh --destdir "'"$SANDBOX"'/mod-stage" --quiet'
 
 # ---------------------------------------------------------------------------
+# Test 34: Module-level `libsh version`, `--min`, `min-version`, and collision precedence
+# ---------------------------------------------------------------------------
+cat > "$SANDBOX/proj/lib/collide/.module.sh" <<'EOF'
+# @file collide/.module.sh
+# @version 0.5.0
+# @brief Colliding module directory metadata.
+[[ -v COLLIDE_VERSION ]] || readonly COLLIDE_VERSION="0.5.0"
+EOF
+
+sed -i 's/^# @brief Top-level library/# @version 0.4.0\n# @brief Top-level library/' "$SANDBOX/proj/lib/collide.bash"
+
+out_mod_ver="$(LIBSH_HOME="$SANDBOX/proj" bash -c '
+	set -euo pipefail
+	. "'"$SANDBOX"'/proj/libsh.bash"
+	printf "MOD_VER=%s\n" "$(libsh version modmeta)"
+	printf "COL_LIB_VER=%s\n" "$(libsh version collide)"
+	printf "COL_MOD_VER=%s\n" "$(libsh version collide/)"
+	libsh version --min 0.3.0 modmeta
+	libsh min-version 0.5.0 collide/
+	libsh version --reqs
+	libsh status modmeta/
+')"
+assert_contains "34a. libsh version <module> prints version from .module.sh" \
+	"MOD_VER=0.3.0" "$out_mod_ver"
+assert_contains "34b. libsh version collide prefers collide.bash over collide/" \
+	"COL_LIB_VER=0.4.0" "$out_mod_ver"
+assert_contains "34c. libsh version collide/ resolves module collide/.module.sh" \
+	"COL_MOD_VER=0.5.0" "$out_mod_ver"
+assert_contains "34d. libsh version --reqs records satisfied module .module.sh constraints" \
+	"$SANDBOX/proj/lib/modmeta/.module.sh >= 0.3.0" "$out_mod_ver"
+assert_contains "34e. libsh status <module>/ displays recorded module minimum version" \
+	"Module modmeta/ v0.3.0 (requires >= 0.3.0)" "$out_mod_ver"
+
+rc=0
+LIBSH_HOME="$SANDBOX/proj" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh min-version 9.0.0 modmeta/' >/dev/null 2>&1 || rc=$?
+assert_eq "34f. libsh min-version exits 1 when module version is older than required" "1" "$rc"
+
+# ---------------------------------------------------------------------------
 test_summary

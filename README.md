@@ -177,6 +177,14 @@ msg_warn "Cache miss" "falling back to upstream"
 , ls -r . audio
 , ls all
 
+# Query or assert minimum versions (core, library, module, or asset) & inspect declared requirements
+, version
+, version core/msg
+, version core/
+, min-version 0.4.4
+, version --min 0.1.0 core/
+, version --reqs
+
 # Inspect or switch your active LibSH environment across shells/terms
 libsh-env status
 
@@ -201,8 +209,10 @@ libsh-env status
 | **`install`** | `--prefix`, `--destdir`, `-f`, `-n` | Install components (`all`, `core`, `zudio`, `fob`) into `--prefix` (default `~/.local`), tracking `.libsh-manifest` and requiring `-f\|--force` on downgrades. |
 | **`uninstall`** | `--prefix`, `--destdir`, `-q` | Remove installed files recorded in `.libsh-manifest` and prune empty directories. |
 | **`env`** | — | Print `LIBSH_VERSION`, `LIBSH_DIRTY`, `LIBSH_HOME`, and `LIBSH_PATH` `KEY=VALUE` lines. |
-| **`version`** | `--min` | Print `$LIBSH_VERSION`, or assert a minimum required version (`libsh version --min <ver>` / `libsh min-version <ver>`). |
+| **`version`** | `--min`, `--reqs` | Print `$LIBSH_VERSION` (or a library, module, or asset's version), assert and record a minimum required version (`libsh version --min <ver> [target]` / `libsh min-version <ver> [target]`), or list recorded requirements (`--reqs`). |
 | **`help` / `man`** | `-v`, `-h` | Show grouped command overview (`help`), subcommand details (`help <cmd>` / `man <cmd>`), or full paged manual (`help -v` / `man`). |
+
+> **Trailing `/` Module Disambiguation:** When a library (`foo.bash`) and a module directory (`foo/`) share the same name, extensionless `foo` resolves to the library across `source`, `locate`, `doc`/`info`, `status`, and `version`. Append a trailing slash (`foo/`) to target the module directory explicitly.
 
 ---
 
@@ -308,6 +318,8 @@ msg_error "Well well," "well, how the things," "cool..."
 ### 7. Writing Your Own Libraries & Modules
 > **Terminology:** In LibSH, a **library** is a single `.bash` or `.sh` file (e.g., `core/msg`), whereas a **module** is a directory of libraries (e.g., `core`, `audio`), and an **asset** is a non-library file.
 
+* **Per-module metadata (`lib/<module>/.module.sh`):** Each module directory may include a dot-prefixed `.module.sh` file declaring `# @file <module>/.module.sh`, `# @version X.Y.Z`, `# @brief ...`, `# @description ...`, and `[[ -v <MOD>_VERSION ]] || readonly <MOD>_VERSION="X.Y.Z"`. It is skipped by `libsh source` and read automatically by `libsh doc`, `libsh status`, `libsh search -d`, `libsh version`, and `bin/gen-docs-libsh`.
+
 Place `libsh guard && return 0` at the top of every library file so it can never be parsed twice. Use `libsh source` for public cross-folder libraries/modules and `libsh source --rel` for private sibling helpers (`_helper.bash`):
 
 ```bash
@@ -317,8 +329,12 @@ Place `libsh guard && return 0` at the top of every library file so it can never
 
 libsh guard && return 0   # LibSH loader library re-load guard boilerplate
 
-# reload-safe readonly vars - useful for rapid/REPL development using `libsh reload audio/convert_ding`
+# Reload-safe readonly vars - useful for rapid/REPL development using `libsh reload audio/convert_ding`
 [[ -v AUDIO_CONVERT_DING_VERSION ]] || readonly AUDIO_CONVERT_DING_VERSION="0.1.0"
+
+# If you want to require a minimum version:
+# (Note: satisfied constraints are recorded in _LIBSH_MIN_VERSIONS and can be inspected via libsh version --reqs and libsh status.)
+libsh min-version 0.1.0 core/ || exit
 
 libsh source core/msg     # load public cross-folder dependency (canonical form)
 , . --rel _codecs         # load private sibling helper (audio/_codecs.bash or .sh) (idiomatic form)

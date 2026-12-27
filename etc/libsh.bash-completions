@@ -267,7 +267,7 @@ __libsh_complete() {
 				(( has_reqs || has_lib )) && return 0
 				ver_items+=("--min" "--reqs")
 				local -a found=()
-				builtin mapfile -t found < <(__libsh_collect_candidates 1 0 0 0)
+				builtin mapfile -t found < <(__libsh_collect_candidates 1 1 1 0)
 				ver_items+=("${found[@]}")
 			else
 				local pos_count=0 w=""
@@ -277,7 +277,7 @@ __libsh_complete() {
 				# pos_count == 0 is <min_version>; pos_count == 1 is [library]
 				if (( pos_count == 1 )); then
 					local -a found=()
-					builtin mapfile -t found < <(__libsh_collect_candidates 1 0 0 0)
+					builtin mapfile -t found < <(__libsh_collect_candidates 1 1 1 0)
 					ver_items+=("${found[@]}")
 				fi
 			fi

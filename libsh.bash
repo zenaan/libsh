@@ -1708,14 +1708,16 @@ _libsh_status() {
 				local disp_mod="${req%/}/"
 				local kind_label="libraries"
 				(( include_assets )) && kind_label="entries"
-				local meta_file="" ver_tag="" mod_brief="" mod_desc=""
+				local meta_file="" ver_tag="" req_tag="" mod_brief="" mod_desc=""
 				if _libsh_find_module_meta meta_file "${req%/}"; then
 					_libsh_parse_doc "$meta_file" "$full" 0
 					[[ -n "$_LIBSH_DOC_VERSION" ]] && ver_tag=" v${_LIBSH_DOC_VERSION}"
+					[[ -n "${_LIBSH_MIN_VERSIONS[$meta_file]:-}" ]] && req_tag=" (requires >= ${_LIBSH_MIN_VERSIONS[$meta_file]})"
 					mod_brief="$_LIBSH_DOC_BRIEF"
 					mod_desc="$_LIBSH_DOC_DESC"
 				fi
-				builtin printf 'Module %s%s (%s/, %d %s):\n' "$disp_mod" "$ver_tag" "${mod_dir%/}" "${#merged_files[@]}" "$kind_label"
+				builtin printf 'Module %s%s%s (%s/, %d %s):\n' "$disp_mod" "$ver_tag" "$req_tag" "${mod_dir%/}" "${#merged_files[@]}" "$kind_label"
+
 				if (( show_doc || full )) && [[ -n "$mod_brief" ]]; then
 					builtin printf '  Brief: %s\n' "$mod_brief"
 				fi
@@ -1759,14 +1761,16 @@ _libsh_status() {
 			local disp_mod="${req%/}/"
 			local kind_label="libraries"
 			(( include_assets )) && kind_label="entries"
-			local meta_file="" ver_tag="" mod_brief="" mod_desc=""
+			local meta_file="" ver_tag="" req_tag="" mod_brief="" mod_desc=""
 			if _libsh_find_module_meta meta_file "${req%/}"; then
 				_libsh_parse_doc "$meta_file" "$full" 0
 				[[ -n "$_LIBSH_DOC_VERSION" ]] && ver_tag=" v${_LIBSH_DOC_VERSION}"
+				[[ -n "${_LIBSH_MIN_VERSIONS[$meta_file]:-}" ]] && req_tag=" (requires >= ${_LIBSH_MIN_VERSIONS[$meta_file]})"
 				mod_brief="$_LIBSH_DOC_BRIEF"
 				mod_desc="$_LIBSH_DOC_DESC"
 			fi
-			builtin printf 'Module %s%s (%s/, %d %s):\n' "$disp_mod" "$ver_tag" "${mod_dir%/}" "${#merged_files[@]}" "$kind_label"
+			builtin printf 'Module %s%s%s (%s/, %d %s):\n' "$disp_mod" "$ver_tag" "$req_tag" "${mod_dir%/}" "${#merged_files[@]}" "$kind_label"
+
 			if (( show_doc || full )) && [[ -n "$mod_brief" ]]; then
 				builtin printf '  Brief: %s\n' "$mod_brief"
 			fi
@@ -2515,12 +2519,12 @@ _libsh_subcmd_help() {
 			;;
 		version|min-version)
 			builtin printf '%s\n' \
-				"Usage: libsh version [--min <min_version>] [library]" \
+				"Usage: libsh version [--min <min_version>] [library_or_module_or_asset]" \
 				"       libsh version --reqs" \
-				"       libsh min-version <min_version> [library]" \
+				"       libsh min-version <min_version> [library_or_module_or_asset]" \
 				"" \
-				"Print \$LIBSH_VERSION (or a library's @version / <LIB>_VERSION), assert >= <min_version>," \
-				"or list recorded --min version constraints." \
+				"Print \$LIBSH_VERSION (or a library, module, or asset's @version / *_VERSION)," \
+				"assert >= <min_version>, or list recorded --min version constraints." \
 				"" \
 				"Options:" \
 				"      --min <ver>     Exit 0 if version >= <ver> (recording requirement), else FATAL and exit 1" \
@@ -2572,7 +2576,9 @@ _libsh_help() {
 			"" \
 			"Environment & Installation:" \
 			"  env           Print LIBSH_VERSION, LIBSH_DIRTY, LIBSH_HOME, and LIBSH_PATH KEY=VALUE lines" \
-			"  version       Print \$LIBSH_VERSION, or assert minimum version (--min <ver> | min-version)" \
+			"  version       Print \$LIBSH_VERSION (or a library, module, or asset's version), assert and record a minimum" \
+			"                  required version (libsh version --min <ver> [target] / libsh min-version <ver> [target])," \
+			"                  or list recorded requirements (--reqs)" \
 			"  install       Install components (all|core|zudio|fob) into PREFIX with manifest tracking" \
 			"  uninstall     Remove installed files recorded in .libsh-manifest" \
 			"  help, man     Show this overview, subcommand help ('help <cmd>'), or full manual ('help -v' / 'man')" \
@@ -2672,14 +2678,14 @@ _libsh_version() {
 	local min_ver="" req=""
 	if (( has_min )); then
 		if [[ -z "${args[0]:-}" || ${#args[@]} -gt 2 ]]; then
-			builtin printf 'Usage: libsh version [--min <min_version>] [library]\n' >&2
+			builtin printf 'Usage: libsh version [--min <min_version>] [library_or_module_or_asset]\n' >&2
 			return 1
 		fi
 		min_ver="${args[0]}"
 		req="${args[1]:-}"
 	else
 		if (( ${#args[@]} > 1 )); then
-			builtin printf 'Usage: libsh version [--min <min_version>] [library]\n' >&2
+			builtin printf 'Usage: libsh version [--min <min_version>] [library_or_module_or_asset]\n' >&2
 			return 1
 		fi
 		req="${args[0]:-}"
@@ -2688,17 +2694,58 @@ _libsh_version() {
 	local label="LibSH" actual_ver="$LIBSH_VERSION" target="${LIBSH_HOME}/libsh.bash"
 
 	if [[ -n "$req" && "$req" != "libsh" && "$req" != "libsh.bash" ]]; then
+		local mod_dir="" meta_file="" is_mod=0
 		target=""
-		if [[ "$req" == */ ]] || ! _libsh_find_lib target "$req"; then
-			builtin printf 'FATAL: libsh version: cannot locate library "%s" (LIBSH_PATH=%s)\n' \
+
+		if [[ "$req" == */ ]]; then
+			if ! _libsh_find_module_dir mod_dir "${req%/}"; then
+				builtin printf 'FATAL: libsh version: cannot locate module "%s" (LIBSH_PATH=%s)\n' \
+					"$req" "${LIBSH_PATH:-<unset>}" >&2
+				return 2
+			fi
+			is_mod=1
+		elif [[ "$req" == ./* || "$req" == ../* ]]; then
+			if [[ -d "$req" ]]; then
+				mod_dir="$req"
+				[[ "$mod_dir" == -* ]] && mod_dir="./$mod_dir"
+				mod_dir="$(builtin unset CDPATH; builtin cd -P "$mod_dir" 2>/dev/null && builtin printf '%s' "$PWD")" || return 2
+				is_mod=1
+			elif [[ -f "$req" && -r "$req" ]]; then
+				_libsh_resolve_path target "$req" || return 2
+			elif [[ "${req##*/}" != *.* && -f "${req}.bash" && -r "${req}.bash" ]]; then
+				_libsh_resolve_path target "${req}.bash" || return 2
+			elif [[ "${req##*/}" != *.* && -f "${req}.sh" && -r "${req}.sh" ]]; then
+				_libsh_resolve_path target "${req}.sh" || return 2
+			else
+				builtin printf 'FATAL: libsh version: cannot locate "%s"\n' "$req" >&2
+				return 2
+			fi
+		elif _libsh_find_lib target "$req" 1; then
+			is_mod=0
+		elif _libsh_find_module_dir mod_dir "$req"; then
+			is_mod=1
+		else
+			builtin printf 'FATAL: libsh version: cannot locate "%s" (LIBSH_PATH=%s)\n' \
 				"$req" "${LIBSH_PATH:-<unset>}" >&2
 			return 2
 		fi
+
+		if (( is_mod )); then
+			local single_dir=""
+			[[ "$req" == /* || "$req" == ./* || "$req" == ../* ]] && single_dir="$mod_dir"
+			if ! _libsh_find_module_meta meta_file "${req%/}" "$single_dir"; then
+				builtin printf 'FATAL: libsh version: module "%s" has no .module.sh metadata (%s)\n' \
+					"$req" "$mod_dir" >&2
+				return 1
+			fi
+			target="$meta_file"
+		fi
+
 		_libsh_parse_doc "$target" 0 0
 		label="$req"
 		actual_ver="$_LIBSH_DOC_VERSION"
 		if [[ -z "$actual_ver" ]]; then
-			builtin printf 'FATAL: libsh version: "%s" does not declare @version or <LIB>_VERSION (%s)\n' \
+			builtin printf 'FATAL: libsh version: "%s" does not declare @version or <LIB|MOD|ASSET>_VERSION (%s)\n' \
 				"$req" "$target" >&2
 			return 1
 		fi
@@ -2740,7 +2787,7 @@ _libsh_version() {
 #   | `install` | `--prefix`, `--destdir`, `-f`, `-n` | Install components (`all`, `core`, `zudio`, `fob`) into `--prefix` (default `~/.local`), tracking `.libsh-manifest` (including `etc/scannable-exts.conf`) and requiring `-f\|--force` on downgrades. |
 #   | `uninstall` | `--prefix`, `--destdir`, `-q` | Remove installed files recorded in `.libsh-manifest` and prune empty directories. |
 #   | `env` | — | Print machine-readable `LIBSH_VERSION`, `LIBSH_DIRTY`, `LIBSH_HOME`, and `LIBSH_PATH` `KEY=VALUE` lines. |
-#   | `version` | `--min`, `--reqs` | Print `$LIBSH_VERSION` (or a library's version), assert and record a minimum required version (`libsh version --min <ver> [lib]` / `libsh min-version <ver> [lib]`), or list recorded requirements (`--reqs`). |
+#   | `version` | `--min`, `--reqs` | Print `$LIBSH_VERSION` (or a library, module, or asset's version), assert and record a minimum required version (`libsh version --min <ver> [target]` / `libsh min-version <ver> [target]`), or list recorded requirements (`--reqs`). |
 #   | `help` / `man` | `-v`, `-h` | Show grouped command overview (`help`), subcommand details (`help <cmd>` / `man <cmd>`), or full paged manual (`help -v` / `man`). |
 #
 # @example

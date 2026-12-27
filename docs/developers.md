@@ -232,6 +232,12 @@ Because `libsh` spans **code execution** (`source`, `reload`), **path resolution
 
 > **Literal Substrings vs. POSIX ERE (`-E` | `--regex`):** By default, `libsh search` and `libsh locate -f` treat queries as literal substrings (so dots in filenames like `fob-out.py` match literally without escaping, and unquoted shell globs like `*` expand in the caller's shell before `libsh` sees them). Pass `-E` | `--regex` (always quote your pattern, e.g. `', search -r -E "^core/(msg|trap)\.bash$"'`) for POSIX Extended Regular Expression matching; invalid regex syntax fails fast with exit code `1` and a `FATAL` error message to stderr `>&2`.
 
+> **`libsh version` & `min-version` Target Precedence:** `libsh version [--min <ver>] [target]` and `libsh min-version <ver> [target]` follow the exact same resolution rules as `doc`/`info` and `status`:
+> - Omitted target or `libsh` / `libsh.bash` checks `$LIBSH_VERSION`.
+> - Trailing `/` (`core/`, `collide/`) resolves strictly as a module directory via `<module>/.module.sh` across `LIBSH_PATH` (even when a same-named `collide.bash` library exists).
+> - Explicit file extension (`core/msg.bash`, `audio/fob-out.py`) resolves that library or allow-listed asset file.
+> - Extensionless target (`core/msg`, `core`) checks `.bash` -> `.sh` -> `<exact asset file>` first, then falls back to `<module>/.module.sh`.
+
 ---
 
 ### C. Shared Flag Semantics (`-r`, `--rel`, `-v`, `-d`, `-a`, `-0`)
