@@ -362,6 +362,94 @@ check_libsh_env_version() {
 	fi
 }
 
+# Verify version declarations across libsh.bash, lib/, and bin/:
+#   - Every module (.module.sh) and public library (.bash/.sh, not _*) MUST declare
+#     at least one version (# @version or <TARGET>_VERSION).
+#   - Any file (including private _* helpers, assets, and bin/* scripts) that declares
+#     both # @version and <TARGET>_VERSION MUST have matching values.
+check_versions() {
+	local root_dir="${1:-$LIBSH_HOME}"
+
+	local -a files=()
+	if [[ -f "$root_dir/libsh.bash" ]]; then
+		files+=("$root_dir/libsh.bash")
+	fi
+
+	local -a scan_dirs=()
+	[[ -d "$root_dir/lib" ]] && scan_dirs+=("$root_dir/lib")
+	[[ -d "$root_dir/bin" ]] && scan_dirs+=("$root_dir/bin")
+
+	if (( ${#scan_dirs[@]} > 0 )); then
+		local -a found=()
+		mapfile -d '' -t found < <(
+			command find "${scan_dirs[@]}" \
+				\( -name '.git' -o -name 'old' \) -prune -o \
+				-type f \
+				\( ! -name '.*' -o -name '.module.sh' \) \
+				-print0 | LC_ALL=C command sort -z | vcs_filter_ignored "$LIBSH_HOME" "$root_dir"
+		)
+		files+=("${found[@]}")
+	fi
+
+	local file="" base="" line="" shdoc_ver="" var_name="" var_ver="" rel=""
+	local errors=0 checked=0 required_version=0
+	local ver_re='^(readonly[[:space:]]+|export[[:space:]]+)?([A-Z][A-Z0-9_]*_VERSION)=["'\'']?([^"'\''#[:space:]]+)["'\'']?'
+
+	for file in "${files[@]}"; do
+		[[ -r "$file" ]] || continue
+		rel="${file#"$root_dir"/}"
+		base="${file##*/}"
+
+		# Public libraries and .module.sh metadata files under lib/ (plus libsh.bash) must declare a version
+		required_version=0
+		if [[ "$rel" == "libsh.bash" ]]; then
+			required_version=1
+		elif [[ "$rel" == lib/* ]]; then
+			if [[ "$base" == ".module.sh" ]]; then
+				required_version=1
+			elif [[ "$base" != _* && ( "$base" == *.bash || "$base" == *.sh ) ]]; then
+				required_version=1
+			fi
+		fi
+
+		shdoc_ver=""
+		var_name=""
+		var_ver=""
+		while IFS= read -r line; do
+			case "$line" in
+				"# @version "*)
+					shdoc_ver="${line#\# @version }"
+					shdoc_ver="${shdoc_ver%%[[:space:]]*}"
+					;;
+				*)
+					if [[ -z "$var_ver" && "$line" =~ $ver_re ]]; then
+						var_name="${BASH_REMATCH[2]}"
+						var_ver="${BASH_REMATCH[3]}"
+					fi
+					;;
+			esac
+			[[ -n "$shdoc_ver" && -n "$var_ver" ]] && break
+		done < "$file"
+
+		if [[ -n "$shdoc_ver" || -n "$var_ver" ]]; then
+			(( checked += 1 ))
+		fi
+
+		if (( required_version )) && [[ -z "$shdoc_ver" && -z "$var_ver" ]]; then
+			msg_error "Missing version in ${rel}:" "expected # @version and/or <TARGET>_VERSION"
+			(( errors += 1 ))
+		elif [[ -n "$shdoc_ver" && -n "$var_ver" && "$shdoc_ver" != "$var_ver" ]]; then
+			msg_error "Version mismatch in ${rel}:" "# @version ${shdoc_ver} != ${var_name}=${var_ver}"
+			(( errors += 1 ))
+		fi
+	done
+
+	if (( errors > 0 )); then
+		msg_fatal "Version consistency check failed:" "$errors error(s) detected"
+	fi
+	msg_info "Version consistency check passed" "($checked versioned file(s) verified)"
+}
+
 _INDEX_TMP=""
 _cleanup_index_tmp() {
 	[[ -n "${_INDEX_TMP:-}" && -d "$_INDEX_TMP" ]] && rm -rf -- "$_INDEX_TMP"
@@ -395,6 +483,11 @@ main() {
 				mode="reuse"
 				shift
 				;;
+			versions|-V|--versions-only)
+				[[ -n "$mode" && "$mode" != "versions" ]] && msg_fatal "Conflicting modes:" "$mode and versions"
+				mode="versions"
+				shift
+				;;
 			--skip-reuse)
 				skip_reuse=1
 				shift
@@ -421,7 +514,7 @@ main() {
 				break
 				;;
 			help|-h|--help)
-				msg_usage "Usage:" "${0##*/}" "[lint|docs|test|reuse] [-F|--fast] [-K|--keep-shadow-dir] [--strict] [--staged] [--skip-reuse] [-- <shellcheck-opts>...] [target ...]"
+				msg_usage "Usage:" "${0##*/}" "[lint|docs|test|reuse|versions] [-F|--fast] [-K|--keep-shadow-dir] [--strict] [--staged] [--skip-reuse] [-- <shellcheck-opts>...] [target ...]"
 				return 0
 				;;
 			-*)
@@ -493,12 +586,17 @@ main() {
 			(( ${#targets[@]} > 0 )) && msg_fatal "Unexpected target arguments with 'reuse':" "${targets[*]}"
 			check_reuse "$strict" "$staged" "$check_root"
 			;;
+		versions)
+			(( ${#targets[@]} > 0 )) && msg_fatal "Unexpected target arguments with 'versions':" "${targets[*]}"
+			check_versions "$check_root"
+			;;
 		"")
 			# 1. run tests
 			run_tests "$fast" "$check_root"
 
-			# 2. check docs & version bumps
+			# 2. check docs & version consistency
 			check_docs "$strict" "$check_root"
+			check_versions "$check_root"
 			check_libsh_env_version "$check_root"
 
 			# 3. run shellcheck

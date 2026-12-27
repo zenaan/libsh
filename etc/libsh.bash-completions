@@ -297,6 +297,7 @@ __libsh_check_complete() {
 			lint|-l|--lint-only) mode="lint" ;;
 			docs|-d|--docs-only) mode="docs" ;;
 			reuse|spdx|-r|--reuse-only) mode="reuse" ;;
+			versions|-V|--versions-only) mode="versions" ;;
 			test|tests|-t|--tests-only|tests/*|*/tests/*|test_*.bash) mode="test" ;;
 			*)
 				if [[ -z "$mode" && -f "$tests_dir/$word" ]]; then
@@ -329,6 +330,12 @@ __libsh_check_complete() {
 			fi
 			return 0
 			;;
+		versions)
+			if [[ "$cur" == -* ]]; then
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W "-V --versions-only --strict --staged -h --help" -- "$cur")
+			fi
+			return 0
+			;;
 		lint)
 			if [[ "$cur" == -* ]]; then
 				builtin mapfile -t COMPREPLY < <(builtin compgen -W "-K --keep-shadow-dir --strict --staged -h --help" -- "$cur")
@@ -340,9 +347,9 @@ __libsh_check_complete() {
 	esac
 
 	if [[ "$cur" == -* ]]; then
-		builtin mapfile -t COMPREPLY < <(builtin compgen -W "-l --lint-only -d --docs-only -r --reuse-only -t --tests-only -F --fast -K --keep-shadow-dir --strict --staged --skip-reuse -h --help" -- "$cur")
+		builtin mapfile -t COMPREPLY < <(builtin compgen -W "-l --lint-only -d --docs-only -r --reuse-only -t --tests-only -F --fast -K --keep-shadow-dir --strict --staged --skip-reuse -V --versions-only -h --help" -- "$cur")
 	else
-		local -a top_words=(lint docs reuse test help)
+		local -a top_words=(lint docs reuse test versions help)
 		if [[ -d "$tests_dir" ]]; then
 			local f=""
 			for f in "$tests_dir"/test_*; do

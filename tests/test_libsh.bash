@@ -1261,4 +1261,83 @@ LIBSH_HOME="$SANDBOX/proj" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh min-
 assert_eq "34f. libsh min-version exits 1 when module version is older than required" "1" "$rc"
 
 # ---------------------------------------------------------------------------
+# Test 35: `bin/check-libsh versions` enforces required & matching version metadata
+# ---------------------------------------------------------------------------
+mkdir -p "$SANDBOX/ver_proj/lib/core" "$SANDBOX/ver_proj/lib/audio" "$SANDBOX/ver_proj/lib/vcs" "$SANDBOX/ver_proj/bin"
+cp "$PROJECT_ROOT/libsh.bash"          "$SANDBOX/ver_proj/"
+cp "$PROJECT_ROOT/bin/check-libsh"       "$SANDBOX/ver_proj/bin/"
+cp "$PROJECT_ROOT/lib/core/msg.bash"     "$SANDBOX/ver_proj/lib/core/"
+cp "$PROJECT_ROOT/lib/core/trap.bash"    "$SANDBOX/ver_proj/lib/core/"
+cp "$PROJECT_ROOT/lib/vcs/ignore.bash"   "$SANDBOX/ver_proj/lib/vcs/"
+
+cat > "$SANDBOX/ver_proj/lib/core/.module.sh" <<'EOF'
+# @file core/.module.sh
+# @version 0.1.0
+# @brief Core module metadata.
+[[ -v CORE_VERSION ]] || readonly CORE_VERSION="0.1.0"
+EOF
+
+cat > "$SANDBOX/ver_proj/lib/core/good.bash" <<'EOF'
+# @file core/good.bash
+# @version 0.2.0
+# @brief Valid versioned library.
+libsh guard && return 0
+[[ -v CORE_GOOD_VERSION ]] || readonly CORE_GOOD_VERSION="0.2.0"
+EOF
+
+# Private helper (_helper.bash) and non-shell asset without versions must be allowed
+cat > "$SANDBOX/ver_proj/lib/core/_private.bash" <<'EOF'
+libsh guard && return 0
+_priv_helper() { return 0; }
+EOF
+printf '# unversioned asset\n' > "$SANDBOX/ver_proj/lib/audio/worker.py"
+
+# 35a. Clean tree passes
+ok_ver_out="$(cd "$SANDBOX/ver_proj" && env -u LIBSH_DIRTY "$SANDBOX/ver_proj/bin/check-libsh" versions 2>&1)"
+assert_contains "35a. check-libsh versions passes when all modules/libraries declare matching versions" \
+	"Version consistency check passed" "$ok_ver_out"
+
+# 35b. Mismatched # @version vs <LIB>_VERSION fails with exit code 1
+cat > "$SANDBOX/ver_proj/lib/core/mismatch.bash" <<'EOF'
+# @file core/mismatch.bash
+# @version 1.0.0
+# @brief Library with mismatched version declarations.
+libsh guard && return 0
+CORE_MISMATCH_VERSION="1.0.1"
+EOF
+
+rc=0
+mismatch_out="$(cd "$SANDBOX/ver_proj" && env -u LIBSH_DIRTY "$SANDBOX/ver_proj/bin/check-libsh" versions 2>&1)" || rc=$?
+assert_eq "35b-1. check-libsh versions exits 1 on @version vs <TARGET>_VERSION mismatch" "1" "$rc"
+assert_contains "35b-2. check-libsh versions reports mismatched file and values" \
+	"Version mismatch in lib/core/mismatch.bash: # @version 1.0.0 != CORE_MISMATCH_VERSION=1.0.1" "$mismatch_out"
+rm -f -- "$SANDBOX/ver_proj/lib/core/mismatch.bash"
+
+# 35c. Public library missing both # @version and <LIB>_VERSION fails with exit code 1
+cat > "$SANDBOX/ver_proj/lib/core/unversioned.bash" <<'EOF'
+# @file core/unversioned.bash
+# @brief Public library missing version metadata.
+libsh guard && return 0
+EOF
+
+rc=0
+missing_lib_out="$(cd "$SANDBOX/ver_proj" && env -u LIBSH_DIRTY "$SANDBOX/ver_proj/bin/check-libsh" versions 2>&1)" || rc=$?
+assert_eq "35c-1. check-libsh versions exits 1 when a public library lacks version metadata" "1" "$rc"
+assert_contains "35c-2. check-libsh versions reports missing version in public library" \
+	"Missing version in lib/core/unversioned.bash:" "$missing_lib_out"
+rm -f -- "$SANDBOX/ver_proj/lib/core/unversioned.bash"
+
+# 35d. Module .module.sh missing version metadata fails with exit code 1
+cat > "$SANDBOX/ver_proj/lib/audio/.module.sh" <<'EOF'
+# @file audio/.module.sh
+# @brief Audio module missing version metadata.
+EOF
+
+rc=0
+missing_mod_out="$(cd "$SANDBOX/ver_proj" && env -u LIBSH_DIRTY "$SANDBOX/ver_proj/bin/check-libsh" versions 2>&1)" || rc=$?
+assert_eq "35d-1. check-libsh versions exits 1 when .module.sh lacks version metadata" "1" "$rc"
+assert_contains "35d-2. check-libsh versions reports missing version in .module.sh" \
+	"Missing version in lib/audio/.module.sh:" "$missing_mod_out"
+
+# ---------------------------------------------------------------------------
 test_summary

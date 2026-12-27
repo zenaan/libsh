@@ -26,6 +26,7 @@ Before committing or pushing changes, run `./bin/check-libsh` from the repositor
 * **Documentation freshness only:** `./bin/check-libsh docs`
 * **Static lint only:** `./bin/check-libsh lint` (or `./bin/check-libsh lint bin/fob lib/core/msg.bash`)
 * **SPDX license audit only:** `./bin/check-libsh reuse`
+* **Version consistency audit only:** `./bin/check-libsh versions` (verifies every module `.module.sh` and public library declares `# @version` / `<TARGET>_VERSION` and that all dual declarations match)
 
 > **Note:** Both `bin/check-libsh` and `bin/gen-docs-libsh` automatically filter candidate paths through `lib/vcs/ignore.bash` (`vcs_filter_ignored`), so editor swap files (`*.swp`), backups (`*~`), and `.gitignore`d artifacts are never scanned.
 
@@ -63,6 +64,14 @@ Every push to `main` and every pull request automatically triggers `.github/work
   * `./bin/check-libsh` automatically discovers and executes any `tests/test_*.bash` file.
 * **New dotfiles or non-code assets:**
   * Add inline `# SPDX-*` headers where supported, or register the path in `REUSE.toml`.
+
+### Version Metadata Policy (`bin/check-libsh versions`)
+
+| File Category | Version Requirement | Consistency Rule |
+| :--- | :--- | :--- |
+| **Core & Modules** (`libsh.bash`, `lib/**/.module.sh`) | **Required** (`# @version` and/or `<MOD>_VERSION`) | If both are present, they **must match** (`check-libsh` fails on missing or mismatching versions). |
+| **Public Libraries** (`lib/**/*.bash`, `lib/**/*.sh`, excluding `_*`) | **Required** (`# @version` and/or `<LIB>_VERSION`) | If both are present, they **must match** (`check-libsh` fails on missing or mismatching versions). |
+| **Private Helpers & Assets** (`lib/**/_*.bash`, `lib/**/_*.sh`, `lib/**` non-shell files, `bin/*`) | **Optional** | If both `# @version` and `<TARGET>_VERSION` are present, they **must match** (`check-libsh` fails on mismatch). |
 
 ---
 
