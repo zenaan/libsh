@@ -163,7 +163,7 @@ git config core.hooksPath etc/git-hooks
 ## 4. Module & Library Structure, Naming & Coding Conventions
 
 * **File extensions:**
-  * `.bash` for libraries requiring GNU Bash 4.3+ features.
+  * `.bash` for libraries requiring GNU Bash 5.0+ features.
   * `.sh` for POSIX-compliant shell libraries (use `_LIBSH_GUARD_<PATH>=1` instead of `libsh guard`).
   * No extension for user-facing executables in `bin/`.
 * **Flat module (purpose domain) folders:** Keep `core/` for universal primitives (`core/msg`, `core/trap`) and place domain modules (`audio/`, `video/`, `shm/`, `vcs/`) directly under `lib/`. If desired, factor internal helpers into underscore-prefixed sibling files (`_helper.bash`) loaded with `libsh source --rel _helper`. Use sub-modules (sub-folders) where sensible (e.g `lib/audio/ctrl/faderport_v1.bash` where `audio/ctrl` contains the MIDI controller surface drivers).

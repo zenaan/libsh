@@ -13,7 +13,7 @@ SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 **LibSH** zero-fork, cozy library, module and asset dependency loader and tracker<br>
 _Another Sound℗ GNU Tech℠ Level Up™ FTFW®™©_
 
-LibSH for GNU Bash 4.3+: load + track shell libraries (`.bash`/`.sh` files), modules (dirs) & locate assets (other files) in `LIBSH_PATH` (hierarchical, deterministic, symlink-aware, circular-dependency guarding); fast 0-fork, 0-deps, cozy + lean, performance first, end-to-end test suite. ... a tidy little thing.
+LibSH for GNU Bash 5.0+: load + track shell libraries (`.bash`/`.sh` files), modules (dirs) & locate assets (other files) in `LIBSH_PATH` (hierarchical, deterministic, symlink-aware, circular-dependency guarding); fast 0-fork, 0-deps, cozy + lean, performance first, end-to-end test suite. ... a tidy little thing.
 
 Motivated by yearnings for "at least half decent" Bash module support, and the immediate itch scratching of connecting a PreSonus FaderPort Classic V1 MIDI control surface device to a Linux Carla effects host rack. LibSH version 1 never made it public - too many rabbit holes enticed me down a POSIX-only implementation, array libs and a shell-syntax function header parser (which naturally turns into a full parse). So after a couple years, that was too big to reign in. So this is effectively LibSH2, with a strict focus on robust and hardened 'core' functionality - and I've been using AI assistance to belt it out quickly as well as learn how to rein in that rabbit-holin', multiple simultaneous path pounding beast! Can be an assist, but ya gotta put a strong leash on it. Be off wid ya now. Go on! Git!
 

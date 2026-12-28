@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 # @file libsh.bash
-# @brief Fast zero-fork GNU Bash 4.3+ library and module loader, tracker, and installer, and asset locator.
+# @brief Fast zero-fork GNU Bash 5.0+ library and module loader, tracker, and installer, and asset locator.
 # @description Core LibSH library and module loader, dependency manager, introspector, and prefix installer.
 #   Provides hierarchical library and module-directory importing (`libsh source`,
 #   `libsh source -r|--recurse`), relative sibling loading (`libsh source --rel`,
@@ -18,11 +18,11 @@
 #   Also exposed via the zero-friction `,` alias for `libsh` and `.` alias for
 #   `source` (e.g., `, . core/msg` is identical to `libsh source core/msg`).
 
-# POSIX compliant check: Ensure Bash 4.3+ (required for 'local -n' namerefs and 'declare -gA')
+# POSIX compliant check: Ensure Bash 5.0+ (required for 'local -n' namerefs and 'declare -gA')
 if [ -z "${BASH_VERSION:-}" ] || \
-	[ "${BASH_VERSINFO[0]}" -lt 4 ] || \
-	{ [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${BASH_VERSINFO[1]}" -lt 3 ]; }; then
-	printf 'FATAL: libsh.bash requires Bash 4.3 or newer (running: %s)\n' \
+	[ "${BASH_VERSINFO[0]}" -lt 5 ] || \
+	{ [ "${BASH_VERSINFO[0]}" -eq 5 ] && [ "${BASH_VERSINFO[1]}" -lt 0 ]; }; then
+	printf 'FATAL: libsh.bash requires Bash 5.0 or newer (running: %s)\n' \
 		"${BASH_VERSION:-non-bash shell}" >&2
 	# shellcheck disable=SC2317
 	return 1 2>/dev/null || exit 1

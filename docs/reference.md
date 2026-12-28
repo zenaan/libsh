@@ -7,7 +7,7 @@ SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 ## Contents
 
-* [libsh.bash](#libshbash) — Fast zero-fork GNU Bash 4.3+ library and module loader, tracker, and installer, and asset locator.
+* [libsh.bash](#libshbash) — Fast zero-fork GNU Bash 5.0+ library and module loader, tracker, and installer, and asset locator.
 * **lib/**
   * **[lib/audio/](#libaudiomodulesh)** — Unified Audio Control Bridge (`fob`, `zudio`) and PipeWire/Carla audio abstractions.
     * [lib/audio/audio.bash](#libaudioaudiobash) — Carla MIDI control, PipeWire sink routing, and shared tmpfs audio state.
@@ -36,7 +36,7 @@ SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 ## libsh.bash
 
-Fast zero-fork GNU Bash 4.3+ library and module loader, tracker, and installer, and asset locator.
+Fast zero-fork GNU Bash 5.0+ library and module loader, tracker, and installer, and asset locator.
 
 ### Overview
 
