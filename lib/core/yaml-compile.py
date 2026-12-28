@@ -89,7 +89,7 @@ def validate_fob_schema(cfg):
     unassigned_led = settings.get("unassigned_button_led", "off")
     if unassigned_led not in ("off", "momentary"):
         errors.append(
-            f"settings.unassigned_button_led: '{raw_led}' invalid (allowed: \"off\", \"momentary\"; toggle disallowed)"
+            f"settings.unassigned_button_led: '{unassigned_led}' invalid (allowed: \"off\", \"momentary\"; toggle disallowed)"
         )
 
     types_sec = cfg.get("types") or {}
@@ -206,9 +206,12 @@ def emit_bash(cfg, prefix="CFG"):
         lines.append(f"{prefix}_PARAMS[{bash_quote(pid)}]={bash_quote(val)}")
 
         active = pdef.get("active_shadow", "default")
+        curves_map = (cfg.get("types") or {}).get("curves") or {}
         for sname, sdef in _iter_shadows(pdef):
+            cdef = curves_map.get(sdef.get("curve", "")) or {}
+            merged_s = {**cdef, **sdef}
             sval = "|".join(
-                _field_str(sdef, f)
+                _field_str(merged_s, f)
                 for f in ("host", "plugin", "target", "curve", "min", "max", "out_transport", "midi_ch", "midi_cc", "invert")
             )
             lines.append(f"{prefix}_SHADOW_BY_PARAM[{bash_quote(f'{pid}:{sname}')}]={bash_quote(sval)}")
@@ -220,9 +223,10 @@ def emit_bash(cfg, prefix="CFG"):
     for bind in cfg.get("bindings") or []:
         if not isinstance(bind, dict):
             continue
-        combo = ",".join(str(x) for x in bind.get("combo", []))
+        bind_row = dict(bind)
+        bind_row["combo"] = ",".join(str(x) for x in (bind.get("combo") or []))
         val = "|".join(
-            str(bind.get(f, ""))
+            str(bind_row.get(f, ""))
             for f in ("surface", "layer", "control", "combo", "param", "mode", "step", "value", "led", "target_layer", "action", "cmd")
         )
         lines.append(f"{prefix}_BINDINGS+=({bash_quote(val)})")

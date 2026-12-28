@@ -86,9 +86,16 @@ CARLA_HOST_URL="${CARLA_HOST_URL:-osc.tcp://127.0.0.1:22752}"
 LISTENER_PORT="${LISTENER_PORT:-9752}"
 LISTENER_URL="osc.tcp://127.0.0.1:${LISTENER_PORT}/"
 CARLA_HEALTH_INTERVAL="${CARLA_HEALTH_INTERVAL:-2}"
-FOB_CMD_FIFO="${FOB_CMD_FIFO:-${XDG_RUNTIME_DIR:-/dev/shm}/${USER}-fob.cmd.fifo}"
-FOB_CMD_FIFO="${FOB_CMD_FIFO:-${XDG_RUNTIME_DIR:-/dev/shm}/${USER}-fob.cmd.fifo}"
-FOB_LOCK_FILE="${FOB_LOCK_FILE:-${XDG_RUNTIME_DIR:-/dev/shm}/${USER}-fob.lock}"
+
+STATE_DIR="${XDG_RUNTIME_DIR:-/dev/shm}/${USER}-fob"
+mkdir -p -- "$STATE_DIR"
+chmod 700 -- "$STATE_DIR"
+
+FOB_CMD_FIFO="${FOB_CMD_FIFO:-${STATE_DIR}/cmd.fifo}"
+FOB_LOCK_FILE="${FOB_LOCK_FILE:-${STATE_DIR}/fob.lock}"
+FOB_STATE_FILE="${FOB_STATE_FILE:-${STATE_DIR}/state.env}"
+FOB_COMPILED_CFG="${FOB_COMPILED_CFG:-${STATE_DIR}/config.compiled.bash}"
+FOB_PERSIST_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/fob/state.env"
 
 # Connection states: -1 = initial, 0 = disconnected, 1 = connected
 ctrl_connected=-1
@@ -105,7 +112,49 @@ host_feeder_pid=""
 ctrl_feeder_pid=""
 tick_feeder_pid=""
 cmd_feeder_pid=""
+cfg_feeder_pid=""
 lock_fd=""
+
+declare -gA STATE=()
+declare -gA ACTIVE_SHADOW=()
+_state_dirty=0
+
+_fob_init_state() {
+	# Load reboot-persisted state if enabled, then runtime state.env, else config defaults
+	if [[ "${CFG_SETTINGS[persist_across_reboots]:-0}" == "1" && -r "$FOB_PERSIST_FILE" ]]; then
+		# shellcheck source=/dev/null
+		. "$FOB_PERSIST_FILE"
+	fi
+	if [[ -r "$FOB_STATE_FILE" ]]; then
+		# shellcheck source=/dev/null
+		. "$FOB_STATE_FILE"
+	fi
+	local _p="" _rest="" _def="" _ashad=""
+	for _p in "${!CFG_PARAMS[@]}"; do
+		IFS='|' read -r _ _ _ _def _ _ _ _ashad <<< "${CFG_PARAMS[$_p]}"
+		[[ -v STATE["$_p"] ]] || STATE["$_p"]="${_def:-0}"
+		[[ -v ACTIVE_SHADOW["$_p"] ]] || ACTIVE_SHADOW["$_p"]="${_ashad:-default}"
+	done
+}
+
+_fob_flush_state() {
+	local _force="${1:-0}"
+	local _policy="${CFG_SETTINGS[state_flush]:-discrete}"
+	(( _force == 0 && _state_dirty == 0 )) && return 0
+	(( _force == 0 )) && [[ "$_policy" == "exit" ]] && return 0
+
+	local _tmp="${FOB_STATE_FILE}.tmp.$$" _k=""
+	{
+		printf '# Auto-generated fob runtime state\n'
+		for _k in "${!STATE[@]}"; do
+			printf 'STATE[%q]=%q\n' "$_k" "${STATE[$_k]}"
+		done
+		for _k in "${!ACTIVE_SHADOW[@]}"; do
+			printf 'ACTIVE_SHADOW[%q]=%q\n' "$_k" "${ACTIVE_SHADOW[$_k]}"
+		done
+	} > "$_tmp" && mv -f -- "$_tmp" "$FOB_STATE_FILE"
+	_state_dirty=0
+}
 
 # Transport hooks invoked by audio/audio and audio/faderport when running inside fob
 _fob_midi_send() {
@@ -139,7 +188,7 @@ _cleanup_fob() {
 	_fob_osc_send "$CARLA_HOST_URL" /unregister s "$LISTENER_URL" 2>/dev/null || true
 
 	local pid=""
-	for pid in "$host_feeder_pid" "$ctrl_feeder_pid" "$tick_feeder_pid" "$cmd_feeder_pid"; do
+	for pid in "$host_feeder_pid" "$ctrl_feeder_pid" "$tick_feeder_pid" "$cmd_feeder_pid" "$cfg_feeder_pid"; do
 		if [[ -n "$pid" ]]; then
 			pkill -P "$pid" 2>/dev/null || true
 			kill "$pid" 2>/dev/null || true
@@ -160,8 +209,9 @@ _cleanup_fob() {
 		mux_fd=""
 	fi
 
-	if (( fader_touched )) && [[ -n "${_CACHED_VOL:-}" ]]; then
-		shm_state_set "$VOLUME_STATE_FILE" "$_CACHED_VOL"
+	_fob_flush_state 1
+	if [[ ${CFG_SETTINGS[persist_across_reboots]} == 1 ]]; then
+		mkdir -p "${FOB_PERSIST_FILE%/*}" && cp -f -- "$FOB_STATE_FILE" "$FOB_PERSIST_FILE"
 	fi
 
 	if [[ -n "$lock_fd" ]]; then
@@ -343,10 +393,13 @@ handle_cmd_event() {
 	local payload="$1"
 	local target="" cmd=""
 	read -r target cmd _ <<< "$payload"
-	[[ -n "$target" && -n "$cmd" ]] || return 0
+	[[ -n "$target" ]] || return 0
 
 	(( ${DEBUG:-0} > 0 )) && msg_debug "[CMD -> FOB]" "$target $cmd"
 
+	[[ "$target" == quit ]] && exit 0
+
+	[[ -n "$cmd" ]] || return 0
 	case "$target" in
 		sink)        select_hw_sink "$cmd" >/dev/null || true ;;
 		pan)         stereo_pan "$cmd" "from_cmd" >/dev/null || true ;;
@@ -359,6 +412,43 @@ handle_cmd_event() {
 	return 0
 }
 
+_fob_resolve_cfg_files() {
+	local -n _fob_cfg_files_out="$1"
+	local _types="" _defaults="" _user_cfg="${XDG_CONFIG_HOME:-$HOME/.config}/fob/config.yml"
+	_types="$(libsh locate ../etc/fob-types.yml 2>/dev/null || printf '%s' "$LIBSH_HOME/etc/fob-types.yml")"
+	_defaults="$(libsh locate ../etc/fob-defaults.yml 2>/dev/null || printf '%s' "$LIBSH_HOME/etc/fob-defaults.yml")"
+	_fob_cfg_files_out=("$_types" "$_defaults")
+	[[ -r "$_user_cfg" ]] && _fob_cfg_files_out+=("$_user_cfg")
+}
+
+_fob_load_config() {
+	local -a _files=()
+	_fob_resolve_cfg_files _files
+	yaml_load "$FOB_COMPILED_CFG" "${_files[@]}"
+}
+
+_start_cfg_feeder() {
+	local out_fd="$1"
+	command -v inotifywait >/dev/null 2>&1 || return 0
+	local _cfg_dir="${XDG_CONFIG_HOME:-$HOME/.config}/fob"
+	mkdir -p "$_cfg_dir"
+	(
+		exec {lock_fd}<&-
+		local -a _files=()
+		_fob_resolve_cfg_files _files
+		local _err=""
+		while inotifywait -qq -e close_write,moved_to,create "$_cfg_dir" 2>/dev/null; do
+			_fob_resolve_cfg_files _files
+			if _err="$(yaml_compile "$FOB_COMPILED_CFG" "${_files[@]}" 2>&1)"; then
+				printf 'CFG RELOAD\n' >&"$out_fd"
+			else
+				printf 'CFG ERROR %s\n' "${_err//$'\n'/; }" >&"$out_fd"
+			fi
+		done
+	) &
+	cfg_feeder_pid=$!
+}
+
 # Outbound Worker: Persistent ALSA-sequencer events + OSC socket events sender, eliminating per-event process-spawn jitter (~2–15 ms -> ~0.15 ms)
 _start_out_worker() {
 	local in_fd="$1"
@@ -366,7 +456,7 @@ _start_out_worker() {
 	worker_py="$(libsh locate audio/fob-out.py)" || msg_fatal "Missing outbound worker script:" "audio/fob-out.py"
 	(
 		exec {lock_fd}<&- # close lock_fd, so only fob PID holds the flock
-		python3 -u "$worker_py" <&"$in_fd"
+		exec -a "fob:_OUT" python3 -u "$worker_py" <&"$in_fd"
 	) &
 	out_worker_pid=$!
 }
@@ -375,13 +465,13 @@ _start_out_worker() {
 _start_host_feeder() {
 	local out_fd="$1"
 	(
-		exec {lock_fd}<&- # close lock_fd, so only fob PID holds the flock
-		local line=""
-		while IFS= read -r line; do
-			printf 'HOST %s\n' "$line" >&"$out_fd"
-		done < <(exec stdbuf -o0 oscdump "osc.tcp://:${LISTENER_PORT}")
+		exec {lock_fd}<&-
+		exec -a "fob:_HOST" bash -c '
+			while IFS= read -r line; do
+				printf "HOST %s\n" "$line" >&"$1"
+			done < <(exec stdbuf -o0 oscdump "osc.tcp://:$2")
+		' "fob:host" "$out_fd" "$LISTENER_PORT"
 	) &
-	host_feeder_pid=$!
 }
 
 # Producer 2: Event-driven FaderPort controller ctrl event MIDI stream listener, with USB hotplug recovery
@@ -391,7 +481,7 @@ _start_ctrl_feeder() {
 		exec {lock_fd}<&- # close lock_fd, so only fob PID holds the flock
 		local banner="" line="" dump_fd="" dump_pid="" port_id=""
 		while true; do
-			exec {dump_fd}< <(exec stdbuf -oL aseqdump -p "$CTRL_PORT" 2>/dev/null)
+			exec {dump_fd}< <(stdbuf -oL aseqdump -p "$CTRL_PORT" 2>/dev/null)
 			dump_pid=$!
 
 			if ! IFS= read -r -t 1.5 -u "$dump_fd" banner || [[ "$banner" != "Waiting for data."* ]]; then
@@ -464,27 +554,44 @@ _start_cmd_feeder() {
 }
 
 main() {
-	case "${1:-}" in
-		version|-V)
-			printf '%s\n' "$FOB_VERSION"
-			return 0
-			;;
-		help|-h|--help)
-			msg_text  "$APP_NAME $FOB_VERSION (LibSH $LIBSH_VERSION)"
-			msg_text  ""
-			msg_usage "Usage:" "$APP_NAME" "[ help | version ]"
-			msg_text  "$APP_NAME takes no arguments"
-			return 0
-			;;
-	esac
+	local opt_replace=0
+	export MSG_QUIET="${MSG_QUIET:-0}"
+	while (( $# > 0 )); do
+		case "$1" in
+			version|-V) printf '%s\n' "$FOB_VERSION"; return 0 ;;
+			help|-h|--help)
+				msg_text  "$APP_NAME $FOB_VERSION (LibSH $LIBSH_VERSION)"
+				msg_text  ""
+				msg_usage "Usage:" "$APP_NAME" "[ --replace ] [ -q | --quiet ] [ help | version ]"
+				return 0
+				;;
+			--replace) opt_replace=1; shift ;;
+			-q|--quiet) MSG_QUIET=1; shift ;;
+			*) msg_fatal "Unknown option:" "$1" ;;
+		esac
+	done
 
 	local cmd=""
 	for cmd in aseqdump flock oscdump pw-link python3 stdbuf; do
 		command -v "$cmd" >/dev/null 2>&1 || msg_fatal "Missing required dependency:" "$cmd"
 	done
 
-	# Acquire single-instance exclusive lock before touching shared FIFOs or hardware
+	# Open lock file descriptor first
 	exec {lock_fd}>"$FOB_LOCK_FILE" || msg_fatal "Cannot open lock file:" "$FOB_LOCK_FILE"
+
+	# If --replace was requested and another instance holds the lock, ask it to quit cleanly
+	if (( opt_replace )) && ! flock -n "$lock_fd"; then
+		if [[ -p "$FOB_CMD_FIFO" ]]; then
+			printf 'quit\n' > "$FOB_CMD_FIFO" 2>/dev/null || true
+		fi
+		local _wait=0
+		while (( _wait < 40 )) && ! flock -n "$lock_fd"; do
+			sleep 0.05
+			(( ++_wait ))
+		done
+	fi
+
+	# Now enforce single-instance exclusive lock
 	if ! flock -n "$lock_fd"; then
 		msg_fatal "Another instance of $APP_NAME is already running" "(lock: $FOB_LOCK_FILE)"
 	fi
@@ -517,6 +624,7 @@ main() {
 	_start_ctrl_feeder "$mux_wfd"
 	_start_tick_feeder "$mux_wfd"
 	_start_cmd_feeder "$mux_wfd"
+	_start_cfg_feeder "$mux_wfd"
 
 	# Close parent's write handle so EOF works cleanly if all producers exit
 	exec {mux_wfd}>&-
@@ -530,6 +638,15 @@ main() {
 			CTRL)  handle_ctrl_event "$payload" ;;
 			HOST)  handle_host_event "$payload" ;;
 			CMD)   handle_cmd_event "$payload" ;;
+			CFG)
+				if [[ "$payload" == "RELOAD" ]]; then
+					# shellcheck source=/dev/null
+					. "$FOB_COMPILED_CFG"
+					msg_info "Config reloaded:" "$FOB_COMPILED_CFG"
+				else
+					msg_error "Config reload failed:" "${payload#ERROR }"
+				fi
+				;;
 			TICK)  _sync_carla_links ;;
 		esac
 	done
