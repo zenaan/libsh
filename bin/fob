@@ -75,7 +75,7 @@ unset _self
 #   || . "/usr/share/libsh/libsh.bash" 2>/dev/null \
 #   || exit 1
 
-libsh source core/msg core/trap audio/faderport
+libsh source core/msg core/trap audio/faderport audio/host/carla_osc
 
 msg_info "LIBSH_HOME=$LIBSH_HOME LIBSH_PATH=$LIBSH_PATH"
 
@@ -99,11 +99,6 @@ last_note=-1
 fader_touched=0
 fader_msb=0
 ctrl_hui_warned=0
-
-# Carla host OSC plugin slot IDs (populated via ENGINE_CALLBACK_PLUGIN_ADDED)
-id_comp1=""
-id_abx=""
-id_sbc=""
 
 # Multiplexed inbound stream FD, outbound worker FD, and background PIDs
 mux_fd=""
@@ -182,26 +177,32 @@ _cleanup_fob() {
 _sync_carla_links() {
 	if carla_check_port; then
 		if (( carla_connected != 1 )); then
-			msg_info "Connected to Carla" "(Carla:events-in via '$HOST_PORT')"
 			carla_connected=1
-			id_comp1=""
-			id_abx=""
-			id_sbc=""
-			_fob_osc_send "$CARLA_HOST_URL" /register s "$LISTENER_URL" || true
+			host_carla_init "carla" "$CARLA_HOST_URL" "$LISTENER_URL"
+			msg_info "Connected to Carla" "(Carla:events-in via '$HOST_PORT')"
 
 			if (( ctrl_connected == 1 )); then
 				ctrl_init_states || true
 			fi
 		fi
 	else
-		if (( carla_connected == 1 )); then
-			msg_warn "Disconnected from Carla" "(Carla:events-in lost; waiting for Carla...)"
-			carla_connected=0
-			(( ctrl_connected == 1 )) && _ctrl_keepalive_usb_out
-		elif (( carla_connected == -1 )); then
-			msg_warn "Carla not running:" "'Carla:events-in' not found (waiting for Carla...)"
-			carla_connected=0
-		fi
+		case "$carla_connected" in
+			1)
+				carla_connected=0
+				host_carla_reset "carla"
+				msg_warn "Disconnected from Carla" "(Carla:events-in lost; waiting for Carla...)"
+				(( ctrl_connected == 1 )) && _ctrl_keepalive_usb_out
+				;;
+			0)
+				;;
+			-1)
+				carla_connected=0
+				msg_warn "Carla not running:" "'Carla:events-in' not found (waiting for Carla...)"
+				;;
+			*)
+				msg_fatal "Invalid carla_connected state:" "'$carla_connected'"
+				;;
+		esac
 	fi
 	return 0
 }
@@ -394,55 +395,27 @@ handle_ctrl_event() {
 
 # Handle inbound events from host - fob < host - e.g Carla plugin host OSC
 handle_host_event() {
-	local payload="$1"
-	local _ts="" path="" _types="" opcode="" plugin_id="" val1="" val2="" _val3="" valf="" vals=""
-	local cc=0 pan_cc=0
+	host_carla_parse "carla" "$1"
+}
+
+fob_on_host_event() {
+	local plugin_name="$2" target="$3" valf="$4"
+	local norm=0 cc=0 pan_cc=0
 	local max_cc="${MAX_CC:-127}"
 
-	read -r _ts path _types opcode plugin_id val1 val2 _val3 valf vals <<< "$payload"
-	[[ "$path" == *"/cb" ]] || return 0
-	[[ "$opcode" =~ ^[0-9]+$ ]] || return 0
-	(( opcode == 42 )) && return 0
-
-	(( ${DEBUG:-0} > 0 )) && msg_debug "[HOST -> FOB]" "op=$opcode plugin=$plugin_id p1=$val1 p2=$val2 f=$valf s=$vals"
-
-	# Initialize plugin IDs from Carla startup messages, so we can detect wanted events later:
-	# Opcode 1: ENGINE_CALLBACK_PLUGIN_ADDED (plugin_id = rack plugin ID)
-	# Opcode 20: ENGINE_CALLBACK_PATCHBAY_CLIENT_ADDED (val2 = rack plugin ID, -1 if system client)
-	if (( opcode == 1 || opcode == 20 )); then
-		local resolved_id="$plugin_id"
-		(( opcode == 20 )) && resolved_id="$val2"
-		if [[ "$resolved_id" =~ ^[0-9]+$ ]]; then
-			case "$payload" in
-				*'"LSP Compressor Stereo"'*)    id_comp1="$resolved_id" ;;
-				*'"LSP A.B Tester x4 Stereo"'*) id_abx="$resolved_id" ;;
-				*'"Stereo Balance Control"'*)   id_sbc="$resolved_id" ;;
-			esac
-		fi
-		msg_info "Detected plugin IDs: " "Compressor1:$id_comp1 ABx4:$id_abx SBC:$id_sbc"
-		return 0
-	fi
-	id_sbc="${id_sbc:-8}"  # hack TODO: remove once config parsing or auto-detection is finished!
-
-	# Opcode 5: ENGINE_CALLBACK_PARAMETER_VALUE_CHANGED (val1 = param index, valf = float)
-	(( opcode == 5 )) || return 0
-	[[ -n "$plugin_id" ]] || return 0
-
-	local norm=0
-	case "${plugin_id}:${val1}" in
-		"${id_comp1}:4")
+	case "${plugin_name}:${target}" in
+		"LSP Compressor Stereo:param:4")
 			scale_to_norm norm bool 0 1 "$valf" || return 0
 			scale_from_norm cc bool 0 1 "$norm" || return 0
 			set_compressor1 "$cc" "from_host" >/dev/null || true
 			;;
-		"${id_abx}:3")
+		"LSP A.B Tester x4 Stereo:param:3")
 			scale_to_norm norm enum_range 0 4 "$valf" || return 0
 			scale_from_norm cc enum_range 0 4 "$norm" || return 0
 			set_abx_channel "$cc" "from_host" >/dev/null || true
 			;;
-		"${id_sbc}:-4")
+		"Stereo Balance Control:host.volume")
 			(( fader_touched )) && return 0
-			# Carla host rack volume: linear 0.0..1.27 -> 0..1000000 -> 7-bit CC (0..127)
 			scale_to_norm norm linear 0.0 1.27 "$valf" || return 0
 			scale_from_norm cc midi_7bit 0 127 "$norm" || return 0
 			if (( cc > max_cc )); then
@@ -452,8 +425,7 @@ handle_host_event() {
 				set_volume "$cc" "from_host" >/dev/null || true
 			fi
 			;;
-		"${id_sbc}:3")
-			# Stereo Balance Control pan: bipolar -1.0..1.0 -> 0..1000000 -> 7-bit CC (0..127)
+		"Stereo Balance Control:param:3")
 			scale_to_norm norm linear -1.0 1.0 "$valf" || return 0
 			(( norm >= 492500 && norm <= 507500 )) && norm=500000
 			scale_from_norm pan_cc midi_7bit 0 127 "$norm" || return 0

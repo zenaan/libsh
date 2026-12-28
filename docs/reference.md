@@ -14,6 +14,8 @@ SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
     * **[lib/audio/ctrl/](#libaudioctrlmodulesh)** — Hardware-agnostic MIDI/OSC control surface drivers/ driver contract.
       * [lib/audio/ctrl/faderport_v1.bash](#libaudioctrlfaderport-v1bash) — Multi-instance PreSonus FaderPort Classic V1 hardware driver.
     * [lib/audio/faderport.bash](#libaudiofaderportbash) — PreSonus FaderPort Classic V1 hardware control, LEDs, motor fader, and PipeWire USB-MIDI keepalive.
+    * **[lib/audio/host/](#libaudiohostmodulesh)** — Audio plugin host and system mixer adapter contract.
+      * [lib/audio/host/carla_osc.bash](#libaudiohostcarla-oscbash) — Multi-instance Carla OSC & MIDI-CC host adapter with generic .carxp slot resolution.
     * [lib/audio/pw.bash](#libaudiopwbash) — Zero-subshell PipeWire & WirePlumber node, port, and metadata helpers.
     * [lib/audio/scale.bash](#libaudioscalebash) — Zero-subshell fixed-point curve scaling between canonical micro-units (0..1000000) and host/controller domains.
   * **[lib/core/](#libcoremodulesh)** — Core runtime primitives for messaging, traps, and configuration loading.
@@ -500,6 +502,126 @@ Provides note/control lookup tables (`ctrl_notes`, `ctrl_note_toggles`), 10-bit
 motor fader byte conversion (`_ctrl_vol_to_hex`), cached LED updates (`set_led`),
 Native Mode initialization (`ctrl_init`), full 5-parameter state synchronization
 (`ctrl_init_states`), and PipeWire USB-MIDI OUT keepalive (`_ctrl_keepalive_usb_out`).
+
+---
+
+<a id="libaudiohostmodulesh"></a>
+
+## audio/host/.module.sh
+
+Audio plugin host and system mixer adapter contract.
+
+### Overview
+
+A host adapter bridges canonical normalized micro-unit parameters (`0..1000000`)
+with an audio plugin host or mixer backend (e.g., `carla_osc`, `pipewire_cli`).
+
+<a id="architectural-rules"></a>
+
+#### Architectural Rules
+- **Multi-Instance Safe (`$host_id`):** Every entry point accepts the configured
+host alias (`$host_id`, e.g., `carla`) as `$1` and keys internal state maps
+by `$host_id` (`_carla_plugin_ids["${host_id}:${plugin_name}"]`).
+- **Zero Controller Coupling:** Host adapters never reference FaderPort notes,
+LEDs, or surface IDs; they emit normalized events via `fob_on_host_event`.
+- **Naming Rule:** All `local -n` nameref variables follow `_audio_host_<lib>_<func>_<var>`.
+
+<a id="standard-host-adapter-entry-points-host-driver-"></a>
+
+#### Standard Host Adapter Entry Points (`host_<driver>_*`)
+1. `host_<driver>_init <host_id> <osc_url> <listener_url> [carxp_path]`
+Registers with the host and pre-populates plugin slot IDs from `.carxp` if available.
+2. `host_<driver>_reset <host_id>`
+Clears cached plugin slot IDs on host disconnect.
+3. `host_<driver>_parse <host_id> <raw_line>`
+Parses one inbound OSC callback line, updates plugin slot maps on `op=1`/`op=20`,
+and invokes `fob_on_host_event "<host_id>" "<plugin_name>" "<target>" "<raw_float>"`.
+4. `host_<driver>_send_param <host_id> <midi_port> <midi_ch_hex> <midi_cc_hex> <norm_val>`
+Scales `norm_val` (`0..1000000`) to `0..127` and dispatches MIDI CC to the host.
+
+---
+
+<a id="libaudiohostcarla-oscbash"></a>
+
+## lib/audio/host/carla_osc.bash
+
+Multi-instance Carla OSC & MIDI-CC host adapter with generic .carxp slot resolution.
+
+### Overview
+
+Default inbound host parameter callback (overridden by daemon router).
+
+### Index
+
+* [fob_on_host_event](#fob-on-host-event)
+* [host_carla_find_carxp](#host-carla-find-carxp)
+* [host_carla_load_carxp](#host-carla-load-carxp)
+* [host_carla_get_plugin_id](#host-carla-get-plugin-id)
+* [host_carla_reset](#host-carla-reset)
+* [host_carla_init](#host-carla-init)
+* [host_carla_parse](#host-carla-parse)
+* [host_carla_send_cc](#host-carla-send-cc)
+
+<a id="fob-on-host-event"></a>
+
+#### fob_on_host_event
+
+Default inbound host parameter callback (overridden by daemon router).
+
+##### Arguments
+
+* **$1** (string): Host ID (e.g. `carla`).
+* **$2** (string): Plugin name (e.g. `Stereo Balance Control`).
+* **$3** (string): Semantic target (`host.volume`, `host.dry_wet`, `param:<idx>`).
+* **$4** (string): Raw float value string from Carla.
+
+<a id="host-carla-find-carxp"></a>
+
+#### host_carla_find_carxp
+
+Resolve active .carxp path from desktop entry if not explicitly provided.
+
+<a id="host-carla-load-carxp"></a>
+
+#### host_carla_load_carxp
+
+Pre-populate plugin name <-> rack slot ID maps from a .carxp XML preset.
+Provides immediate slot resolution when fob starts after Carla is already running.
+
+##### Arguments
+
+* **$1** (string): Host ID (e.g. `carla`).
+* **$2** (string): Optional .carxp file path (auto-detected from carla.desktop if omitted).
+
+<a id="host-carla-get-plugin-id"></a>
+
+#### host_carla_get_plugin_id
+
+Query a plugin's numeric rack slot ID by exact plugin name.
+
+<a id="host-carla-reset"></a>
+
+#### host_carla_reset
+
+Clear cached slot maps for <host_id> on disconnect.
+
+<a id="host-carla-init"></a>
+
+#### host_carla_init
+
+Initialize host connection: load .carxp slot fallback and send OSC /register.
+
+<a id="host-carla-parse"></a>
+
+#### host_carla_parse
+
+Parse one inbound oscdump line for <host_id> and dispatch normalized events.
+
+<a id="host-carla-send-cc"></a>
+
+#### host_carla_send_cc
+
+Send a canonical [0..1000000] value to a Carla MIDI-mapped control as 7-bit CC.
 
 ---
 
