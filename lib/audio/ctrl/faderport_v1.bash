@@ -26,6 +26,7 @@ declare -gA _fp_touched=()       # dev_id -> 0 | 1
 declare -gA _fp_msb=()           # dev_id -> 0..7 (10-bit fader MSB latch)
 declare -gA _fp_hui_warned=()    # dev_id -> 0 | 1
 declare -gA _fp_led_cache=()     # "${dev_id}:${note}" -> 0 | 1
+declare -gA _fp_last_norm=()     # dev_id -> last commanded motor position (0..1000000)
 
 # Raw hardware note number -> semantic control ID
 declare -gA _fp_note_to_ctrl=(
@@ -173,6 +174,7 @@ ctrl_fp_init() {
 	_fp_touched["$dev_id"]=0
 	_fp_msb["$dev_id"]=0
 	_fp_hui_warned["$dev_id"]=0
+	_fp_last_norm["$dev_id"]=-1
 
 	local n=0
 	for n in {0..23}; do
@@ -190,6 +192,8 @@ ctrl_fp_reset() {
 	_fp_touched["$dev_id"]=0
 	_fp_msb["$dev_id"]=0
 	_fp_hui_warned["$dev_id"]=0
+	_fp_last_norm["$dev_id"]=-1
+
 	if [[ -n "${out_wfd:-}" ]]; then
 		{ printf 'RESET\n' >&"$out_wfd"; } 2>/dev/null || true
 	fi
@@ -253,7 +257,7 @@ ctrl_fp_norm_to_fader_hex() {
 #   ctrl_fp_feedback "fp1" "fader" 750000
 #   ctrl_fp_feedback "fp1" "btn_mute" 1
 #
-# @arg $1 string Surface instance ID (e.g. `fp1`).
+# @arg $1 string Surface device instance ID (e.g. `fp1`).
 # @arg $2 string Semantic control ID (`fader` or `btn_*`).
 # @arg $3 int Normalized value (`0..1000000` for `fader`; `>0` = on, `0` = off for buttons).
 # @exitcode 0 Always succeeds.
@@ -266,7 +270,26 @@ ctrl_fp_feedback() {
 		(( ${_fp_touched[$dev_id]:-0} )) && return 0
 		local hex=""
 		ctrl_fp_norm_to_fader_hex hex "$norm_val"
-		_fp_midi_send "$port" "$hex" || true
+
+		# FaderPort Classic V1 motor timeout quirk: single-step jumps > 50% travel
+		# stop ~5-20% short unless given a two-pulse drive (midpoint + target).
+		local prev="${_fp_last_norm[$dev_id]:--1}"
+		local delta=0
+		if (( prev >= 0 )); then
+			delta=$(( norm_val - prev ))
+			(( delta < 0 )) && delta=$(( -delta ))
+		fi
+
+		if (( prev < 0 || delta > 500000 )); then
+			local mid=$(( prev >= 0 ? (prev + norm_val) / 2 : norm_val ))
+			local mid_hex=""
+			ctrl_fp_norm_to_fader_hex mid_hex "$mid"
+			_fp_midi_send "$port" "$mid_hex $hex" || true
+		else
+			_fp_midi_send "$port" "$hex" || true
+		fi
+
+		_fp_last_norm["$dev_id"]="$norm_val"
 		return 0
 	fi
 
@@ -323,6 +346,7 @@ ctrl_fp_parse() {
 			local val10=$(( (msb << 3) | (arg2 >> 4) ))
 			(( val10 > 1000 )) && val10=1000
 			local norm=$(( val10 * 1000 ))
+			_fp_last_norm["$dev_id"]="$norm"
 			fob_on_ctrl_event "$dev_id" "fader" "abs" "$norm"
 		fi
 		return 0

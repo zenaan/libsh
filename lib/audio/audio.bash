@@ -302,10 +302,10 @@ set_volume_host() {
 # Apply volume to FaderPort motor fader
 set_volume_fader() {
 	local vol="${1:-$DEFAULT_VOLUME}"
-	local ctrl_hex=""
-	if [[ -n "${CTRL_PORT:-}" ]] && declare -F _ctrl_vol_to_hex >/dev/null; then
-		_ctrl_vol_to_hex ctrl_hex "$vol"
-		_audio_midi_send "$CTRL_PORT" "$ctrl_hex" || true
+	local norm=0
+	if declare -F ctrl_fp_feedback >/dev/null; then
+		scale_to_norm norm linear 0 127 "$vol"
+		ctrl_fp_feedback "fp1" "fader" "$norm"
 	fi
 }
 

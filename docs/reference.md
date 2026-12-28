@@ -455,7 +455,7 @@ ctrl_fp_feedback "fp1" "btn_mute" 1
 
 ##### Arguments
 
-* **$1** (string): Surface instance ID (e.g. `fp1`).
+* **$1** (string): Surface device instance ID (e.g. `fp1`).
 * **$2** (string): Semantic control ID (`fader` or `btn_*`).
 * **$3** (int): Normalized value (`0..1000000` for `fader`; `>0` = on, `0` = off for buttons).
 

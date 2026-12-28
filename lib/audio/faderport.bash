@@ -87,8 +87,8 @@ ctrl_reset_midi_out() {
 
 # Read/initialize all 5 audio states and sync Carla, PipeWire, motor fader, and LEDs
 ctrl_init_states() {
-	local muted=0 vol=0 pan=0 comp1=0 channel=0
-	local vol_hex="" pan_hex="" comp_hex="" abx_hex="" carla_midi="" ctrl_hex=""
+	local muted=0 vol=0 pan=0 comp1=0 channel=0 vol_norm=0
+	local vol_hex="" pan_hex="" comp_hex="" abx_hex="" carla_midi=""
 
 	get_mute muted
 	get_volume vol
@@ -115,10 +115,8 @@ ctrl_init_states() {
 	fi
 	wpctl set-mute "${_CARLA_SINK_ID:-@DEFAULT_AUDIO_SINK@}" "$muted" &
 
-	if [[ -n "$CTRL_PORT" ]]; then
-		_ctrl_vol_to_hex ctrl_hex "$vol"
-		_audio_midi_send "$CTRL_PORT" "$ctrl_hex" || true
-	fi
+	scale_to_norm vol_norm linear 0 127 "$vol"
+	ctrl_fp_feedback "fp1" "fader" "$vol_norm"
 
 	set_led 18 "$muted"
 	set_led 17 $(( pan == PAN_VAL_CENTER ))

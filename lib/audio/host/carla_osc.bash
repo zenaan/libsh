@@ -54,18 +54,63 @@ fob_on_host_event() {
 # @description Resolve active .carxp path from desktop entry if not explicitly provided.
 host_carla_find_carxp() {
 	local -n _audio_host_carla_find_carxp_out="$1"
-	local _h_desktop="${2:-$HOME/.local/share/applications/carla.desktop}"
+	local _h_desktop="${2:-}"
 	_audio_host_carla_find_carxp_out=""
-	[[ -r "$_h_desktop" ]] || return 1
 
-	local _h_path=""
-	_h_path="$(grep -oP '^Exec=.*?(?:[[:space:]]|["'\''])\K[^"'\''[:space:]]+\.carxp' "$_h_desktop" || true)"
-	_h_path="${_h_path/#\~/$HOME}"
-	[[ -r "$_h_path" ]] || return 1
+	# 1. Explicit env override
+	if [[ -n "${CARLA_CARXP:-}" && -r "${CARLA_CARXP/#\~/$HOME}" ]]; then
+		_audio_host_carla_find_carxp_out="${CARLA_CARXP/#\~/$HOME}"
+		return 0
+	fi
 
-	_audio_host_carla_find_carxp_out="$_h_path"
-	return 0
+	# 2. Running Carla process arguments (avoids matching editors like `vim other.carxp`)
+	local _h_line="" _h_path=""
+	while IFS= read -r _h_line; do
+		if [[ "$_h_line" =~ ([^[:space:]\"\']+?\.carxp) ]]; then
+			_h_path="${BASH_REMATCH[1]/#\~/$HOME}"
+			if [[ -r "$_h_path" ]]; then
+				_audio_host_carla_find_carxp_out="$_h_path"
+				return 0
+			fi
+		fi
+	done < <(pgrep -af '(^|/)(python3?[[:space:]]+[^[:space:]]*/)?carla([[:space:]]|$)' 2>/dev/null || true)
+
+	# 3. Fallback to ~/.local/share/applications/carla*.desktop
+	local -a _h_files=()
+	if [[ -n "$_h_desktop" ]]; then
+		_h_files=("$_h_desktop")
+	else
+		_h_files=("$HOME/.local/share/applications"/carla*.desktop)
+	fi
+
+	local _h_df=""
+	for _h_df in "${_h_files[@]}"; do
+		[[ -r "$_h_df" ]] || continue
+		_h_path="$(grep -oP '^Exec=.*?(?:[[:space:]]|["'\''])\K[^"'\''[:space:]]+\.carxp' "$_h_df" || true)"
+		_h_path="${_h_path/#\~/$HOME}"
+		if [[ -r "$_h_path" ]]; then
+			_audio_host_carla_find_carxp_out="$_h_path"
+			return 0
+		fi
+	done
+
+	return 1
 }
+
+#host_carla_find_carxp() {
+#	local -n _audio_host_carla_find_carxp_out="$1"
+#	local _h_desktop="${2:-$HOME/.local/share/applications/carla.desktop}"
+#	_audio_host_carla_find_carxp_out=""
+#	[[ -r "$_h_desktop" ]] || return 1
+#
+#	local _h_path=""
+#	_h_path="$(grep -oP '^Exec=.*?(?:[[:space:]]|["'\''])\K[^"'\''[:space:]]+\.carxp' "$_h_desktop" || true)"
+#	_h_path="${_h_path/#\~/$HOME}"
+#	[[ -r "$_h_path" ]] || return 1
+#
+#	_audio_host_carla_find_carxp_out="$_h_path"
+#	return 0
+#}
 
 # @description Pre-populate plugin name <-> rack slot ID maps from a .carxp XML preset.
 #   Provides immediate slot resolution when fob starts after Carla is already running.
@@ -74,7 +119,10 @@ host_carla_find_carxp() {
 host_carla_load_carxp() {
 	local _h_id="$1" _h_carxp="${2:-}"
 	if [[ -z "$_h_carxp" ]]; then
-		host_carla_find_carxp _h_carxp || return 0
+		if ! host_carla_find_carxp _h_carxp; then
+			(( ${DEBUG:-0} > 0 )) && msg_debug "[CARLA CARXP]" "no .carxp file found for fallback slot map"
+			return 0
+		fi
 	fi
 	[[ -r "$_h_carxp" ]] || return 0
 

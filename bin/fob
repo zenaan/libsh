@@ -95,10 +95,7 @@ ctrl_connected=-1
 carla_connected=-1
 
 # FaderPort input state
-last_note=-1
 fader_touched=0
-fader_msb=0
-ctrl_hui_warned=0
 
 # Multiplexed inbound stream FD, outbound worker FD, and background PIDs
 mux_fd=""
@@ -193,75 +190,17 @@ _sync_carla_links() {
 				msg_warn "Disconnected from Carla" "(Carla:events-in lost; waiting for Carla...)"
 				(( ctrl_connected == 1 )) && _ctrl_keepalive_usb_out
 				;;
-			0)
-				;;
 			-1)
 				carla_connected=0
 				msg_warn "Carla not running:" "'Carla:events-in' not found (waiting for Carla...)"
+				;;
+			0) # no-op - only print INFO/WARN on state changes, not TICK
 				;;
 			*)
 				msg_fatal "Invalid carla_connected state:" "'$carla_connected'"
 				;;
 		esac
 	fi
-	return 0
-}
-
-handle_button() {
-	local note="$1"
-	local state="$2"   # 1 = pressed, 0 = released
-	local extra="${3:-}"
-
-	# Momentary button LEDs (0..23)
-	if (( note >= 0 && note <= 23 )) && [[ "${ctrl_note_toggles[$note]:-0}" == "1" ]]; then
-		set_led "$note" "$state"
-	fi
-
-	if (( state == 1 )) && [[ "$last_note" != "$note" && -v ctrl_notes["$note"] ]]; then
-		msg_info "ctrl $note:" "${ctrl_notes["$note"]}"
-	elif (( ${DEBUG:-0} > 0 )) && [[ -v ctrl_notes["$note"] ]]; then
-		msg_debug "ctrl $note:" "${ctrl_notes["$note"]}"
-	fi
-
-	case "$note" in
-		# Capacitive fader cap touch sensor:
-		127) if (( state == 1 )); then
-				msg_debug "${ctrl_notes["200"]}" "tap (vol=$extra)"
-			else
-				msg_debug "${ctrl_notes["200"]}" "release (vol=$extra)"
-			fi
-			;;
-		150) stereo_pan right "from_ctrl" ;;                                   # Rotary knob turned right/clockwise
-		151) stereo_pan left "from_ctrl" ;;                                    # Rotary knob turned left/counterclockwise
-		18)  (( state == 1 )) && set_mute toggle "from_ctrl" ;;                # Mute
-		17)  (( state == 1 )) && { stereo_pan center "from_ctrl"; msg_info "Pan" "center"; } ;; # Solo -> Pan center
-		#16)  (( state == 1 )) && : ;;                                          # Rec
-		19)  (( state == 1 )) && playerctl previous & ;;                        # <
-		#20)  (( state == 1 )) && : ;;                                          # Bank
-		21)  (( state == 1 )) && playerctl next & ;;                            # >
-		22)  (( state == 1 )) && set_abx_channel toggle "from_ctrl" ;;         # Output -> A/B Tester channel toggle
-		#10)  (( state == 1 )) && : ;;                                          # Read
-		#9)   (( state == 1 )) && : ;;                                          # Write
-		#8)   (( state == 1 )) && : ;;                                          # Touch
-		#23)  (( state == 1 )) && : ;;                                          # Off
-		#11)  (( state == 1 )) && : ;;                                          # Mix
-		#12)  (( state == 1 )) && : ;;                                          # Proj
-		#13)  (( state == 1 )) && : ;;                                          # Trns
-		#14)  (( state == 1 )) && : ;;                                          # Undo
-		#2)   (( state == 1 )) && : ;;                                          # Shift
-		1)   (( state == 1 )) && set_compressor1 toggle "from_ctrl" ;;         # Punch -> toggle Compressor 1
-		#0)   (( state == 1 )) && : ;;                                          # User
-		#15)  (( state == 1 )) && : ;;                                          # Loop
-		#3)   (( state == 1 )) && : ;;                                          # <<
-		#4)   (( state == 1 )) && : ;;                                          # >>
-		5)   (( state == 1 )) && playerctl stop & ;;                            # [] (Stop)
-		6)   (( state == 1 )) && playerctl play-pause & ;;                      # > (Play/Pause)
-		#7)   (( state == 1 )) && : ;;                                          # O (Rec)
-		0|2|3|4|7|8|9|10|11|12|13|14|15|16|20|23) ;; # WARNING: remove any note here when enabled above
-		*)   msg_warn "Unmapped FaderPort note:" "$note (state=$state)" ;;
-	esac
-
-	last_note="$note"
 	return 0
 }
 
@@ -273,9 +212,7 @@ handle_ctrl_event() {
 		"CONNECTED "*)
 			local port_info="${payload#CONNECTED }"
 			ctrl_connected=1
-			ctrl_hui_warned=0
 			fader_touched=0
-			fader_msb=0
 			msg_info "Connected to FaderPort" "'$CTRL_PORT'" "(${port_info:-active})"
 			_ctrl_keepalive_usb_out
 			sleep 0.1
@@ -299,97 +236,63 @@ handle_ctrl_event() {
 			;;
 	esac
 
-	local _src="" ev="" sub="" _ch="" _k1="" arg1="" _k2="" arg2=""
-	local vol=0 val10=0 scaled_volume=0 note_num="" state=0
+	ctrl_fp_parse "fp1" "$payload"
+	return 0
+}
+
+# Semantic control event callback invoked by controller drivers (ctrl_<driver>_parse)
+fob_on_ctrl_event() {
+	local dev_id="$1" ctrl_id="$2" kind="$3" val="$4"
+	local vol=0 scaled_volume=0
 	local max_cc=${MAX_CC:-127}
 
-	read -r _src ev sub _ch _k1 arg1 _k2 arg2 <<< "$payload"
-	(( ${DEBUG:-0} > 0 )) && msg_debug "[CTRL -> FOB]" "$_src | $ev | $sub | $_ch | $_k1 | $arg1 | $_k2 | $arg2"
-
-	# 0. Detect HUI boot mode (CC 15 / CC 47) if PipeWire USB-MIDI keepalive has not woken Native Mode yet
-	if [[ "$ev" == "Control" && "$sub" == "change" && ( "$arg1" == "15," || "$arg1" == "47," ) ]]; then
-		if (( ctrl_hui_warned == 0 )); then
-			ctrl_hui_warned=1
-			msg_warn "FaderPort is in HUI boot mode:" "waiting for PipeWire USB-MIDI link (or hold Stop ~2s -> Undo to reset)"
-		fi
-		return 0
+	# Momentary LED feedback for unassigned buttons (until config-driven surface.bash lands)
+	if [[ "$kind" == "btn" && "$ctrl_id" == btn_* ]]; then
+		case "$ctrl_id" in
+			btn_mute|btn_solo|btn_prev|btn_next|btn_output|btn_punch|btn_stop|btn_play) ;;
+			*) ctrl_fp_feedback "$dev_id" "$ctrl_id" "$val" ;;
+		esac
 	fi
 
-	# 1. Capacitive touch on fader cap (Polyphonic aftertouch note 127, or fallback Note 104)
-	if [[ ( "$ev" == "Polyphonic" && "$sub" == "aftertouch" && "$arg1" == "127," ) || ( "$ev" == "Note" && "$arg1" == "104," ) ]]; then
-		if [[ "$sub" != "off" && "${arg2:-0}" =~ ^[0-9]+$ ]] && (( arg2 > 0 )); then
-			fader_touched=1
-			: > "$FADER_TOUCH_LOCK"
-			get_volume vol || true
-		else
-			fader_touched=0
-			rm -f -- "$FADER_TOUCH_LOCK"
-			vol="${_CACHED_VOL:-$DEFAULT_VOLUME}"
-			shm_state_set "$VOLUME_STATE_FILE" "$vol"
-		fi
-		handle_button 127 "$fader_touched" "$vol" || true
-		return 0
-	fi
-
-	# 2. 10-bit fader movement ONLY while touched
-	if [[ "$ev" == "Control" && "$sub" == "change" ]]; then
-		if [[ "$arg1" == "0," && "${arg2:-}" =~ ^[0-9]+$ ]]; then
-			fader_msb="$arg2"
-		elif [[ "$arg1" == "32," && "${arg2:-}" =~ ^[0-9]+$ ]]; then
-			(( fader_touched == 0 )) && return 0
-
-			val10=$(( (fader_msb << 3) | (arg2 >> 4) ))
-			(( val10 > 1000 )) && val10=1000
-
-			# Normalize 10-bit hardware fader (0..1000) -> 0..1000000 -> 7-bit CC (0..max_cc)
-			local norm_vol=0
-			scale_to_norm norm_vol linear 0 1000 "$val10" || return 0
-			scale_from_norm scaled_volume midi_7bit 0 127 "$norm_vol" || return 0
+	case "${ctrl_id}:${kind}" in
+		"fader_touch:gate")
+			if (( val == 1 )); then
+				fader_touched=1
+				: > "$FADER_TOUCH_LOCK"
+				get_volume vol || true
+				(( ${DEBUG:-0} > 0 )) && msg_debug "Volume ($dev_id):" "tap (vol=$vol)"
+			else
+				fader_touched=0
+				rm -f -- "$FADER_TOUCH_LOCK"
+				vol="${_CACHED_VOL:-$DEFAULT_VOLUME}"
+				shm_state_set "$VOLUME_STATE_FILE" "$vol"
+				(( ${DEBUG:-0} > 0 )) && msg_debug "Volume ($dev_id):" "release (vol=$vol)"
+			fi
+			;;
+		"fader:abs")
+			scale_from_norm scaled_volume midi_7bit 0 127 "$val" || return 0
 			(( scaled_volume > max_cc )) && scaled_volume="$max_cc"
-
 			if [[ "$scaled_volume" != "${_CACHED_VOL:-}" ]]; then
 				set_volume "$scaled_volume" "from_ctrl" >/dev/null || true
 				msg_info "Volume:" "$scaled_volume"
 			fi
-		fi
-		return 0
-	fi
-
-	# 3. Button presses (Polyphonic aftertouch)
-	if [[ "$ev" == "Polyphonic" && "$sub" == "aftertouch" ]]; then
-		note_num="${arg1%,}"
-		[[ "$note_num" =~ ^[0-9]+$ ]] || return 0
-		if [[ "${arg2:-0}" =~ ^[0-9]+$ ]] && (( arg2 > 0 )); then
-			state=1
-		else
-			state=0
-		fi
-		handle_button "$note_num" "$state" || true
-		return 0
-	fi
-
-	# 4. Rotary "pan" knob
-	if [[ "$ev" == "Pitch" && "$sub" == "bend" ]]; then
-		[[ "${arg1:-}" =~ ^-?[0-9]+$ ]] || return 0
-		if (( arg1 > 0 )); then
-			handle_button 151 1 || true
-		elif (( arg1 < 0 )); then
-			handle_button 150 1 || true
-		fi
-		return 0
-	fi
-
-	# 5. Button presses fallback (Note on/off)
-	if [[ "$ev" == "Note" && ( "$sub" == "on" || "$sub" == "off" ) ]]; then
-		note_num="${arg1%,}"
-		[[ "$note_num" =~ ^[0-9]+$ ]] || return 0
-		if [[ "$sub" == "on" && "${arg2:-0}" =~ ^[0-9]+$ ]] && (( arg2 > 0 )); then
-			state=1
-		else
-			state=0
-		fi
-		handle_button "$note_num" "$state" || true
-	fi
+			;;
+		"pan_encoder:rel")
+			if (( val > 0 )); then
+				stereo_pan right "from_ctrl"
+			elif (( val < 0 )); then
+				stereo_pan left "from_ctrl"
+			fi
+			;;
+		"btn_mute:btn")   (( val == 1 )) && set_mute toggle "from_ctrl" ;;
+		"btn_solo:btn")   (( val == 1 )) && { stereo_pan center "from_ctrl"; msg_info "Pan" "center"; } ;;
+		"btn_prev:btn")   (( val == 1 )) && playerctl previous & ;;
+		"btn_next:btn")   (( val == 1 )) && playerctl next & ;;
+		"btn_output:btn") (( val == 1 )) && set_abx_channel toggle "from_ctrl" ;;
+		"btn_punch:btn")  (( val == 1 )) && set_compressor1 toggle "from_ctrl" ;;
+		"btn_stop:btn")   (( val == 1 )) && playerctl stop & ;;
+		"btn_play:btn")   (( val == 1 )) && playerctl play-pause & ;;
+	esac
 	return 0
 }
 
