@@ -15,6 +15,7 @@ SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
       * [lib/audio/ctrl/faderport_v1.bash](#libaudioctrlfaderport-v1bash) — Multi-instance PreSonus FaderPort Classic V1 hardware driver.
     * [lib/audio/faderport.bash](#libaudiofaderportbash) — PreSonus FaderPort Classic V1 hardware control, LEDs, motor fader, and PipeWire USB-MIDI keepalive.
     * [lib/audio/pw.bash](#libaudiopwbash) — Zero-subshell PipeWire & WirePlumber node, port, and metadata helpers.
+    * [lib/audio/scale.bash](#libaudioscalebash) — Zero-subshell fixed-point curve scaling between canonical micro-units (0..1000000) and host/controller domains.
   * **[lib/core/](#libcoremodulesh)** — Core runtime primitives for messaging, traps, and configuration loading.
     * [lib/core/msg.bash](#libcoremsgbash) — Stream-aware, theme-adaptive structured message output.
     * [lib/core/trap.bash](#libcoretrapbash) — Composable LIFO EXIT cleanup stack with INT/TERM signal forwarding.
@@ -557,6 +558,85 @@ Retrieve the currently active `default.audio.sink` node name from PipeWire metad
 
 * **0**: Default sink name retrieved.
 * **1**: `default.audio.sink` entry not found in `pw-metadata 0`.
+
+---
+
+<a id="libaudioscalebash"></a>
+
+## lib/audio/scale.bash
+
+Zero-subshell fixed-point curve scaling between canonical micro-units (0..1000000) and host/controller domains.
+
+### Overview
+
+Architectural Contract:
+- All logical parameter state inside `fob` is stored in canonical normalized
+integer micro-units (`0..1000000`, representing `0.000000` to `1.000000`).
+- Controller drivers convert hardware units (e.g., 10-bit fader `0..1000`,
+7-bit CC `0..127`) into `0..1000000` on input, and back on feedback.
+- Host adapters convert `0..1000000` into target parameter domains (e.g.,
+Carla rack gain `0.0..1.27`, dB trim `-20.0..20.0`, bipolar pan `-1.0..1.0`,
+or boolean/enum values) using descriptor fields from `etc/fob-types.yml`.
+- All functions populate a caller variable via `local -n` with zero forks.
+
+### Index
+
+* [scale_float_to_micros](#scale-float-to-micros)
+* [scale_micros_to_float](#scale-micros-to-float)
+* [scale_to_norm](#scale-to-norm)
+* [scale_from_norm](#scale-from-norm)
+
+<a id="scale-float-to-micros"></a>
+
+#### scale_float_to_micros
+
+Parse a signed decimal float string (e.g. "-20.0", "1.27") into signed micro-units (x 10^6).
+
+##### Arguments
+
+* **$1** (string): Name of output variable (`local -n`).
+* **$2** (string): Decimal number string.
+
+<a id="scale-micros-to-float"></a>
+
+#### scale_micros_to_float
+
+Format signed micro-units (x 10^6) as a 6-decimal float string (e.g. -500000 -> "-0.500000").
+
+##### Arguments
+
+* **$1** (string): Name of output variable (`local -n`).
+* **$2** (int): Signed micro-units.
+
+<a id="scale-to-norm"></a>
+
+#### scale_to_norm
+
+Convert a raw float/int domain value into canonical normalized micro-units (0..1000000).
+
+##### Arguments
+
+* **$1** (string): Name of output variable (`local -n`).
+* **$2** (string): Curve/domain type: `linear` | `bool` | `enum_range`.
+* **$3** (string): Domain minimum (float for `linear`, int for `enum_range`, ignored for `bool`).
+* **$4** (string): Domain maximum (float for `linear`, int for `enum_range`, ignored for `bool`).
+* **$5** (string): Raw input value.
+* **$6** (string): Optional `invert=1` flag for `bool` domains (default `0`).
+
+<a id="scale-from-norm"></a>
+
+#### scale_from_norm
+
+Convert canonical normalized micro-units (0..1000000) into a target domain value.
+
+##### Arguments
+
+* **$1** (string): Name of output variable (`local -n`).
+* **$2** (string): Curve/domain type: `linear` | `bool` | `enum_range` | `midi_7bit` | `midi_10bit`.
+* **$3** (string): Domain minimum (float/int; ignored for `bool`, `midi_7bit`, `midi_10bit`).
+* **$4** (string): Domain maximum (float/int; ignored for `bool`, `midi_7bit`, `midi_10bit`).
+* **$5** (int): Canonical normalized value (`0..1000000`).
+* **$6** (string): Optional `invert=1` flag for `bool` domains (default `0`).
 
 ---
 
