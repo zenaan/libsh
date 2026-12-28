@@ -106,10 +106,10 @@ ctrl_init_states() {
 	(( comp1 )) && comp_hex="7F" || comp_hex="00"
 	printf -v abx_hex "%02X" "$(( channel * 26 ))"
 
-	carla_midi="$CARLA_MCHAN_MASTER_VOL $CARLA_CC_MASTER_VOL $vol_hex"
-	carla_midi+=" $CARLA_MCHAN_MASTER_VOL 0A $pan_hex"
-	carla_midi+=" $CARLA_MCHAN_COMP1 11 $comp_hex"
-	carla_midi+=" $CARLA_MCHAN_ABX 10 $abx_hex"
+	carla_midi="$CARLA_MCH_MASTER_VOL $CARLA_CC_MASTER_VOL $vol_hex"
+	carla_midi+=" $CARLA_MCH_MASTER_VOL 0A $pan_hex"
+	carla_midi+=" $CARLA_MCH_COMP1 11 $comp_hex"
+	carla_midi+=" $CARLA_MCH_ABX 10 $abx_hex"
 
 	_audio_midi_send "$HOST_PORT" "$carla_midi" || true
 

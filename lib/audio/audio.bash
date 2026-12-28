@@ -63,14 +63,14 @@ MAX_CC=127
 # Carla plugin MIDI channels (B0 = Ch 1 .. B7 = Ch 8) & CCs
 # shellcheck disable=SC2034
 {
-	CARLA_MCHAN_ABX=B1
-	CARLA_MCHAN_EQ=B2
-	CARLA_MCHAN_COMP1=B3
-	CARLA_MCHAN_BASS=B4
-	CARLA_MCHAN_EXCITE=B5
-	CARLA_MCHAN_STEREO=B6
-	CARLA_MCHAN_COMP2=B7
-	CARLA_MCHAN_MASTER_VOL=B6 # MIDI uses hex 0 for 1, so 6 is decimal MIDI Control Channel 7
+	CARLA_MCH_ABX=B1
+	CARLA_MCH_EQ=B2
+	CARLA_MCH_COMP1=B3
+	CARLA_MCH_BASS=B4
+	CARLA_MCH_EXCITE=B5
+	CARLA_MCH_STEREO=B6
+	CARLA_MCH_COMP2=B7
+	CARLA_MCH_MASTER_VOL=B6 # MIDI uses hex 0 for 1, so 6 is decimal MIDI Control Channel 7
 	CARLA_CC_MASTER_VOL=07 # CC7 = carla host rack volume
 	#CARLA_CC_MASTER_VOL=50 # LSP SBC plugin trim
 }
@@ -295,7 +295,7 @@ set_volume_host() {
 	local hex=""
 	(( ${carla_connected:-1} == 1 )) && {
 		printf -v hex "%02X" "$vol"
-		_carla_midi_send "$CARLA_MCHAN_MASTER_VOL $CARLA_CC_MASTER_VOL $hex" || true
+		_carla_midi_send "$CARLA_MCH_MASTER_VOL $CARLA_CC_MASTER_VOL $hex" || true
 	}
 }
 
@@ -351,7 +351,7 @@ stereo_pan_host() {
 	local hex=""
 	(( ${carla_connected:-1} == 1 )) && {
 		printf -v hex "%02X" "$pan"
-		_carla_midi_send "$CARLA_MCHAN_MASTER_VOL 0A $hex" || true
+		_carla_midi_send "$CARLA_MCH_MASTER_VOL 0A $hex" || true
 	}
 }
 
@@ -437,7 +437,7 @@ set_compressor1_host() {
 	local hex=""
 	(( ${carla_connected:-1} == 1 )) && {
 		(( enabled )) && hex="7F" || hex="00"
-		_carla_midi_send "$CARLA_MCHAN_COMP1 11 $hex" || true
+		_carla_midi_send "$CARLA_MCH_COMP1 11 $hex" || true
 	}
 }
 
@@ -468,7 +468,7 @@ set_abx_channel_host() {
 	(( ${carla_connected:-1} == 1 )) && {
 		cc=$(( channel * 26 ))
 		printf -v hex "%02X" "$cc"
-		_carla_midi_send "$CARLA_MCHAN_ABX 10 $hex" || true
+		_carla_midi_send "$CARLA_MCH_ABX 10 $hex" || true
 	}
 }
 

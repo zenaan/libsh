@@ -9,9 +9,9 @@ SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 * [libsh.bash](#libshbash) — Fast zero-fork GNU Bash 4.3+ library and module loader, tracker, and installer, and asset locator.
 * **lib/**
-  * **[lib/audio/](#libaudiomodulesh)** — Audio control surface, MIDI, and DSP utilities.
+  * **[lib/audio/](#libaudiomodulesh)** — Unified Audio Control Bridge (`fob`, `zudio`) and PipeWire/Carla audio abstractions.
     * [lib/audio/audio.bash](#libaudioaudiobash) — Carla MIDI control, PipeWire sink routing, and shared tmpfs audio state.
-    * **[lib/audio/ctrl/](#libaudioctrlmodulesh)** — MIDI Control surface hardware drivers.
+    * **[lib/audio/ctrl/](#libaudioctrlmodulesh)** — Hardware-agnostic MIDI/OSC control surface drivers/ driver contract.
       * [lib/audio/ctrl/faderport_v1.bash](#libaudioctrlfaderport-v1bash) — Multi-instance PreSonus FaderPort Classic V1 hardware driver.
     * [lib/audio/faderport.bash](#libaudiofaderportbash) — PreSonus FaderPort Classic V1 hardware control, LEDs, motor fader, and PipeWire USB-MIDI keepalive.
     * [lib/audio/pw.bash](#libaudiopwbash) — Zero-subshell PipeWire & WirePlumber node, port, and metadata helpers.
@@ -130,12 +130,73 @@ worker_py="$(libsh locate audio/fob-out.py)"
 
 ## audio/.module.sh
 
-Audio control surface, MIDI, and DSP utilities.
+Unified Audio Control Bridge (`fob`, `zudio`) and PipeWire/Carla audio abstractions.
 
 ### Overview
 
-Libraries and worker assets for audio hardware integration, fader/controller mapping,
-and audio host control.
+<a id="core-architectural-decisions"></a>
+
+#### Core Architectural Decisions
+
+1. **Canonical Normalized Micro-Units (`0..1000000`):**
+- Every logical parameter inside `fob` is represented as a 64-bit integer
+in `[0..1000000]` (`0.000000` to `1.000000` scaled by 10^6), giving
+sub-0.001 dB precision across `-20 dB..+20 dB` sweeps and high-resolution
+motorized faders using pure Bash integer arithmetic (`lib/audio/scale.bash`).
+- **Controller Drivers (`lib/audio/ctrl/*`):** Convert hardware units
+(10-bit fader `0..1000`, 7-bit encoder, 32-bit OSC floats) into `0..1000000`
+on input and back to hardware units on feedback.
+- **Host Adapters (`lib/audio/host/*`):** Map `0..1000000` to target curves
+(`vol.linear_carla` `0.0..1.27`, `vol.db_trim` `-20.0..20.0`, `pan.bipolar`
+`-1.0..1.0`, `bool`, `enum_range`).
+
+2. **Three-Bucket State Separation (`$STATE_DIR`):**
+- `STATE_DIR="${XDG_RUNTIME_DIR:-/dev/shm}/${USER}-fob"` (`0700` tmpfs).
+- **Bucket A — Mapping Config (Persistent + Atomic Hot-Reload):**
+Three-tier YAML (`etc/fob-types.yml` -> `etc/fob-defaults.yml` ->
+`~/.config/fob/config.yml`) compiled via `python3 lib/core/yaml-compile.py`
+into `$STATE_DIR/config.compiled.bash` (`CFG_FLAT`, `CFG_SETTINGS`, etc.).
+Keys prefixed with `_` (e.g., `_description`) are introspection metadata
+and skipped during schema iteration (`[[ "$k" == _* ]] && continue`).
+- **Bucket B — Logical Parameter State (`$STATE_DIR/state.env`):**
+Authoritative normalized values (`master.vol=784000`, `master.pan=500000`,
+`master.mute=0`, `fx.comp1=1`) flushed according to `state_flush`
+(`discrete` on touch-release/button-press, `always`, or `exit`), and
+optionally saved to `~/.local/state/fob/state.env` on clean exit when
+`persist_across_reboots: true`.
+- **Bucket C — Controller Hardware State (`$STATE_DIR/ctrl.<dev_id>.env` / RAM):**
+Ephemeral per-device hardware latches (`fader_touched`, `fader_msb`, LED
+bitmasks, connection flags) keyed by user alias (`fp1`, `fp2`) and bound
+to persistent udev/sysfs hardware IDs (`usb-PreSonus_FaderPort-00`).
+
+3. **Async Producers -> Synchronous Core (`$mux_fd`):**
+- Background kernel-blocking producers write tagged lines (`CTRL <dev> ...`,
+`HOST <id> ...`, `CMD ...`, `TICK ...`, `CFG ...`, `TIMER ...`) to `$mux_fd`.
+- `_start_cfg_feeder` runs `inotifywait` and compiles/validates YAML in the
+background, atomically swapping `config.compiled.tmp` -> `config.compiled.bash`
+and emitting `CFG RELOAD` (or `CFG ERROR <reason>` without dropping state).
+- Outbound MIDI/OSC writes dispatch through persistent `lib/audio/fob-out.py`
+(`AUDIO_MIDI_SEND_FN` / `AUDIO_OSC_SEND_FN`) with zero per-event forks.
+
+4. **Desktop Portability & `fob` / `zudio` Lifecycle:**
+- Decoupled from desktop-specific D-Bus APIs; relies strictly on PipeWire/
+WirePlumber (`wpctl`, `pw-cli`, `pw-link`), XDG Base Directories, and
+FreeDesktop `.desktop` autostart.
+- `fob --replace` (and `CMD quit`) signals an existing daemon to exit cleanly
+before acquiring `$FOB_LOCK_FILE` (`flock`), streamlining dev-tree testing
+alongside `~/.local/bin/fob` installs (note: disable systemd/desktop
+auto-restart or stop the service when testing `--replace`).
+- `zudio` acts as a pure CLI emitter & introspection tool (`list`, `tree`,
+`dump`, `lint`, `surface reset`, Carla OSC discovery/CC auto-assign) with
+discoverable numbered startup prompts when `fob` is offline.
+
+<a id="verification--linting-example"></a>
+
+#### Verification & Linting Example
+```bash
+python3 lib/core/yaml-compile.py --lint \
+etc/fob-types.yml etc/fob-defaults.yml etc/fob-config-example.yml
+```
 
 ---
 
@@ -161,18 +222,47 @@ through a persistent worker without per-event process forks.
 
 ## audio/ctrl/.module.sh
 
-MIDI Control surface hardware drivers.
+Hardware-agnostic MIDI/OSC control surface drivers/ driver contract.
 
 ### Overview
 
-A controller surface driver is a pure hardware abstraction layer for a (one
-or more) particular audio control surface hardware device.
-Each driver translates raw `aseqdump` MIDI streams into normalized semantic
-control events (`fader`, `fader_touch`, `pan_encoder`, `btn_*`) and renders
-LED / 10-bit motorized fader feedback.
+A controller surface driver translates raw hardware streams (e.g., `aseqdump`
+MIDI lines or OSC packets) into normalized semantic control events and renders
+LED / motorized-fader feedback.
 
-A driver contains zero host (Carla/PipeWire) coupling and zero state
-persistence policy.
+<a id="architectural-rules"></a>
+
+#### Architectural Rules
+- **Multi-Instance Safe (`$dev_id`):** Every driver entry point accepts the
+configured surface alias (`$dev_id`, e.g., `fp1`, `fp2`) as `$1` and keys
+all internal associative state arrays by `$dev_id` (e.g.,
+`_fp_fader_touched["$dev_id"]`, `_fp_fader_msb["$dev_id"]`) so multiple
+identical controllers bound by USB hardware path/serial never collide.
+- **Zero Persistence Policy & Zero Host Coupling:** Drivers never write to
+`state.env` and never reference Carla or PipeWire. High-frequency stream
+deferral (`fader_touch` hold tracking and dirty-flag flushing) is managed
+strictly in the upper routing layer (`bin/fob`).
+- **Canonical Units (`0..1000000`):** Continuous inputs (`abs`) are emitted in
+`[0..1000000]` micro-units; feedback receives `[0..1000000]` micro-units.
+
+<a id="standard-5-function-driver-contract-ctrl-driver-"></a>
+
+#### Standard 5-Function Driver Contract (`ctrl_<driver>_*`)
+1. `ctrl_<driver>_init <dev_id>`
+Runs USB/PipeWire keepalive and sends hardware initialization SysEx.
+2. `ctrl_<driver>_reset <dev_id>`
+Clears ephemeral latches (MSB bytes, touch state, LED cache) on disconnect.
+3. `ctrl_<driver>_parse <dev_id> <raw_line>`
+Parses one raw hardware event and invokes:
+`fob_on_ctrl_event "<dev_id>" "<control_id>" "<kind>" "<value>"`
+- `abs`  : continuous absolute position (`0..1000000`, e.g., `fader`)
+- `gate` : touch/sensor state (`1` or `0`, e.g., `fader_touch`)
+- `rel`  : relative encoder delta (`+1` or `-1`, e.g., `pan_encoder`)
+- `btn`  : discrete button press/release (`1` or `0`, e.g., `btn_mute`)
+4. `ctrl_<driver>_feedback <dev_id> <control_id> <norm_val>`
+Renders physical LED state or motorized fader position via `AUDIO_MIDI_SEND_FN`.
+5. `ctrl_<driver>_sync_all <dev_id>`
+Re-pushes all active parameter states to the surface on connect/reconnect.
 
 ---
 
