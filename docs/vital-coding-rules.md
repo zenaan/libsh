@@ -1,0 +1,57 @@
+# LibSH Vital Coding Rules & Conventions
+
+A concise reference of non-negotiable conventions, Bash traps, and architectural patterns for LibSH (`libsh.bash`, `bin/fob`, `bin/zudio`, and `lib/*`). Add to the below when new invariants are established.
+
+---
+
+## 1. GNU Bash 5.0+ & Nameref (`local -n`) (and internal `local` declarations) Naming Rule
+
+* **Target Shell:** LibSH targets **GNU Bash 5.0+** (relying on `local -n` namerefs, associative arrays `declare -gA`, and `${EPOCHREALTIME/./}` zero-subshell timestamps).
+* **Strict Nameref Naming Rule:** To prevent circular reference (Bash coredump) or local-variable shadowing collisions (caller~2) in GNU Bash (`local -n ref="$1"` resolves dynamically in the current scope first), **always** name output namerefs using the full module/function path:
+
+      local -n _mod[_submod]_lib_funcname[_var]="$1"
+
+  *Example:* `local -n _audio_scale_to_norm_out="$1"`.
+* **Internal Locals:** Prefix internal variables inside functions that take a `local -n` argument (e.g., `_s_*`, `_h_*`, `_a_*`) so they can never collide with a caller's variable name (`norm`, `val`, `cc`, `vol`, `pan`).
+
+---
+
+## 2. Zero-Subshell Hot Paths & `set -euo pipefail` Safety
+
+* **Zero Forks in Event Loops:** Never spawn `date`, `awk`, `sed`, `grep`, `aseqsend`, or `oscsend` inside real-time fader/MIDI/OSC paths. Populate caller variables via `local -n` and dispatch outbound MIDI/OSC through `AUDIO_MIDI_SEND_FN` / `AUDIO_OSC_SEND_FN` (`lib/audio/fob-out.py`).
+* **`set -e` Guarding in Conditionals:** Under `set -euo pipefail`, a `case` arm or function whose final statement is a short-circuit `(( cond )) && cmd` exits `1` when `cond` is false and aborts the script. Always use explicit `if (( cond )); then ... fi` blocks for conditional actions.
+* **ShellCheck Clean:** All scripts must pass `shellcheck` with zero warnings (e.g., separate `mkdir -p -- "$dir"` from `chmod 700 -- "$dir"` to avoid SC2174; quote prefix variables in parameter expansions `${var#"${prefix}"}` to avoid SC2295). LibSH provides `bin/shellcheck`, a drop in shellcheck wrapper supporting LibSH `libsh source mod/lib ...` library load commands.
+
+---
+
+## 3. Canonical Audio Parameter Units & Three-Bucket State Separation
+
+* **Canonical Normalized Micro-Units (`0..1000000`):** All logical parameters inside `fob` live in `[0..1000000]` integer micro-units (`0.000000` to `1.000000` scaled by 10^6).
+  * **Controller Drivers (`lib/audio/ctrl/*`):** Convert hardware resolution (10-bit fader, 7-bit encoder, OSC floats) to `0..1000000` on input and back on feedback.
+  * **Host Adapters (`lib/audio/host/*`):** Convert `0..1000000` to target curves (`vol.linear_carla`, `vol.db_trim`, `pan.bipolar`, `bool`, `enum_range`, `enum_set`).
+* **Three Storage Buckets (`STATE_DIR="${XDG_RUNTIME_DIR:-/dev/shm}/${USER}-fob"`):**
+  1. **Mapping Config (`$STATE_DIR/config.compiled.bash`):** Three-tier YAML (`etc/fob-types.yml` -> `etc/fob-defaults.yml` -> `~/.config/fob/config.yml`) compiled via `lib/core/yaml-compile.py` and atomically swapped (`mv -f`).
+  2. **Logical Parameter State (`$STATE_DIR/state.env`):** Authoritative normalized values (`STATE`, `ACTIVE_SHADOW`), flushed per `state_flush` (`discrete`, `always`, `exit`).
+  3. **Controller Hardware State (RAM / `ctrl.<dev_id>.env`):** Ephemeral hardware latches (`_fp_touched`, `_fp_msb`, `_fp_led_cache`, `_fp_last_norm`) keyed by surface alias (`fp1`, `fp2`).
+
+---
+
+## 4. Driver Purity & Hardware Quirk Documentation
+
+* **Zero Persistence Policy in Drivers:** Controller drivers (`ctrl_<driver>_*`) never write `state.env` and never couple to Carla or PipeWire. High-frequency stream deferral (`fader_touch` hold counting and dirty-flag flushing) belongs strictly in the upper routing layer (`bin/fob`).
+* **Multi-Instance Safe (`$dev_id` / `$host_id`):** Every driver and host adapter entry point takes the instance alias (`fp1`, `carla`) as `$1` and keys state associative arrays by that ID.
+* **Recommendation — Document Hardware Quirks Inline:** When adding device-specific workarounds inside a driver (for example, the FaderPort Classic V1 two-pulse motor drive for single-step jumps >50% travel in `lib/audio/ctrl/faderport_v1.bash`), include a brief engineering comment directly above the workaround explaining *why* the hardware requires it. This keeps quirks encapsulated in the driver and helps future surface driver authors.
+
+---
+
+## 5. YAML Schema & Metadata Conventions
+
+* **Reserved `_` Metadata Prefix:** Keys starting with `_` (such as `_description`) are introspection metadata, not config entries. Always skip them during schema validation and Bash iteration (`[[ "$k" == _* ]] && continue` in Bash; `not str(k).startswith("_")` in Python).
+* **YAML 1.1 Booleans:** Unquoted `off` / `on` parse as booleans in PyYAML; `yaml-compile.py` normalizes them back to `"off"` / `"on"` in string-typed fields (`unassigned_button_led`, `button_modes`, `mode`, `led`).
+
+---
+
+## 6. Cross-Desktop Portability & Git Commits
+
+* **Desktop Independence:** Where possible, never depend on desktop-specific D-Bus APIs (`org.gnome.*`). Rely on e.g PipeWire/WirePlumber (`wpctl`, `pw-cli`, `pw-link`), and FreeDesktop standards including XDG Base Directories (`$XDG_CONFIG_HOME`, `$XDG_RUNTIME_DIR`, `$XDG_STATE_HOME`), and FreeDesktop `.desktop` autostart.
+* **Conventional Commits:** Use the Conventional Commits format (`feat(scope): ...`, `fix(scope): ...`, `refactor(scope): ...`, `docs(scope): ...`, `test(scope): ...`) with concise, imperative subject lines and bulleted bodies.

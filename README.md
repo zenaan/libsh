@@ -387,6 +387,7 @@ In addition to the core `libsh.bash` loader and `lib/` modules, assets and libra
 * **[CLI Tools Reference (`docs/cli-apps.md`)](docs/cli-apps.md):** Generated `shdoc` usage for user and developer executables in `bin/`.
 * **[Developer Guide (`docs/developers.md`)](docs/developers.md):** Developer shell workflows (`cleanshell`, `libsh-env`), repo tooling (`check-libsh`, `shellcheck`, `gen-docs-libsh`), conventions, pre-commit setup, and the [`libsh` subcommand semantics & target resolution comparison matrix](docs/developers.md#5-libsh-subcommand-semantics-target-resolution--comparison-matrix).
 * **[CI & Versioning Guide (`docs/ci-and-contributing.md`)](docs/ci-and-contributing.md):** GitHub Actions CI pipeline, SPDX/REUSE rules, and release tagging.
+* **[Vital Coding Rules & Conventions (`docs/vital-coding-rules.md`)](docs/vital-coding-rules.md):** Critical rules re namerefs, zero-subshell hot paths, `set -euo pipefail` safety, audio tools and drivers design, YAML schema conventions, using Freedesktop standards and not Linux desktop-specific APIs where possible, and Conventional Commits preference.
 
 ---
 
@@ -398,4 +399,4 @@ This project is triple-licensed under your choice of:
 * **GNU Lesser General Public License v3.0 or later** ([LICENSE-LGPL](LICENSE-LGPL) or https://gnu.org)
 * **MIT License** ([LICENSE-MIT](LICENSE-MIT) or https://choosealicense.com)
 
-You may use, modify, and distribute this library under the terms of any one of these licenses.
+You may use, modify, and distribute this project's files under the terms of any one of these licenses.
