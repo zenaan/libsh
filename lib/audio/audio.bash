@@ -16,7 +16,7 @@
 libsh guard && return 0
 [[ -v AUDIO_AUDIO_VERSION ]] || readonly AUDIO_AUDIO_VERSION="0.1.0"
 
-libsh source core/msg shm/state audio/pw
+libsh source core/msg shm/state audio/pw audio/scale
 
 # Top-of-fader ceiling in dB (range on Stereo Balance: -20.0 to +20.0)
 : "${MAX_DB:=6.0}"

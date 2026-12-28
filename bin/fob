@@ -340,11 +340,10 @@ handle_ctrl_event() {
 			val10=$(( (fader_msb << 3) | (arg2 >> 4) ))
 			(( val10 > 1000 )) && val10=1000
 
-			if (( val10 <= 784 )); then
-				scaled_volume=$(( (val10 * 64 + 392) / 784 ))
-			else
-				scaled_volume=$(( 64 + ((val10 - 784) * (max_cc - 64) + 108) / 216 ))
-			fi
+			# Normalize 10-bit hardware fader (0..1000) -> 0..1000000 -> 7-bit CC (0..max_cc)
+			local norm_vol=0
+			scale_to_norm norm_vol linear 0 1000 "$val10" || return 0
+			scale_from_norm scaled_volume midi_7bit 0 127 "$norm_vol" || return 0
 			(( scaled_volume > max_cc )) && scaled_volume="$max_cc"
 
 			if [[ "$scaled_volume" != "${_CACHED_VOL:-}" ]]; then
@@ -393,38 +392,11 @@ handle_ctrl_event() {
 	return 0
 }
 
-# Convert decimal float string (e.g. "-20.000000" or "5") to signed micro-units; zero subshells
-_float_to_micros() {
-	local -n _float_to_micros_out="$1"
-	local val="$2" sign=1 int_part="" frac_part=""
-	[[ "$val" =~ ^-?[0-9]+(\.[0-9]+)?$ ]] || return 1
-
-	if [[ "$val" == -* ]]; then
-		sign=-1
-		val="${val#-}"
-	fi
-
-	if [[ "$val" == *.* ]]; then
-		int_part="${val%%.*}"
-		frac_part="${val#*.}"
-	else
-		int_part="$val"
-		frac_part=""
-	fi
-
-	: "${int_part:=0}"
-	frac_part="${frac_part}000000"
-	frac_part="${frac_part:0:6}"
-
-	_float_to_micros_out=$(( sign * (10#$int_part * 1000000 + 10#$frac_part) ))
-	return 0
-}
-
 # Handle inbound events from host - fob < host - e.g Carla plugin host OSC
 handle_host_event() {
 	local payload="$1"
 	local _ts="" path="" _types="" opcode="" plugin_id="" val1="" val2="" _val3="" valf="" vals=""
-	local micros=0 cc=0 pan_cc=0
+	local cc=0 pan_cc=0
 	local max_cc="${MAX_CC:-127}"
 
 	read -r _ts path _types opcode plugin_id val1 val2 _val3 valf vals <<< "$payload"
@@ -450,68 +422,41 @@ handle_host_event() {
 		msg_info "Detected plugin IDs: " "Compressor1:$id_comp1 ABx4:$id_abx SBC:$id_sbc"
 		return 0
 	fi
-	# (Note on starting fob while Carla is already running: If you ever restart fob mid-session without restarting Carla, id_sbc will start empty until Carla emits an event—or you can parse the plugin's rack index from your .carxp file at startup as a fallback just like load_abx_channel_names does in lib/audio/audio.bash!)
-	id_sbc="${id_sbc:-8}"
+	id_sbc="${id_sbc:-8}"  # hack TODO: remove once config parsing or auto-detection is finished!
 
 	# Opcode 5: ENGINE_CALLBACK_PARAMETER_VALUE_CHANGED (val1 = param index, valf = float)
 	(( opcode == 5 )) || return 0
 	[[ -n "$plugin_id" ]] || return 0
 
+	local norm=0
 	case "${plugin_id}:${val1}" in
-		# p1 = -2: Dry/Wet
-		# p1 = -4: Rack Volume
-		# p1 = -5 / -6: Balance Left / Right
-
 		"${id_comp1}:4")
-			if [[ "$valf" == 1* ]]; then
-				set_compressor1 1 "from_host" >/dev/null || true
-			else
-				set_compressor1 0 "from_host" >/dev/null || true
-			fi
+			scale_to_norm norm bool 0 1 "$valf" || return 0
+			scale_from_norm cc bool 0 1 "$norm" || return 0
+			set_compressor1 "$cc" "from_host" >/dev/null || true
 			;;
-
-		"${id_sbc}:3") # LSP SBC Pan - handle "dead zone" around 0, so LED "center" lights up reliably:
-			_float_to_micros micros "$valf" || return 0
-			pan_cc=$(( ((micros + 1000000) * 127 + 1000000) / 2000000 ))
-			(( pan_cc < 0 )) && pan_cc=0
-			(( pan_cc > 127 )) && pan_cc=127
-			(( pan_cc == 63 || pan_cc == 65 )) && (( micros >= -15000 && micros <= 15000 )) && pan_cc=64
-			stereo_pan "$pan_cc" "from_host" >/dev/null || true
+		"${id_abx}:3")
+			scale_to_norm norm enum_range 0 4 "$valf" || return 0
+			scale_from_norm cc enum_range 0 4 "$norm" || return 0
+			set_abx_channel "$cc" "from_host" >/dev/null || true
 			;;
-
-		#"${id_sbc}:0")  # LSP SBC Trim
-		#	(( fader_touched )) && return 0
-		#	_float_to_micros micros "$valf" || return 0
-		#	cc=$(( ((micros + 20000000) * 127 + 20000000) / 40000000 ))
-		#	(( cc < 0 )) && cc=0
-		#	if (( cc > max_cc )); then
-		#		cc="$max_cc"
-		#		set_volume "$cc" "from_host_clamped" >/dev/null || true
-		#	else
-		#		set_volume "$cc" "from_host" >/dev/null || true
-		#	fi
-		#	;;
-
-		# ENGINE_CALLBACK_PLUGIN_VOLUME (valf = 0.0 .. 1.27, where 1.0 = 0 dB)
-		"${id_sbc}:-4")  # rack volume
+		"${id_sbc}:-4")
 			(( fader_touched )) && return 0
-			_float_to_micros micros "$valf" || return 0
-			cc=$(( (micros * 100 + 500000) / 1000000 ))
-			(( cc < 0 )) && cc=0
+			# Carla host rack volume: linear 0.0..1.27 -> 0..1000000 -> 7-bit CC (0..127)
+			scale_to_norm norm linear 0.0 1.27 "$valf" || return 0
+			scale_from_norm cc midi_7bit 0 127 "$norm" || return 0
 			if (( cc > max_cc )); then
 				cc="$max_cc"
 				set_volume "$cc" "from_host_clamped" >/dev/null || true
 			else
 				set_volume "$cc" "from_host" >/dev/null || true
 			fi
-			msg_info "(host) Volume:" "$cc"
 			;;
-
-		"${id_sbc}:3") # pan
-			_float_to_micros micros "$valf" || return 0
-			pan_cc=$(( ((micros + 1000000) * 127 + 1000000) / 2000000 ))
-			(( pan_cc < 0 )) && pan_cc=0
-			(( pan_cc > 127 )) && pan_cc=127
+		"${id_sbc}:3")
+			# Stereo Balance Control pan: bipolar -1.0..1.0 -> 0..1000000 -> 7-bit CC (0..127)
+			scale_to_norm norm linear -1.0 1.0 "$valf" || return 0
+			(( norm >= 492500 && norm <= 507500 )) && norm=500000
+			scale_from_norm pan_cc midi_7bit 0 127 "$norm" || return 0
 			stereo_pan "$pan_cc" "from_host" >/dev/null || true
 			;;
 	esac

@@ -28,27 +28,27 @@ readonly SCALE_NORM_MAX=1000000
 # @arg $2 string Decimal number string.
 scale_float_to_micros() {
 	local -n _scale_f2m_out="$1"
-	local val="$2" sign=1 int_part="" frac_part=""
-	[[ "$val" =~ ^-?[0-9]+(\.[0-9]+)?$ ]] || return 1
+	local _s_val="$2" _s_sign=1 _s_int="" _s_frac=""
+	[[ "$_s_val" =~ ^-?[0-9]+(\.[0-9]+)?$ ]] || return 1
 
-	if [[ "$val" == -* ]]; then
-		sign=-1
-		val="${val#-}"
+	if [[ "$_s_val" == -* ]]; then
+		_s_sign=-1
+		_s_val="${_s_val#-}"
 	fi
 
-	if [[ "$val" == *.* ]]; then
-		int_part="${val%%.*}"
-		frac_part="${val#*.}"
+	if [[ "$_s_val" == *.* ]]; then
+		_s_int="${_s_val%%.*}"
+		_s_frac="${_s_val#*.}"
 	else
-		int_part="$val"
-		frac_part=""
+		_s_int="$_s_val"
+		_s_frac=""
 	fi
 
-	: "${int_part:=0}"
-	frac_part="${frac_part}000000"
-	frac_part="${frac_part:0:6}"
+	: "${_s_int:=0}"
+	_s_frac="${_s_frac}000000"
+	_s_frac="${_s_frac:0:6}"
 
-	_scale_f2m_out=$(( sign * (10#$int_part * 1000000 + 10#$frac_part) ))
+	_scale_f2m_out=$(( _s_sign * (10#$_s_int * 1000000 + 10#$_s_frac) ))
 	return 0
 }
 
@@ -57,18 +57,18 @@ scale_float_to_micros() {
 # @arg $2 int Signed micro-units.
 scale_micros_to_float() {
 	local -n _scale_m2f_out="$1"
-	local micros="$2" sign="" abs_m=0 int_part=0 frac_part=0
+	local _s_micros="$2" _s_sign="" _s_abs=0 _s_int=0 _s_frac=0
 
-	if (( micros < 0 )); then
-		sign="-"
-		abs_m=$(( -micros ))
+	if (( _s_micros < 0 )); then
+		_s_sign="-"
+		_s_abs=$(( -_s_micros ))
 	else
-		abs_m="$micros"
+		_s_abs="$_s_micros"
 	fi
 
-	int_part=$(( abs_m / 1000000 ))
-	frac_part=$(( abs_m % 1000000 ))
-	printf -v _scale_m2f_out '%s%d.%06d' "$sign" "$int_part" "$frac_part"
+	_s_int=$(( _s_abs / 1000000 ))
+	_s_frac=$(( _s_abs % 1000000 ))
+	printf -v _scale_m2f_out '%s%d.%06d' "$_s_sign" "$_s_int" "$_s_frac"
 }
 
 # @description Convert a raw float/int domain value into canonical normalized micro-units (0..1000000).
@@ -80,42 +80,42 @@ scale_micros_to_float() {
 # @arg $6 string Optional `invert=1` flag for `bool` domains (default `0`).
 scale_to_norm() {
 	local -n _scale_to_norm_out="$1"
-	local curve="$2" min_s="$3" max_s="$4" raw_s="$5" invert="${6:-0}"
-	local min_m=0 max_m=0 raw_m=0 span=0 norm=0
+	local _s_curve="$2" _s_min="$3" _s_max="$4" _s_raw="$5" _s_inv="${6:-0}"
+	local _s_min_m=0 _s_max_m=0 _s_raw_m=0 _s_span=0 _s_norm=0
 
-	case "$curve" in
+	case "$_s_curve" in
 		linear)
-			scale_float_to_micros min_m "$min_s" || return 1
-			scale_float_to_micros max_m "$max_s" || return 1
-			scale_float_to_micros raw_m "$raw_s" || return 1
-			span=$(( max_m - min_m ))
-			(( span == 0 )) && return 1
-			norm=$(( ((raw_m - min_m) * SCALE_NORM_MAX + (span / 2)) / span ))
+			scale_float_to_micros _s_min_m "$_s_min" || return 1
+			scale_float_to_micros _s_max_m "$_s_max" || return 1
+			scale_float_to_micros _s_raw_m "$_s_raw" || return 1
+			_s_span=$(( _s_max_m - _s_min_m ))
+			(( _s_span == 0 )) && return 1
+			_s_norm=$(( ((_s_raw_m - _s_min_m) * SCALE_NORM_MAX + (_s_span / 2)) / _s_span ))
 			;;
 		bool)
-			if [[ "$raw_s" == 1* || "$raw_s" == "true" || "$raw_s" == "on" ]]; then
-				norm=$SCALE_NORM_MAX
+			if [[ "$_s_raw" == 1* || "$_s_raw" == "true" || "$_s_raw" == "on" ]]; then
+				_s_norm=$SCALE_NORM_MAX
 			else
-				norm=$SCALE_NORM_MIN
+				_s_norm=$SCALE_NORM_MIN
 			fi
-			(( invert )) && norm=$(( SCALE_NORM_MAX - norm ))
+			(( _s_inv )) && _s_norm=$(( SCALE_NORM_MAX - _s_norm ))
 			;;
 		enum_range)
-			scale_float_to_micros raw_m "$raw_s" || return 1
-			local idx=$(( (raw_m + (raw_m >= 0 ? 500000 : -500000)) / 1000000 ))
-			span=$(( max_s - min_s ))
-			(( span <= 0 )) && return 1
-			norm=$(( ((idx - min_s) * SCALE_NORM_MAX + (span / 2)) / span ))
+			scale_float_to_micros _s_raw_m "$_s_raw" || return 1
+			local _s_idx=$(( (_s_raw_m + (_s_raw_m >= 0 ? 500000 : -500000)) / 1000000 ))
+			_s_span=$(( _s_max - _s_min ))
+			(( _s_span <= 0 )) && return 1
+			_s_norm=$(( ((_s_idx - _s_min) * SCALE_NORM_MAX + (_s_span / 2)) / _s_span ))
 			;;
 		*)
-			msg_error "audio/scale scale_to_norm():" "unknown curve '$curve'"
+			msg_error "audio/scale scale_to_norm():" "unknown curve '$_s_curve'"
 			return 1
 			;;
 	esac
 
-	(( norm < SCALE_NORM_MIN )) && norm=$SCALE_NORM_MIN
-	(( norm > SCALE_NORM_MAX )) && norm=$SCALE_NORM_MAX
-	_scale_to_norm_out="$norm"
+	(( _s_norm < SCALE_NORM_MIN )) && _s_norm=$SCALE_NORM_MIN
+	(( _s_norm > SCALE_NORM_MAX )) && _s_norm=$SCALE_NORM_MAX
+	_scale_to_norm_out="$_s_norm"
 	return 0
 }
 
@@ -128,38 +128,38 @@ scale_to_norm() {
 # @arg $6 string Optional `invert=1` flag for `bool` domains (default `0`).
 scale_from_norm() {
 	local -n _scale_from_norm_out="$1"
-	local curve="$2" min_s="$3" max_s="$4" norm="$5" invert="${6:-0}"
-	local min_m=0 max_m=0 span=0 val_m=0
+	local _s_curve="$2" _s_min="$3" _s_max="$4" _s_norm="$5" _s_inv="${6:-0}"
+	local _s_min_m=0 _s_max_m=0 _s_span=0 _s_val_m=0
 
-	(( norm < SCALE_NORM_MIN )) && norm=$SCALE_NORM_MIN
-	(( norm > SCALE_NORM_MAX )) && norm=$SCALE_NORM_MAX
+	(( _s_norm < SCALE_NORM_MIN )) && _s_norm=$SCALE_NORM_MIN
+	(( _s_norm > SCALE_NORM_MAX )) && _s_norm=$SCALE_NORM_MAX
 
-	case "$curve" in
+	case "$_s_curve" in
 		linear)
-			scale_float_to_micros min_m "$min_s" || return 1
-			scale_float_to_micros max_m "$max_s" || return 1
-			span=$(( max_m - min_m ))
-			val_m=$(( min_m + (norm * span + (SCALE_NORM_MAX / 2)) / SCALE_NORM_MAX ))
-			scale_micros_to_float _scale_from_norm_out "$val_m"
+			scale_float_to_micros _s_min_m "$_s_min" || return 1
+			scale_float_to_micros _s_max_m "$_s_max" || return 1
+			_s_span=$(( _s_max_m - _s_min_m ))
+			_s_val_m=$(( _s_min_m + (_s_norm * _s_span + (SCALE_NORM_MAX / 2)) / SCALE_NORM_MAX ))
+			scale_micros_to_float _scale_from_norm_out "$_s_val_m"
 			;;
 		bool)
-			local bit=0
-			(( norm >= 500000 )) && bit=1
-			(( invert )) && bit=$(( 1 - bit ))
-			_scale_from_norm_out="$bit"
+			local _s_bit=0
+			(( _s_norm >= 500000 )) && _s_bit=1
+			(( _s_inv )) && _s_bit=$(( 1 - _s_bit ))
+			_scale_from_norm_out="$_s_bit"
 			;;
 		enum_range)
-			span=$(( max_s - min_s ))
-			_scale_from_norm_out=$(( min_s + (norm * span + (SCALE_NORM_MAX / 2)) / SCALE_NORM_MAX ))
+			_s_span=$(( _s_max - _s_min ))
+			_scale_from_norm_out=$(( _s_min + (_s_norm * _s_span + (SCALE_NORM_MAX / 2)) / SCALE_NORM_MAX ))
 			;;
 		midi_7bit)
-			_scale_from_norm_out=$(( (norm * 127 + 500000) / SCALE_NORM_MAX ))
+			_scale_from_norm_out=$(( (_s_norm * 127 + 500000) / SCALE_NORM_MAX ))
 			;;
 		midi_10bit)
-			_scale_from_norm_out=$(( (norm * 1000 + 500000) / SCALE_NORM_MAX ))
+			_scale_from_norm_out=$(( (_s_norm * 1000 + 500000) / SCALE_NORM_MAX ))
 			;;
 		*)
-			msg_error "audio/scale scale_from_norm():" "unknown curve '$curve'"
+			msg_error "audio/scale scale_from_norm():" "unknown curve '$_s_curve'"
 			return 1
 			;;
 	esac
