@@ -18,6 +18,7 @@ SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
       * [lib/audio/host/carla_osc.bash](#libaudiohostcarla-oscbash) — Multi-instance Carla OSC & MIDI-CC host adapter with generic .carxp slot resolution.
     * [lib/audio/pw.bash](#libaudiopwbash) — Zero-subshell PipeWire & WirePlumber node, port, and metadata helpers.
     * [lib/audio/scale.bash](#libaudioscalebash) — Zero-subshell fixed-point curve scaling between canonical micro-units (0..1000000) and host/controller domains.
+    * [lib/audio/surface.bash](#libaudiosurfacebash) — Surface button interaction state machine, multi-button chords, and layer router.
   * **[lib/core/](#libcoremodulesh)** — Core runtime primitives for messaging, traps, and configuration loading.
     * [lib/core/msg.bash](#libcoremsgbash) — Stream-aware, theme-adaptive structured message output.
     * [lib/core/trap.bash](#libcoretrapbash) — Composable LIFO EXIT cleanup stack with INT/TERM signal forwarding.
@@ -849,6 +850,66 @@ Convert canonical normalized micro-units (0..1000000) into a target domain value
 * **$4** (string): Domain maximum (float/int; ignored for `bool`, `midi_7bit`, `midi_10bit`).
 * **$5** (int): Canonical normalized value (`0..1000000`).
 * **$6** (string): Optional `invert=1` flag for `bool` domains (default `0`).
+
+---
+
+<a id="libaudiosurfacebash"></a>
+
+## lib/audio/surface.bash
+
+Surface button interaction state machine, multi-button chords, and layer router.
+
+### Overview
+
+Translates raw normalized control events (`fader`, `fader_touch`, `pan_encoder`,
+`btn_*`) from `ctrl_<driver>_parse` into bound parameter operations, user shell
+commands, and layer transitions according to compiled YAML bindings (`CFG_FLAT`).
+
+Supported button modes (defined in `etc/fob-types.yml`):
+- `off`, `momentary`, `toggle`, `hold_toggle`, `timed_hold`, `ramped`
+- `double_click`, `triple_click`, `double_hold`, `triple_hold`
+- `layer_shift`, `layer_select` (with long-press reset to layer 0)
+- Multi-button `combo` chords (e.g., `[btn_shift, btn_output]`)
+
+### Index
+
+* [surface_reset](#surface-reset)
+* [fob_exec_binding](#fob-exec-binding)
+* [surface_on_timer](#surface-on-timer)
+* [surface_on_event](#surface-on-event)
+
+<a id="surface-reset"></a>
+
+#### surface_reset
+
+Reset all ephemeral button/layer state for <dev_id> (called on connect/disconnect).
+
+<a id="fob-exec-binding"></a>
+
+#### fob_exec_binding
+
+Dispatch a resolved binding action to the daemon's action executor.
+Override `fob_exec_binding` in `bin/fob` to apply parameter changes or commands.
+
+<a id="surface-on-timer"></a>
+
+#### surface_on_timer
+
+Process an expired timer token emitted from `$mux_fd` (`TIMER <token>`).
+
+<a id="surface-on-event"></a>
+
+#### surface_on_event
+
+Process a normalized control event from `ctrl_<driver>_parse`.
+
+##### Arguments
+
+* **$1** (string): Surface ID (`fp1`).
+* **$2** (string): Control ID (`fader`, `fader_touch`, `pan_encoder`, `btn_*`).
+* **$3** (string): Event kind (`abs`, `rel`, `gate`, `btn`).
+* **$4** (int): Normalized value.
+* **$5** (string): Optional resolved binding mode (defaults to `direct`/`step`/`hold`/`toggle` lookup).
 
 ---
 
