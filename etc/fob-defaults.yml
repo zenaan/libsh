@@ -119,8 +119,8 @@ params:
   routing.abx:
     domain: enum_range
     min: 0
-    max: 3
-    default: 0
+    max: 4
+    default: 2
     shadow:
       host: carla
       plugin: "LSP A.B Tester x4 Stereo"

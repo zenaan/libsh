@@ -258,8 +258,10 @@ surface_on_event() {
 			ramped)
 				fob_exec_binding "$_dev" "$_layer" "$_ctrl" "ramped_release" "0"
 				;;
-			layer_shift)
-				(( _was_fired == 0 )) && fob_exec_binding "$_dev" "$_layer" "$_ctrl" "layer_shift_up" "$_held_ms"
+				layer_shift)
+				if (( _was_fired == 0 )); then
+					fob_exec_binding "$_dev" "$_layer" "$_ctrl" "layer_shift_up" "$_held_ms"
+				fi
 				;;
 			layer_select)
 				if (( _was_fired == 0 )); then
@@ -268,7 +270,9 @@ surface_on_event() {
 				fi
 				;;
 			*)
-				(( _was_fired == 0 )) && fob_exec_binding "$_dev" "$_layer" "$_ctrl" "release" "0"
+				if (( _was_fired == 0 )); then
+					fob_exec_binding "$_dev" "$_layer" "$_ctrl" "release" "0"
+				fi
 				;;
 		esac
 	fi

@@ -75,7 +75,7 @@ unset _self
 #   || . "/usr/share/libsh/libsh.bash" 2>/dev/null \
 #   || exit 1
 
-libsh source core/msg core/trap audio/faderport audio/host/carla_osc
+libsh source core/msg core/trap core/yaml audio/faderport audio/host/carla_osc audio/surface
 
 msg_info "LIBSH_HOME=$LIBSH_HOME LIBSH_PATH=$LIBSH_PATH"
 
@@ -117,6 +117,7 @@ lock_fd=""
 
 declare -gA STATE=()
 declare -gA ACTIVE_SHADOW=()
+declare -gA _param_holds=()
 _state_dirty=0
 
 _fob_init_state() {
@@ -156,6 +157,93 @@ _fob_flush_state() {
 	_state_dirty=0
 }
 
+
+# _fob_shadow_cycle() and _fob_apply_param() helper functions resolve CFG_BINDINGS rows
+# (surface|layer|control|combo|param|mode|step|value|led|target_layer|action|cmd) and cycle ACTIVE_SHADOW
+
+# Cycle active shadow target for <param> (e.g., master.vol: host_vol <-> sbc_trim)
+_fob_shadow_cycle() {
+	local _param="$1"
+	local -a _shadows=()
+	local _k=""
+	for _k in "${!CFG_SHADOW_BY_PARAM[@]}"; do
+		if [[ "$_k" == "${_param}:"* ]]; then
+			_shadows+=("${_k#"${_param}":}")
+		fi
+	done
+	(( ${#_shadows[@]} > 0 )) || return 1
+
+	# Sort deterministically
+	mapfile -t _shadows < <(printf '%s\n' "${_shadows[@]}" | LC_ALL=C sort)
+
+	local _cur="${ACTIVE_SHADOW[$_param]:-${_shadows[0]}}"
+	local _next="${_shadows[0]}" _i=0
+	for _i in "${!_shadows[@]}"; do
+		if [[ "${_shadows[$_i]}" == "$_cur" ]]; then
+			_next="${_shadows[$(( (_i + 1) % ${#_shadows[@]} ))]}"
+			break
+		fi
+	done
+
+	ACTIVE_SHADOW["$_param"]="$_next"
+	CFG_SHADOW_BY_PARAM["$_param"]="${CFG_SHADOW_BY_PARAM[${_param}:${_next}]}"
+	_state_dirty=1
+	_fob_flush_state
+	msg_info "Shadow ($_param):" "$_next"
+
+	# Immediately push current canonical STATE[$_param] to the newly active shadow target
+	_fob_apply_param "$_param" "${STATE[$_param]:-0}" "from_shadow_cycle"
+}
+
+# Push canonical normalized STATE[$param] (0..1000000) to its active shadow host target
+_fob_apply_param() {
+	local _param="$1" _norm="$2" _src="${3:-from_ctrl}"
+	STATE["$_param"]="$_norm"
+
+	local _sdef="${CFG_SHADOW_BY_PARAM[$_param]:-}"
+	if [[ -z "$_sdef" ]]; then
+		# Fallback to legacy audio.bash setters if param has no compiled shadow
+		local _cc=0
+		scale_from_norm _cc midi_7bit 0 127 "$_norm" || return 0
+		case "$_param" in
+			master.vol)  set_volume "$_cc" "$_src" >/dev/null || true ;;
+			master.pan)  stereo_pan "$_cc" "$_src" >/dev/null || true ;;
+			master.mute) set_mute "$(( _norm >= 500000 ? 1 : 0 ))" "$_src" >/dev/null || true ;;
+			fx.comp1)    set_compressor1 "$(( _norm >= 500000 ? 1 : 0 ))" "$_src" >/dev/null || true ;;
+			routing.abx)
+				local _ch=0
+				scale_from_norm _ch enum_range 0 3 "$_norm" || return 0
+				set_abx_channel "$(( _ch + 1 ))" "$_src" >/dev/null || true
+				;;
+		esac
+		return 0
+	fi
+
+	local _host="" _plugin="" _target="" _curve="" _min="" _max="" _xport="" _mch="" _mcc="" _inv=""
+	IFS='|' read -r _host _plugin _target _curve _min _max _xport _mch _mcc _inv <<< "$_sdef"
+
+	if [[ "$_host" == "pipewire" && "$_target" == "default_sink_mute" ]]; then
+		local _bit=0
+		scale_from_norm _bit bool 0 1 "$_norm" "${_inv:-0}" || return 0
+		set_mute "$_bit" "$_src" >/dev/null || true
+		return 0
+	fi
+
+	if [[ "$_xport" == "midi_cc" && -n "$_mch" && -n "$_mcc" ]]; then
+		local _mch_hex="" _mcc_hex="" _cc_val=0
+		printf -v _mch_hex 'B%X' "$(( _mch - 1 ))"
+		printf -v _mcc_hex '%02X' "$_mcc"
+		if [[ "${_inv:-0}" == "1" ]]; then
+			scale_from_norm _cc_val midi_7bit 0 127 "$(( 1000000 - _norm ))" || return 0
+		else
+			scale_from_norm _cc_val midi_7bit 0 127 "$_norm" || return 0
+		fi
+		local _val_hex=""
+		printf -v _val_hex '%02X' "$_cc_val"
+		_carla_midi_send "$_mch_hex $_mcc_hex $_val_hex" || true
+	fi
+}
+
 # Transport hooks invoked by audio/audio and audio/faderport when running inside fob
 _fob_midi_send() {
 	local port="$1" hex="$2"
@@ -179,9 +267,19 @@ _fob_osc_send() {
 	fi
 }
 
-# Register async outbound hooks so audio/audio & audio/faderport skip process forks
+_fob_schedule_timer() {
+	local _sec="$1" _token="$2"
+	[[ -n "${mux_wfd:-}" ]] || return 0
+	(
+		exec {lock_fd}<&-
+		sleep "$_sec" && printf 'TIMER %s\n' "$_token" >&"$mux_wfd"
+	) 2>/dev/null &
+}
+
+# Register async outbound hooks so audio/audio, audio/faderport and audio/surface button timers skip process forks
 AUDIO_MIDI_SEND_FN="_fob_midi_send"
 AUDIO_OSC_SEND_FN="_fob_osc_send"
+SURFACE_TIMER_FN="_fob_schedule_timer"
 
 _cleanup_fob() {
 	rm -f -- "$FADER_TOUCH_LOCK" "$FOB_CMD_FIFO"
@@ -204,6 +302,10 @@ _cleanup_fob() {
 		kill "$out_worker_pid" 2>/dev/null || true
 	fi
 
+	if [[ -n "$mux_wfd" ]]; then
+		exec {mux_wfd}>&- 2>/dev/null || true
+		mux_wfd=""
+	fi
 	if [[ -n "$mux_fd" ]]; then
 		exec {mux_fd}<&- 2>/dev/null || true
 		mux_fd=""
@@ -290,60 +392,174 @@ handle_ctrl_event() {
 	return 0
 }
 
+# Lookup binding mode for (surface, layer, control) in CFG_BINDINGS
+_fob_find_binding() {
+	local -n _fob_find_binding_out="$1"
+	local _dev="$2" _layer="$3" _ctrl="$4" _is_combo="${5:-0}"
+	local _row="" _bsurf="" _blayer="" _bctrl="" _bcombo="" _rest="" _fallback=""
+
+	for _row in "${CFG_BINDINGS[@]}"; do
+		IFS='|' read -r _bsurf _blayer _bctrl _bcombo _rest <<< "$_row"
+		[[ "$_bsurf" == "$_dev" ]] || continue
+		if (( _is_combo )); then
+			local _c1="${_bcombo//,/+}"
+			local _c2=""
+			if [[ "$_c1" == *+* ]]; then
+				_c2="${_c1#*+}+${_c1%%+*}"
+			fi
+			[[ "$_c1" == "$_ctrl" || ( -n "$_c2" && "$_c2" == "$_ctrl" ) ]] || continue
+			_fob_find_binding_out="$_row"
+			return 0
+		else
+			[[ "$_bctrl" == "$_ctrl" ]] || continue
+			if [[ "$_blayer" == "$_layer" || -z "$_blayer" ]]; then
+				_fob_find_binding_out="$_row"
+				return 0
+			elif [[ "$_blayer" == "0" && -z "$_fallback" ]]; then
+				_fallback="$_row"
+			fi
+		fi
+	done
+
+	if [[ -n "$_fallback" ]]; then
+		_fob_find_binding_out="$_fallback"
+		return 0
+	fi
+	return 1
+}
+
+fob_exec_binding() {
+	local dev_id="$1" layer="$2" ctrl_id="$3" event_kind="$4" val="$5"
+	local is_combo=0
+	[[ "$event_kind" == "combo" ]] && is_combo=1
+	(( ${DEBUG:-0} > 0 )) && msg_debug "[EXEC BINDING]" "dev=$dev_id layer=$layer ctrl=$ctrl_id kind=$event_kind is_combo=$is_combo"
+
+	local row=""
+	if ! _fob_find_binding row "$dev_id" "$layer" "$ctrl_id" "$is_combo"; then
+		(( is_combo )) && return 1
+		return 0
+	fi
+
+	local _bsurf="" _blayer="" _bctrl="" _bcombo="" param="" mode="" step="" bval="" led="" tlayer="" action="" cmd=""
+	IFS='|' read -r _bsurf _blayer _bctrl _bcombo param mode step bval led tlayer action cmd <<< "$row"
+
+	# Handle explicit action (e.g., "shadow_cycle master.vol") or external shell cmd
+	if [[ "$action" == "shadow_cycle "* ]]; then
+		_fob_shadow_cycle "${action#shadow_cycle }"
+		return 0
+	elif [[ -n "$cmd" ]]; then
+		bash -c "$cmd" >/dev/null 2>&1 &
+		return 0
+	fi
+
+	[[ -n "$param" ]] || return 0
+	local cur="${STATE[$param]:-0}"
+
+	case "$event_kind" in
+		gate)
+			if (( val == 1 )); then
+				_param_holds["$param"]=$(( ${_param_holds[$param]:-0} + 1 ))
+				: > "$FADER_TOUCH_LOCK"
+			else
+				local h=$(( ${_param_holds[$param]:-1} - 1 ))
+				(( h < 0 )) && h=0
+				_param_holds["$param"]="$h"
+				rm -f -- "$FADER_TOUCH_LOCK"
+				(( h == 0 )) && _fob_flush_state
+			fi
+			;;
+		abs)
+			_fob_apply_param "$param" "$val" "from_ctrl"
+			_state_dirty=1
+			if [[ "${CFG_SETTINGS[state_flush]:-discrete}" == "always" ]] || (( ${_param_holds[$param]:-0} == 0 )); then
+				_fob_flush_state
+			fi
+			;;
+		rel)
+			local delta=$(( val * ${step:-15625} ))
+			local next=$(( cur + delta ))
+			(( next < 0 )) && next=0
+			(( next > 1000000 )) && next=1000000
+			_fob_apply_param "$param" "$next" "from_ctrl"
+			_state_dirty=1
+			_fob_flush_state
+			;;
+		toggle)
+			local next=$(( cur >= 500000 ? 0 : 1000000 ))
+			_fob_apply_param "$param" "$next" "from_ctrl"
+			ctrl_fp_feedback "$dev_id" "$ctrl_id" "$next"
+			_state_dirty=1
+			_fob_flush_state
+			;;
+		set|trigger)
+			if [[ -n "$bval" ]]; then
+				_fob_apply_param "$param" "$bval" "from_ctrl"
+				_state_dirty=1
+				_fob_flush_state
+			elif [[ -n "${CFG_FLAT[params.${param}.cmd]:-}" ]]; then
+				bash -c "${CFG_FLAT[params.${param}.cmd]}" >/dev/null 2>&1 &
+			fi
+			[[ "$led" == "momentary" ]] && ctrl_fp_feedback "$dev_id" "$ctrl_id" 1000000
+			;;
+		cycle)
+			local pmin="${CFG_FLAT[params.${param}.min]:-0}"
+			local pmax="${CFG_FLAT[params.${param}.max]:-3}"
+			local idx=0
+			scale_from_norm idx enum_range "$pmin" "$pmax" "$cur" || idx=0
+			idx=$(( idx + 1 ))
+			(( idx > pmax )) && idx="$pmin"
+			local next=0
+			scale_to_norm next enum_range "$pmin" "$pmax" "$idx" || next=0
+			_fob_apply_param "$param" "$next" "from_ctrl"
+			ctrl_fp_feedback "$dev_id" "$ctrl_id" "$(( idx > 0 ? 1000000 : 0 ))"
+			_state_dirty=1
+			_fob_flush_state
+			;;
+		layer_shift_down)
+			[[ -n "$tlayer" ]] && _surf_layer["$dev_id"]="$tlayer"
+			ctrl_fp_feedback "$dev_id" "$ctrl_id" 1000000
+			return 0
+			;;
+		layer_shift_up)
+			local _held_ms="$val"
+			if (( _held_ms >= 350 )); then
+				# Momentary hold release -> return to layer 0
+				_surf_layer["$dev_id"]=0
+				ctrl_fp_feedback "$dev_id" "$ctrl_id" 0
+			else
+				# Short click -> toggle target layer
+				if [[ "${_surf_layer[$dev_id]:-0}" == "0" && -n "$tlayer" ]]; then
+					_surf_layer["$dev_id"]="$tlayer"
+					ctrl_fp_feedback "$dev_id" "$ctrl_id" 1000000
+				else
+					_surf_layer["$dev_id"]=0
+					ctrl_fp_feedback "$dev_id" "$ctrl_id" 0
+				fi
+			fi
+			return 0
+			;;
+	esac
+	return 0
+}
+
 # Semantic control event callback invoked by controller drivers (ctrl_<driver>_parse)
 fob_on_ctrl_event() {
 	local dev_id="$1" ctrl_id="$2" kind="$3" val="$4"
-	local vol=0 scaled_volume=0
-	local max_cc=${MAX_CC:-127}
+	local layer="${_surf_layer[$dev_id]:-0}"
+	local row="" mode=""
 
-	# Momentary LED feedback for unassigned buttons (until config-driven surface.bash lands)
-	if [[ "$kind" == "btn" && "$ctrl_id" == btn_* ]]; then
-		case "$ctrl_id" in
-			btn_mute|btn_solo|btn_prev|btn_next|btn_output|btn_punch|btn_stop|btn_play) ;;
-			*) ctrl_fp_feedback "$dev_id" "$ctrl_id" "$val" ;;
-		esac
+	if _fob_find_binding row "$dev_id" "$layer" "$ctrl_id" 0; then
+		IFS='|' read -r _ _ _ _ _ mode _ <<< "$row"
+	else
+		mode="${CFG_SETTINGS[unassigned_button_led]:-off}"
+		if [[ "$kind" == "btn" ]]; then
+			surface_on_event "$dev_id" "$ctrl_id" "$kind" "$val" "$mode"
+			[[ "$mode" == "momentary" ]] && ctrl_fp_feedback "$dev_id" "$ctrl_id" "$val"
+		fi
+		return 0
 	fi
 
-	case "${ctrl_id}:${kind}" in
-		"fader_touch:gate")
-			if (( val == 1 )); then
-				fader_touched=1
-				: > "$FADER_TOUCH_LOCK"
-				get_volume vol || true
-				(( ${DEBUG:-0} > 0 )) && msg_debug "Volume ($dev_id):" "tap (vol=$vol)"
-			else
-				fader_touched=0
-				rm -f -- "$FADER_TOUCH_LOCK"
-				vol="${_CACHED_VOL:-$DEFAULT_VOLUME}"
-				shm_state_set "$VOLUME_STATE_FILE" "$vol"
-				(( ${DEBUG:-0} > 0 )) && msg_debug "Volume ($dev_id):" "release (vol=$vol)"
-			fi
-			;;
-		"fader:abs")
-			scale_from_norm scaled_volume midi_7bit 0 127 "$val" || return 0
-			(( scaled_volume > max_cc )) && scaled_volume="$max_cc"
-			if [[ "$scaled_volume" != "${_CACHED_VOL:-}" ]]; then
-				set_volume "$scaled_volume" "from_ctrl" >/dev/null || true
-				msg_info "Volume:" "$scaled_volume"
-			fi
-			;;
-		"pan_encoder:rel")
-			if (( val > 0 )); then
-				stereo_pan right "from_ctrl"
-			elif (( val < 0 )); then
-				stereo_pan left "from_ctrl"
-			fi
-			;;
-		"btn_mute:btn")   (( val == 1 )) && set_mute toggle "from_ctrl" ;;
-		"btn_solo:btn")   (( val == 1 )) && { stereo_pan center "from_ctrl"; msg_info "Pan" "center"; } ;;
-		"btn_prev:btn")   (( val == 1 )) && playerctl previous & ;;
-		"btn_next:btn")   (( val == 1 )) && playerctl next & ;;
-		"btn_output:btn") (( val == 1 )) && set_abx_channel toggle "from_ctrl" ;;
-		"btn_punch:btn")  (( val == 1 )) && set_compressor1 toggle "from_ctrl" ;;
-		"btn_stop:btn")   (( val == 1 )) && playerctl stop & ;;
-		"btn_play:btn")   (( val == 1 )) && playerctl play-pause & ;;
-	esac
-	return 0
+	surface_on_event "$dev_id" "$ctrl_id" "$kind" "$val" "$mode"
 }
 
 # Handle inbound events from host - fob < host - e.g Carla plugin host OSC
@@ -353,8 +569,7 @@ handle_host_event() {
 
 fob_on_host_event() {
 	local plugin_name="$2" target="$3" valf="$4"
-	local norm=0 cc=0 pan_cc=0
-	local max_cc="${MAX_CC:-127}"
+	local norm=0 cc=0
 
 	case "${plugin_name}:${target}" in
 		"LSP Compressor Stereo:param:4")
@@ -368,21 +583,18 @@ fob_on_host_event() {
 			set_abx_channel "$cc" "from_host" >/dev/null || true
 			;;
 		"Stereo Balance Control:host.volume")
+			[[ "${ACTIVE_SHADOW[master.vol]:-host_vol}" == "host_vol" ]] || return 0
 			(( fader_touched )) && return 0
 			scale_to_norm norm linear 0.0 1.27 "$valf" || return 0
 			scale_from_norm cc midi_7bit 0 127 "$norm" || return 0
-			if (( cc > max_cc )); then
-				cc="$max_cc"
-				set_volume "$cc" "from_host_clamped" >/dev/null || true
-			else
-				set_volume "$cc" "from_host" >/dev/null || true
-			fi
+			set_volume "$cc" "from_host" >/dev/null || true
 			;;
-		"Stereo Balance Control:param:3")
-			scale_to_norm norm linear -1.0 1.0 "$valf" || return 0
-			(( norm >= 492500 && norm <= 507500 )) && norm=500000
-			scale_from_norm pan_cc midi_7bit 0 127 "$norm" || return 0
-			stereo_pan "$pan_cc" "from_host" >/dev/null || true
+		"Stereo Balance Control:param:0")
+			[[ "${ACTIVE_SHADOW[master.vol]:-host_vol}" == "sbc_trim" ]] || return 0
+			(( fader_touched )) && return 0
+			scale_to_norm norm linear -20.0 20.0 "$valf" || return 0
+			scale_from_norm cc midi_7bit 0 127 "$norm" || return 0
+			set_volume "$cc" "from_host" >/dev/null || true
 			;;
 	esac
 	return 0
@@ -407,6 +619,7 @@ handle_cmd_event() {
 		channel)     set_abx_channel "$cmd" "from_cmd" >/dev/null || true ;;
 		compressor1) set_compressor1 "$cmd" "from_cmd" >/dev/null || true ;;
 		volume)      set_volume "$cmd" "from_cmd" >/dev/null || true ;;
+		shadow_cycle) [[ -n "$cmd" ]] && _fob_shadow_cycle "$cmd" ;;  # cycle master volume targets
 		*)           msg_warn "Unknown CMD target:" "'$target'" ;;
 	esac
 	return 0
@@ -424,27 +637,49 @@ _fob_resolve_cfg_files() {
 _fob_load_config() {
 	local -a _files=()
 	_fob_resolve_cfg_files _files
-	yaml_load "$FOB_COMPILED_CFG" "${_files[@]}"
+	yaml_load "$FOB_COMPILED_CFG" "${_files[@]}" || return $?
+	(( ${MSG_QUIET:-0} == 0 )) && msg_info "Config loaded:" "${_files[*]}"
+	return 0
 }
 
+# Run inotifywait -m (persistent monitor mode) on the resolved real paths of
+# all active config files (and ~/.config/fob/) in a single continuous kernel
+# watch so it never exits and re-arms between saves of any config file.
 _start_cfg_feeder() {
 	local out_fd="$1"
-	command -v inotifywait >/dev/null 2>&1 || return 0
+	if ! command -v inotifywait >/dev/null 2>&1; then
+		msg_warn "Config hot-reload disabled:" "'inotifywait' not found (install inotify-tools)"
+		return 0
+	fi
 	local _cfg_dir="${XDG_CONFIG_HOME:-$HOME/.config}/fob"
-	mkdir -p "$_cfg_dir"
+	mkdir -p -- "$_cfg_dir"
 	(
 		exec {lock_fd}<&-
-		local -a _files=()
+		local -a _files=() _watch_dirs=("$_cfg_dir/")
 		_fob_resolve_cfg_files _files
-		local _err=""
-		while inotifywait -qq -e close_write,moved_to,create "$_cfg_dir" 2>/dev/null; do
+		local _f="" _real="" _dir=""
+		for _f in "${_files[@]}"; do
+			[[ -e "$_f" ]] || continue
+			_real="$(readlink -f -- "$_f" 2>/dev/null || printf '%s' "$_f")"
+			_dir="${_real%/*}/"
+			[[ " ${_watch_dirs[*]} " == *" $_dir "* ]] || _watch_dirs+=("$_dir")
+		done
+
+		local _err="" _ev="" _changed=""
+		while IFS= read -r _ev; do
+			[[ "$_ev" == *.yml || "$_ev" == *.yaml ]] || continue
+			_changed="$_ev"
+			# Drain back-to-back events within 50ms, keeping the last .yml/.yaml path
+			while IFS= read -r -t 0.05 _ev; do
+				[[ "$_ev" == *.yml || "$_ev" == *.yaml ]] && _changed="$_ev"
+			done
 			_fob_resolve_cfg_files _files
 			if _err="$(yaml_compile "$FOB_COMPILED_CFG" "${_files[@]}" 2>&1)"; then
-				printf 'CFG RELOAD\n' >&"$out_fd"
+				printf 'CFG RELOAD %s\n' "$_changed" >&"$out_fd"
 			else
-				printf 'CFG ERROR %s\n' "${_err//$'\n'/; }" >&"$out_fd"
+				printf 'CFG ERROR %s (%s)\n' "$_changed" "${_err//$'\n'/; }" >&"$out_fd"
 			fi
-		done
+		done < <(exec inotifywait -m -q --format '%w%f' -e close_write,moved_to,create "${_watch_dirs[@]}" 2>/dev/null)
 	) &
 	cfg_feeder_pid=$!
 }
@@ -598,6 +833,10 @@ main() {
 
 	trap_on_exit _cleanup_fob
 
+	# Load & compile 3-tier YAML config synchronously on startup (fatal if invalid)
+	_fob_load_config || msg_fatal "Failed to load configuration" ""
+	_fob_init_state
+
 	# Create anonymous pipe for outbound worker (read end = $out_rfd, write end = $out_wfd)
 	local out_fifo="" out_rfd=""
 	out_fifo="$(mktemp -u "${XDG_RUNTIME_DIR:-/dev/shm}/${APP_NAME}.out.XXXXXX.fifo")"
@@ -626,27 +865,25 @@ main() {
 	_start_cmd_feeder "$mux_wfd"
 	_start_cfg_feeder "$mux_wfd"
 
-	# Close parent's write handle so EOF works cleanly if all producers exit
-	exec {mux_wfd}>&-
-
 	msg_info "HOST bridge listening on" "$LISTENER_URL" "(Carla: $CARLA_HOST_URL, CMD: $FOB_CMD_FIFO)"
 
 	# Main event loop: sleeps in kernel until CTRL, HOST, CMD, or TICK arrives
 	local tag="" payload=""
 	while IFS=' ' read -r tag payload <&"$mux_fd"; do
 		case "$tag" in
-			CTRL)  handle_ctrl_event "$payload" ;;
+			CTRL)  handle_ctrl_event "$payload" || true ;;
 			HOST)  handle_host_event "$payload" ;;
 			CMD)   handle_cmd_event "$payload" ;;
 			CFG)
-				if [[ "$payload" == "RELOAD" ]]; then
+				if [[ "$payload" == "RELOAD "* ]]; then
 					# shellcheck source=/dev/null
 					. "$FOB_COMPILED_CFG"
-					msg_info "Config reloaded:" "$FOB_COMPILED_CFG"
+					(( ${MSG_QUIET:-0} == 0 )) && msg_info "Config reloaded: ${payload#RELOAD }"
 				else
 					msg_error "Config reload failed:" "${payload#ERROR }"
 				fi
 				;;
+			TIMER) surface_on_timer "$payload" ;;
 			TICK)  _sync_carla_links ;;
 		esac
 	done
