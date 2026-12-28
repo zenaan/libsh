@@ -50,17 +50,19 @@ CHANNEL_STATE_FILE="${STATE_FILE_PREFIX}-channel_state"
 export FADER_TOUCH_LOCK="${STATE_FILE_PREFIX}-fader_touched"
 
 # Convert MAX_DB (-20.0 .. +20.0) into a 0..127 MIDI CC ceiling (where 0 dB = 64)
-MAX_CC=$(awk -v db="$MAX_DB" 'BEGIN {
-	val = int(((db + 20.0) / 40.0) * 127 + 0.5)
-	if (val < 0) val = 0
-	if (val > 127) val = 127
-	print val
-}')
+# This is the calculation for manipulating LSP SBC plugin's Trim parameter:
+#MAX_CC=$(awk -v db="$MAX_DB" 'BEGIN {
+#	val = int(((db + 20.0) / 40.0) * 127 + 0.5)
+#	if (val < 0) val = 0
+#	if (val > 127) val = 127
+#	print val
+#}')
+# Alternative, for carla host Master Volume:
+MAX_CC=127
 
 # Carla plugin MIDI channels (B0 = Ch 1 .. B7 = Ch 8) & CCs
 # shellcheck disable=SC2034
 {
-	CARLA_MCHAN_MASTER_VOL=B0
 	CARLA_MCHAN_ABX=B1
 	CARLA_MCHAN_EQ=B2
 	CARLA_MCHAN_COMP1=B3
@@ -68,8 +70,11 @@ MAX_CC=$(awk -v db="$MAX_DB" 'BEGIN {
 	CARLA_MCHAN_EXCITE=B5
 	CARLA_MCHAN_STEREO=B6
 	CARLA_MCHAN_COMP2=B7
-	CARLA_CC_MASTER_VOL=50
+	CARLA_MCHAN_MASTER_VOL=B6 # MIDI uses hex 0 for 1, so 6 is decimal MIDI Control Channel 7
+	CARLA_CC_MASTER_VOL=07 # CC7 = carla host rack volume
+	#CARLA_CC_MASTER_VOL=50 # LSP SBC plugin trim
 }
+# NOTE: In Carla, MIDI Channel 1 (0xB0) is the default MIDI Control Channel on every newly added plugin unless you explicitly change it in each plugin's Edit tab! TODO: add this to, or create an appropriate new, documentation file for these various nuances to be noted for users and/or developers.
 
 # Hardware device registry & O(1) lookup map
 declare -ga dev_names=( "USB_DAC" "DELL_Speakerphone" "Built-in_audio" "NuraPhones" )

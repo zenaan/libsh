@@ -75,9 +75,9 @@ unset _self
 #   || . "/usr/share/libsh/libsh.bash" 2>/dev/null \
 #   || exit 1
 
-msg_info "LIBSH_HOME=$LIBSH_HOME LIBSH_PATH=$LIBSH_PATH"
-
 libsh source core/msg core/trap audio/faderport
+
+msg_info "LIBSH_HOME=$LIBSH_HOME LIBSH_PATH=$LIBSH_PATH"
 
 readonly APP_NAME="${0##*/}"
 readonly FOB_VERSION="0.3.0"
@@ -128,7 +128,7 @@ _fob_midi_send() {
 _fob_osc_send() {
 	local url="$1" path="$2" types="${3:-}" arg="${4:-}"
 	if [[ -n "$out_wfd" ]]; then
-		{ printf 'HOST\t%s\t%s\t%s\t%s\n' "$url" "$path" "$types" "$arg" >&"$out_wfd"; } 2>/dev/null || return 1
+		{ printf 'OSC\t%s\t%s\t%s\t%s\n' "$url" "$path" "$types" "$arg" >&"$out_wfd"; } 2>/dev/null || return 1
 		return 0
 	fi
 	if [[ -n "$types" ]]; then
@@ -434,21 +434,34 @@ handle_host_event() {
 
 	(( ${DEBUG:-0} > 0 )) && msg_debug "[HOST -> FOB]" "op=$opcode plugin=$plugin_id p1=$val1 p2=$val2 f=$valf s=$vals"
 
-	# Opcode 20: ENGINE_CALLBACK_PLUGIN_ADDED (val2 = host rack slot index, vals = quoted name)
-	if (( opcode == 20 )); then
-		case "$vals" in
-			'"LSP Compressor Stereo"')    id_comp1="$val2" ;;
-			'"LSP A.B Tester x4 Stereo"') id_abx="$val2" ;;
-			'"Stereo Balance Control"')   id_sbc="$val2" ;;
-		esac
+	# Initialize plugin IDs from Carla startup messages, so we can detect wanted events later:
+	# Opcode 1: ENGINE_CALLBACK_PLUGIN_ADDED (plugin_id = rack plugin ID)
+	# Opcode 20: ENGINE_CALLBACK_PATCHBAY_CLIENT_ADDED (val2 = rack plugin ID, -1 if system client)
+	if (( opcode == 1 || opcode == 20 )); then
+		local resolved_id="$plugin_id"
+		(( opcode == 20 )) && resolved_id="$val2"
+		if [[ "$resolved_id" =~ ^[0-9]+$ ]]; then
+			case "$payload" in
+				*'"LSP Compressor Stereo"'*)    id_comp1="$resolved_id" ;;
+				*'"LSP A.B Tester x4 Stereo"'*) id_abx="$resolved_id" ;;
+				*'"Stereo Balance Control"'*)   id_sbc="$resolved_id" ;;
+			esac
+		fi
+		msg_info "Detected plugin IDs: " "Compressor1:$id_comp1 ABx4:$id_abx SBC:$id_sbc"
 		return 0
 	fi
+	# (Note on starting fob while Carla is already running: If you ever restart fob mid-session without restarting Carla, id_sbc will start empty until Carla emits an event—or you can parse the plugin's rack index from your .carxp file at startup as a fallback just like load_abx_channel_names does in lib/audio/audio.bash!)
+	id_sbc="${id_sbc:-8}"
 
 	# Opcode 5: ENGINE_CALLBACK_PARAMETER_VALUE_CHANGED (val1 = param index, valf = float)
 	(( opcode == 5 )) || return 0
 	[[ -n "$plugin_id" ]] || return 0
 
 	case "${plugin_id}:${val1}" in
+		# p1 = -2: Dry/Wet
+		# p1 = -4: Rack Volume
+		# p1 = -5 / -6: Balance Left / Right
+
 		"${id_comp1}:4")
 			if [[ "$valf" == 1* ]]; then
 				set_compressor1 1 "from_host" >/dev/null || true
@@ -456,14 +469,34 @@ handle_host_event() {
 				set_compressor1 0 "from_host" >/dev/null || true
 			fi
 			;;
-		"${id_abx}:3")
+
+		"${id_sbc}:3") # LSP SBC Pan - handle "dead zone" around 0, so LED "center" lights up reliably:
 			_float_to_micros micros "$valf" || return 0
-			set_abx_channel "$(( (micros + 500000) / 1000000 ))" "from_host" >/dev/null || true
+			pan_cc=$(( ((micros + 1000000) * 127 + 1000000) / 2000000 ))
+			(( pan_cc < 0 )) && pan_cc=0
+			(( pan_cc > 127 )) && pan_cc=127
+			(( pan_cc == 63 || pan_cc == 65 )) && (( micros >= -15000 && micros <= 15000 )) && pan_cc=64
+			stereo_pan "$pan_cc" "from_host" >/dev/null || true
 			;;
-		"${id_sbc}:0")
+
+		#"${id_sbc}:0")  # LSP SBC Trim
+		#	(( fader_touched )) && return 0
+		#	_float_to_micros micros "$valf" || return 0
+		#	cc=$(( ((micros + 20000000) * 127 + 20000000) / 40000000 ))
+		#	(( cc < 0 )) && cc=0
+		#	if (( cc > max_cc )); then
+		#		cc="$max_cc"
+		#		set_volume "$cc" "from_host_clamped" >/dev/null || true
+		#	else
+		#		set_volume "$cc" "from_host" >/dev/null || true
+		#	fi
+		#	;;
+
+		# ENGINE_CALLBACK_PLUGIN_VOLUME (valf = 0.0 .. 1.27, where 1.0 = 0 dB)
+		"${id_sbc}:-4")  # rack volume
 			(( fader_touched )) && return 0
 			_float_to_micros micros "$valf" || return 0
-			cc=$(( ((micros + 20000000) * 127 + 20000000) / 40000000 ))
+			cc=$(( (micros * 100 + 500000) / 1000000 ))
 			(( cc < 0 )) && cc=0
 			if (( cc > max_cc )); then
 				cc="$max_cc"
@@ -471,8 +504,10 @@ handle_host_event() {
 			else
 				set_volume "$cc" "from_host" >/dev/null || true
 			fi
+			msg_info "(host) Volume:" "$cc"
 			;;
-		"${id_sbc}:3")
+
+		"${id_sbc}:3") # pan
 			_float_to_micros micros "$valf" || return 0
 			pan_cc=$(( ((micros + 1000000) * 127 + 1000000) / 2000000 ))
 			(( pan_cc < 0 )) && pan_cc=0
