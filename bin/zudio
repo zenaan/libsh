@@ -44,6 +44,149 @@ FOB_COMPILED_CFG="${FOB_COMPILED_CFG:-${STATE_DIR}/config.compiled.bash}"
 
 OPT_VERBOSE=0
 OPT_HUMAN=0
+OPT_UNITS=""
+OPT_UNITS_LIST=0
+
+# Supported units per logical parameter:
+#   master.vol (host_vol): cc (0..127), pct (0..100), norm (0..1000000), host (0.0..1.27)
+#   master.vol (sbc_trim): cc (0..127), db (-20.0..20.0), pct (0..100), norm (0..1000000)
+#   master.pan:            cc (0..127), bipolar (-1.0..1.0), pct (-100..100), norm (0..1000000)
+#   routing.abx:           idx (0..4), cc (0..127), norm (0..1000000)
+#   master.mute / fx.comp1: bool (0|1), state (on|off), norm (0..1000000)
+
+_zudio_describe_units() {
+	local _cmd="${1:-all}"
+	_zudio_ensure_cfg
+	_zudio_load_state
+
+	if [[ "$_cmd" == "all" || "$_cmd" == "volume" ]]; then
+		local _sh="${ACTIVE_SHADOW[master.vol]:-host_vol}"
+		local _norm="${STATE[master.vol]:-784000}"
+		local _cc=0 _pct=0 _hval=""
+		scale_from_norm _cc midi_7bit 0 127 "$_norm" || _cc=0
+		_pct=$(( (_norm * 100 + 500000) / 1000000 ))
+		msg_text "Units for 'volume' (master.vol, active shadow: $_sh):"
+		printf '  %-10s range=%-16s current=%s\n' "cc" "0..127" "$_cc"
+		printf '  %-10s range=%-16s current=%s%%\n' "pct" "0..100" "$_pct"
+		printf '  %-10s range=%-16s current=%s\n' "norm" "0..1000000" "$_norm"
+		if [[ "$_sh" == "sbc_trim" ]]; then
+			scale_from_norm _hval linear -20.0 20.0 "$_norm" || _hval="0.000000"
+			printf '  %-10s range=%-16s current=%s dB\n' "db" "-20.0..20.0" "$_hval"
+		else
+			scale_from_norm _hval linear 0.0 1.27 "$_norm" || _hval="0.995680"
+			printf '  %-10s range=%-16s current=%s\n' "host" "0.0..1.27" "$_hval"
+		fi
+	fi
+
+	if [[ "$_cmd" == "all" || "$_cmd" == "pan" ]]; then
+		local _norm="${STATE[master.pan]:-500000}"
+		local _cc=64 _bip="" _pct=0
+		scale_from_norm _cc midi_7bit 0 127 "$_norm" || _cc=64
+		scale_from_norm _bip linear -1.0 1.0 "$_norm" || _bip="0.000000"
+		_pct=$(( ((_norm - 500000) * 100) / 500000 ))
+		msg_text "Units for 'pan' (master.pan):"
+		printf '  %-10s range=%-16s current=%s (64=center)\n' "cc" "0..127" "$_cc"
+		printf '  %-10s range=%-16s current=%s\n' "bipolar" "-1.0..1.0" "$_bip"
+		printf '  %-10s range=%-16s current=%s%%\n' "pct" "-100..100" "$_pct"
+		printf '  %-10s range=%-16s current=%s\n' "norm" "0..1000000" "$_norm"
+	fi
+
+	if [[ "$_cmd" == "all" || "$_cmd" == "channel" ]]; then
+		local _pmin="${CFG_FLAT[params.routing.abx.min]:-0}"
+		local _pmax="${CFG_FLAT[params.routing.abx.max]:-4}"
+		local _norm="${STATE[routing.abx]:-500000}"
+		local _idx=0 _cc=0
+		scale_from_norm _idx enum_range "$_pmin" "$_pmax" "$_norm" || _idx=0
+		scale_from_norm _cc midi_7bit_enum "$_pmin" "$_pmax" "$_norm" || _cc=0
+		msg_text "Units for 'channel' (routing.abx):"
+		printf '  %-10s range=%-16s current=%s\n' "idx" "${_pmin}..${_pmax}" "$_idx"
+		printf '  %-10s range=%-16s current=%s\n' "cc" "0..127" "$_cc"
+		printf '  %-10s range=%-16s current=%s\n' "norm" "0..1000000" "$_norm"
+	fi
+
+	if [[ "$_cmd" == "all" || "$_cmd" == "mute" ]]; then
+		local _norm="${STATE[master.mute]:-0}"
+		local _b=$(( _norm >= 500000 ? 1 : 0 ))
+		local _st="off"
+		(( _b )) && _st="on"
+		msg_text "Units for 'mute' (master.mute):"
+		printf '  %-10s range=%-16s current=%s\n' "bool" "0 | 1" "$_b"
+		printf '  %-10s range=%-16s current=%s\n' "state" "on | off | toggle" "$_st"
+		printf '  %-10s range=%-16s current=%s\n' "norm" "0..1000000" "$_norm"
+	fi
+
+	if [[ "$_cmd" == "all" || "$_cmd" == "compressor1" ]]; then
+		local _norm="${STATE[fx.comp1]:-1000000}"
+		local _b=$(( _norm >= 500000 ? 1 : 0 ))
+		local _st="off"
+		(( _b )) && _st="on"
+		msg_text "Units for 'compressor1' (fx.comp1):"
+		printf '  %-10s range=%-16s current=%s\n' "bool" "0 | 1" "$_b"
+		printf '  %-10s range=%-16s current=%s\n' "state" "on | off | toggle" "$_st"
+		printf '  %-10s range=%-16s current=%s\n' "norm" "0..1000000" "$_norm"
+	fi
+}
+
+# Convert <value> in <unit> to a 0..127 MIDI CC integer (populates <out_var>)
+_zudio_convert_to_cc() {
+	local -n _audio_zudio_convert_to_cc_out="$1"
+	local _cmd="$2" _unit="${3,,}" _raw="$4"
+	local _norm=0 _cc=0
+
+	case "${_cmd}:${_unit}" in
+		volume:cc|pan:cc|channel:cc)
+			[[ "$_raw" =~ ^[0-9]+$ ]] || { msg_warn "Invalid CC integer:" "'$_raw'"; return 1; }
+			(( 10#_raw < 0 || 10#_raw > 127 )) && { msg_warn "CC out of range:" "'$_raw' (expected 0..127)"; return 1; }
+			_audio_zudio_convert_to_cc_out=$(( 10#_raw ))
+			return 0
+			;;
+		volume:norm|pan:norm|channel:norm)
+			[[ "$_raw" =~ ^[0-9]+$ ]] || { msg_warn "Invalid norm integer:" "'$_raw'"; return 1; }
+			(( 10#_raw < 0 || 10#_raw > 1000000 )) && { msg_warn "Norm out of range:" "'$_raw' (expected 0..1000000)"; return 1; }
+			scale_from_norm _cc midi_7bit 0 127 "$(( 10#_raw ))" || return 1
+			_audio_zudio_convert_to_cc_out="$_cc"
+			return 0
+			;;
+		volume:pct|volume:%)
+			[[ "$_raw" =~ ^[0-9]+$ ]] || { msg_warn "Invalid percentage:" "'$_raw'"; return 1; }
+			(( 10#_raw < 0 || 10#_raw > 100 )) && { msg_warn "Percentage out of range:" "'$_raw' (expected 0..100)"; return 1; }
+			_norm=$(( 10#_raw * 10000 ))
+			scale_from_norm _cc midi_7bit 0 127 "$_norm" || return 1
+			_audio_zudio_convert_to_cc_out="$_cc"
+			return 0
+			;;
+		volume:host)
+			scale_to_norm _norm linear 0.0 1.27 "$_raw" || { msg_warn "Invalid host volume:" "'$_raw' (expected 0.0..1.27)"; return 1; }
+			scale_from_norm _cc midi_7bit 0 127 "$_norm" || return 1
+			_audio_zudio_convert_to_cc_out="$_cc"
+			return 0
+			;;
+		volume:db)
+			scale_to_norm _norm linear -20.0 20.0 "$_raw" || { msg_warn "Invalid dB trim:" "'$_raw' (expected -20.0..20.0)"; return 1; }
+			scale_from_norm _cc midi_7bit 0 127 "$_norm" || return 1
+			_audio_zudio_convert_to_cc_out="$_cc"
+			return 0
+			;;
+		pan:bipolar)
+			scale_to_norm _norm linear -1.0 1.0 "$_raw" || { msg_warn "Invalid bipolar pan:" "'$_raw' (expected -1.0..1.0)"; return 1; }
+			scale_from_norm _cc midi_7bit 0 127 "$_norm" || return 1
+			_audio_zudio_convert_to_cc_out="$_cc"
+			return 0
+			;;
+		pan:pct|pan:%)
+			[[ "$_raw" =~ ^-?[0-9]+$ ]] || { msg_warn "Invalid pan percentage:" "'$_raw'"; return 1; }
+			(( _raw < -100 || _raw > 100 )) && { msg_warn "Pan percentage out of range:" "'$_raw' (expected -100..100)"; return 1; }
+			_norm=$(( 500000 + (_raw * 5000) ))
+			scale_from_norm _cc midi_7bit 0 127 "$_norm" || return 1
+			_audio_zudio_convert_to_cc_out="$_cc"
+			return 0
+			;;
+		*)
+			msg_warn "Unsupported unit '$_unit' for '$_cmd'" "(run: $APP_NAME $_cmd --units)"
+			return 1
+			;;
+	esac
+}
 
 _zudio_resolve_cfg_files() {
 	local -n _audio_zudio_resolve_cfg_files_out="$1"
@@ -321,6 +464,27 @@ _zudio_inspect_or_send() {
 	_zudio_ensure_cfg
 	_zudio_load_state
 
+	if (( OPT_UNITS_LIST )) || [[ -n "$OPT_UNITS" ]]; then
+		case "$_cmd" in
+			shadow_cycle|sink)
+				msg_warn "Option '--units' does not apply to '$_cmd'" "(takes a target/device name; run: $APP_NAME $_cmd)"
+				return 1
+				;;
+		esac
+	fi
+	if (( OPT_UNITS_LIST )); then
+		_zudio_describe_units "$_cmd"
+		return 0
+	fi
+	if [[ -n "$OPT_UNITS" ]] && (( $# == 0 )); then
+		_zudio_describe_units "$_cmd" | grep -E "^ ${OPT_UNITS,,}\b"
+	fi
+	if [[ -n "$OPT_UNITS" ]] && (( $# > 0 )); then
+		_zudio_convert_to_cc _cc "$_cmd" "$OPT_UNITS" "$1"
+		_zudio_send_cmd "$_cmd" "$_cc"
+		return 0
+	fi
+
 	case "$_cmd" in
 		shadow_cycle)
 			if (( $# == 0 )); then
@@ -473,6 +637,27 @@ main() {
 				_pos+=("$@")
 				break
 				;;
+			--units=*)
+				OPT_UNITS="${1#--units=}"
+				shift
+				;;
+			-u|--units)
+				if (( $# >= 2 )) && [[ "$2" != -* ]]; then
+					case "${2,,}" in
+						cc|norm|pct|%|db|host|bipolar|idx|bool|state)
+							OPT_UNITS="$2"
+							shift 2
+							;;
+						*)
+							OPT_UNITS_LIST=1
+							shift
+							;;
+					esac
+				else
+					OPT_UNITS_LIST=1
+					shift
+				fi
+				;;
 			-v|--verbose)        OPT_VERBOSE=1; shift ;;
 			-h|--human-readable) OPT_HUMAN=1; shift ;;
 			-q|--quiet)          export MSG_QUIET=1; shift ;;
@@ -489,6 +674,10 @@ main() {
 	fi
 	if (( _show_help || ${#_pos[@]} == 0 )); then
 		_zudio_usage
+		return 0
+	fi
+	if (( OPT_UNITS_LIST && ${#_pos[@]} == 0 )); then
+		_zudio_describe_units all
 		return 0
 	fi
 

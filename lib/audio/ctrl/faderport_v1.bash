@@ -340,6 +340,7 @@ ctrl_fp_feedback() {
 	if [[ -n "$note_num" ]]; then
 		local state=$(( norm_val > 0 ? 1 : 0 ))
 		ctrl_fp_set_led_note "$dev_id" "$note_num" "$state"
+		return 0
 	fi
 }
 

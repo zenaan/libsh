@@ -364,6 +364,16 @@ test_zudio_cli() {
 	rc=0
 	XDG_RUNTIME_DIR="$TMP_SANDBOX" "$zudio_bin" volume 128 >/dev/null 2>&1 || rc=$?
 	assert_eq "zudio: out-of-range volume 128 rejected" "1" "$(( rc != 0 ))"
+
+	local units_out=""
+	units_out="$(XDG_RUNTIME_DIR="$TMP_SANDBOX" "$zudio_bin" volume --units)"
+	local _has_units=0
+	[[ "$units_out" == *"0..127"* && "$units_out" == *"0..100"* ]] && _has_units=1
+	assert_eq "zudio: volume --units lists valid units and ranges" "1" "$_has_units"
+
+	rc=0
+	XDG_RUNTIME_DIR="$TMP_SANDBOX" "$zudio_bin" volume --units pct 105 >/dev/null 2>&1 || rc=$?
+	assert_eq "zudio: out-of-range percentage 105 rejected" "1" "$(( rc != 0 ))"
 }
 
 test_scale
