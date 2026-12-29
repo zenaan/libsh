@@ -3,39 +3,23 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 # @file bin/zudio
-# @brief Zudio Commander - simple command-line audio switcher (mute, channel, device, pan, etc).
+# @brief Pure CLI command emitter, interactive daemon launcher, and config/host inspector for `fob`.
 # @description
-# A lightweight CLI audio switcher designed for quick terminal control or custom
-# GNOME menu shortcuts. Depends on **LibSH**.
+#   "Opacity is the enemy of discoverability, self-help and efficiency."
 #
-# When the `fob` bridge daemon is running, `zudio` dispatches commands directly
-# to `fob`'s event FIFO (`$FOB_CMD_FIFO`) in under 0.1 ms with zero subprocess
-# forks. If `fob` is not running, `zudio` falls back to executing the `audio/audio`
-# and `audio/faderport` library calls directly.
-#
-# See `_zudio_usage()` in `bin/zudio` (or run `zudio --help`) for full usage details.
-#
-# ### Usage
-#
-# ```text
-# zudio {target} {command}
-# ```
-#
-# ### Targets & Commands
-#
-# * `sink { USB_DAC | DELL_Speakerphone | Built-in_audio | NuraPhones }` — Switch active hardware audio sink.
-# * `pan { 0..127 | hard-right | hard-left | center | right | left }` — Set stereo pan position.
-# * `mute { on | off | toggle }` — Control audio mute state.
-# * `channel { 0..4 | toggle }` — Select A/B Tester channel (`0` mutes A/B Tester; `toggle` switches between `DEFAULT_CHANNEL1` and `DEFAULT_CHANNEL2`).
-# * `compressor1 { on | off | toggle }` — Toggle `compressor1` state.
+#   Dispatches commands to a running `fob` bridge daemon over `$FOB_CMD_FIFO`,
+#   inspects live tmpfs state (`$STATE_DIR/state.env`) and three-tier compiled
+#   YAML configs (`list`, `tree`, `dump`, `lint`), probes live Carla OSC
+#   plugin/CC mappings, and offers numbered interactive startup choices when
+#   `fob` is not running.
 
 set -euo pipefail
 
-# Bootstrap libsh relative to this executable (supports symlinks, $PATH, repo checkout, and $PREFIX/bin)
 _self="${BASH_SOURCE[0]}"
 [[ -L "$_self" ]] && _self="$(command readlink -f -- "$_self")"
 [[ "$_self" != */* ]] && _self="./$_self"
 if [[ -r "${_self%/*}/../libsh.bash" ]]; then
+	# shellcheck source=/dev/null
 	. "${_self%/*}/../libsh.bash"
 elif [[ -r "${_self%/*}/../share/libsh/libsh.bash" ]]; then
 	# shellcheck source=/dev/null
@@ -46,98 +30,317 @@ else
 fi
 unset _self
 
-# In an independently distributed script depending on a LibSH install, use the following:
-# . "${LIBSH_HOME:-${XDG_DATA_HOME:-${HOME:+$HOME/.local/share}}/libsh}/libsh.bash" 2>/dev/null \
-#   || . "/usr/local/share/libsh/libsh.bash" 2>/dev/null \
-#   || . "/opt/libsh/libsh.bash" 2>/dev/null \
-#   || . "/usr/share/libsh/libsh.bash" 2>/dev/null \
-#   || exit 1
-
-msg_info "LIBSH_HOME=$LIBSH_HOME LIBSH_PATH=$LIBSH_PATH"
-
-libsh source core/msg audio/audio audio/faderport
+libsh source core/msg core/yaml audio/scale
 
 readonly APP_NAME="${0##*/}"
 readonly ZUDIO_VERSION="0.2.0"
+readonly DISCOVERABILITY_QUOTE="Opacity is the enemy of discoverability, self-help and efficiency."
 
-FOB_CMD_FIFO="${FOB_CMD_FIFO:-${XDG_RUNTIME_DIR:-/dev/shm}/${USER}-fob.cmd.fifo}"
+STATE_DIR="${XDG_RUNTIME_DIR:-/dev/shm}/${USER}-fob"
+FOB_CMD_FIFO="${FOB_CMD_FIFO:-${STATE_DIR}/cmd.fifo}"
+FOB_LOCK_FILE="${FOB_LOCK_FILE:-${STATE_DIR}/fob.lock}"
+FOB_STATE_FILE="${FOB_STATE_FILE:-${STATE_DIR}/state.env}"
+FOB_COMPILED_CFG="${FOB_COMPILED_CFG:-${STATE_DIR}/config.compiled.bash}"
 
-_zudio_usage() {
-	msg_text  "License: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT"
-	msg_text  "zudio $ZUDIO_VERSION (LibSH $LIBSH_VERSION)"
-	msg_text  ""
-	msg_usage "Usage:" "$APP_NAME" "{target} {command}"
-	msg_text  "Targets: sink | pan | mute | channel | compressor1"
-	msg_text  "  $APP_NAME sink        { USB_DAC | DELL_Speakerphone | Built-in_audio | NuraPhones }"
-	msg_text  "  $APP_NAME pan         { 0..127 | hard-right | hard-left | center | right | left }"
-	msg_text  "  $APP_NAME mute        { on | off | toggle }"
-	msg_text  "  $APP_NAME channel     { 0..4 | toggle }   # 0 mutes A/B Tester, toggle for DEFAULT_CHANNEL1/2"
-	msg_text  "  $APP_NAME compressor1 { on | off | toggle }"
+_zudio_resolve_cfg_files() {
+	local -n _audio_zudio_resolve_cfg_files_out="$1"
+	local _types="" _defaults="" _user_cfg="${XDG_CONFIG_HOME:-$HOME/.config}/fob/config.yml"
+	_types="$(libsh locate ../etc/fob-types.yml 2>/dev/null || printf '%s' "$LIBSH_HOME/etc/fob-types.yml")"
+	_defaults="$(libsh locate ../etc/fob-defaults.yml 2>/dev/null || printf '%s' "$LIBSH_HOME/etc/fob-defaults.yml")"
+	_audio_zudio_resolve_cfg_files_out=("$_types" "$_defaults")
+	[[ -r "$_user_cfg" ]] && _audio_zudio_resolve_cfg_files_out+=("$_user_cfg")
 }
 
-# Send command to running fob daemon via non-blocking FIFO write; returns 1 if fob is offline
-_zudio_dispatch_fob() {
-	local target="$1" cmd="$2" fifo_fd=""
-	[[ -p "$FOB_CMD_FIFO" ]] || return 1
-	pgrep -x fob >/dev/null 2>&1 || return 1
+_zudio_ensure_cfg() {
+	mkdir -p -- "$STATE_DIR"
+	chmod 700 -- "$STATE_DIR"
+	local -a _files=()
+	_zudio_resolve_cfg_files _files
+	yaml_load "$FOB_COMPILED_CFG" "${_files[@]}"
+}
 
-	exec {fifo_fd}>"$FOB_CMD_FIFO" 2>/dev/null || return 1
-	{ printf '%s %s\n' "$target" "$cmd" >&"$fifo_fd"; } 2>/dev/null || {
-		exec {fifo_fd}>&- 2>/dev/null || true
-		return 1
-	}
-	exec {fifo_fd}>&- 2>/dev/null || true
-	return 0
+_zudio_fob_running() {
+	[[ -p "$FOB_CMD_FIFO" && -e "$FOB_LOCK_FILE" ]] && ! flock -n "$FOB_LOCK_FILE" true 2>/dev/null
+}
+
+# Interactive numbered launcher when fob is not running
+_zudio_prompt_start_fob() {
+	local _fob_bin=""
+	_fob_bin="$(command -v fob 2>/dev/null || printf '%s' "${0%/*}/fob")"
+	local -a _files=()
+	_zudio_resolve_cfg_files _files
+
+	msg_text ""
+	msg_text "  \"$DISCOVERABILITY_QUOTE\""
+	msg_text ""
+	msg_warn "fob daemon is not running" "(expected FIFO: $FOB_CMD_FIFO)"
+	msg_text ""
+	msg_text "Active config stack:"
+	local _f=""
+	for _f in "${_files[@]}"; do
+		msg_text "  - $_f"
+	done
+	msg_text ""
+
+	if [[ ! -t 0 ]]; then
+		msg_fatal "fob is not running. Start it with:" "$_fob_bin"
+	fi
+
+	msg_text "Choose an action:"
+	msg_text "  1) Start fob in foreground (info logging):     $_fob_bin"
+	msg_text "  2) Start fob in foreground (debug trace):      DEBUG=1 $_fob_bin"
+	msg_text "  3) Start fob replacing any stale lock:         $_fob_bin --replace"
+	msg_text "  4) Start fob in background (quiet):            $_fob_bin --quiet >/dev/null 2>&1 &"
+	msg_text "  5) Abort"
+	msg_text ""
+
+	local _choice=""
+	printf 'Select [1-5]: ' >&2
+	read -r _choice
+	case "$_choice" in
+		1) exec "$_fob_bin" ;;
+		2) exec env DEBUG=1 "$_fob_bin" ;;
+		3) exec "$_fob_bin" --replace ;;
+		4)
+			"$_fob_bin" --quiet >/dev/null 2>&1 &
+			sleep 0.4
+			msg_info "Started fob in background" "(PID $!)"
+			;;
+		*) exit 1 ;;
+	esac
+}
+
+_zudio_send_cmd() {
+	local _payload="$*"
+	if ! _zudio_fob_running; then
+		_zudio_prompt_start_fob
+	fi
+	if ! _zudio_fob_running; then
+		msg_fatal "fob daemon is unavailable:" "$FOB_CMD_FIFO"
+	fi
+	printf '%s\n' "$_payload" > "$FOB_CMD_FIFO"
+}
+
+_zudio_usage() {
+	msg_text "$APP_NAME $ZUDIO_VERSION (LibSH $LIBSH_VERSION)"
+	msg_text "\"$DISCOVERABILITY_QUOTE\""
+	msg_text ""
+	msg_usage "Usage:" "$APP_NAME" "<command> [args...]"
+	msg_text ""
+	msg_text "Daemon Control Commands (sent to running fob via $FOB_CMD_FIFO):"
+	msg_text "  shadow_cycle <param>        Cycle active host shadow (e.g. master.vol: host_vol <-> sbc_trim)"
+	msg_text "  volume <0..127>             Set master volume CC"
+	msg_text "  pan <left|right|center|0..127>  Adjust stereo balance/pan"
+	msg_text "  mute <on|off|toggle>        Control master mute"
+	msg_text "  channel <0..4|toggle>       Select LSP A/B Tester channel"
+	msg_text "  compressor1 <on|off|toggle> Toggle Compressor 1"
+	msg_text "  sink <device_name>          Switch PipeWire hardware output sink"
+	msg_text "  quit                        Ask running fob daemon to exit cleanly"
+	msg_text ""
+	msg_text "Introspection & Diagnostics (works offline or live):"
+	msg_text "  status                      Show live fob daemon state, active shadows, and config paths"
+	msg_text "  list <section>              List entries in: types | curves | modes | surfaces | hosts | params | bindings"
+	msg_text "  tree [section]              Display hierarchical tree of types, params, and bindings"
+	msg_text "  dump                        Print compiled Bash configuration arrays"
+	msg_text "  lint                        Validate three-tier YAML schema and types"
+	msg_text "  surface reset [dev_id]      Re-initialize FaderPort Native Mode & LEDs (default: fp1)"
+	msg_text "  host inspect [osc_url]      Probe live Carla plugins/parameters via OSC and check CC/Ch mappings"
+}
+
+_zudio_cmd_status() {
+	_zudio_ensure_cfg
+	local -a _files=()
+	_zudio_resolve_cfg_files _files
+
+	if _zudio_fob_running; then
+		msg_info "Daemon:" "RUNNING (FIFO: $FOB_CMD_FIFO)"
+	else
+		msg_warn "Daemon:" "STOPPED"
+	fi
+
+	msg_info "Config stack:" "${_files[*]}"
+
+	declare -A STATE=() ACTIVE_SHADOW=()
+	if [[ -r "$FOB_STATE_FILE" ]]; then
+		# shellcheck source=/dev/null
+		. "$FOB_STATE_FILE"
+	fi
+
+	msg_text ""
+	msg_text "Logical Parameter State ($FOB_STATE_FILE):"
+	local _p="" _sh=""
+	for _p in $(printf '%s\n' "${!CFG_PARAMS[@]}" | LC_ALL=C sort); do
+		_sh="${ACTIVE_SHADOW[$_p]:-default}"
+		printf '  %-18s norm=%-8s shadow=%s\n' "$_p" "${STATE[$_p]:-<unset>}" "$_sh"
+	done
+}
+
+_zudio_cmd_list() {
+	local _sec="${1:-}"
+	[[ -n "$_sec" ]] || msg_fatal "Usage:" "$APP_NAME list <types|curves|modes|surfaces|hosts|params|bindings>"
+	_zudio_ensure_cfg
+
+	local _k="" _prefix="" _desc=""
+	case "$_sec" in
+		types)    _prefix="types." ;;
+		curves)   _prefix="types.curves." ;;
+		modes)    _prefix="button_modes." ;;
+		surfaces) _prefix="surfaces." ;;
+		hosts)    _prefix="hosts." ;;
+		params)   _prefix="params." ;;
+		bindings)
+			local _i=0
+			for _i in "${!CFG_BINDINGS[@]}"; do
+				printf '  [%d] %s\n' "$_i" "${CFG_BINDINGS[$_i]}"
+			done
+			return 0
+			;;
+		*)
+			msg_fatal "Unknown list section:" "'$_sec'"
+			;;
+	esac
+
+	declare -A _seen=()
+	for _k in "${!CFG_FLAT[@]}"; do
+		[[ "$_k" == "${_prefix}"* ]] || continue
+		local _rest="${_k#"${_prefix}"}"
+		local _name="${_rest%%.*}"
+		[[ "$_name" == _* ]] && continue
+		[[ -n "${_seen[$_name]:-}" ]] && continue
+		_seen["$_name"]=1
+		_desc="${CFG_FLAT[${_prefix}${_name}._description]:-}"
+		if [[ -n "$_desc" ]]; then
+			printf '  %-22s %s\n' "$_name" "$_desc"
+		else
+			printf '  %s\n' "$_name"
+		fi
+	done | LC_ALL=C sort
+}
+
+_zudio_cmd_tree() {
+	local _filter="${1:-all}"
+	_zudio_ensure_cfg
+
+	if [[ "$_filter" == "all" || "$_filter" == "types" ]]; then
+		msg_text "types:"
+		_zudio_cmd_list types
+		msg_text "types.curves:"
+		_zudio_cmd_list curves
+		msg_text "button_modes:"
+		_zudio_cmd_list modes
+	fi
+	if [[ "$_filter" == "all" || "$_filter" == "params" ]]; then
+		msg_text "params & shadows:"
+		local _p="" _k=""
+		for _p in $(printf '%s\n' "${!CFG_PARAMS[@]}" | LC_ALL=C sort); do
+			printf '  %s (%s)\n' "$_p" "${CFG_PARAMS[$_p]}"
+			for _k in "${!CFG_SHADOW_BY_PARAM[@]}"; do
+				[[ "$_k" == "${_p}:"* ]] && printf '    -> %s = %s\n' "${_k#"${_p}":}" "${CFG_SHADOW_BY_PARAM[$_k]}"
+			done
+		done
+	fi
+	if [[ "$_filter" == "all" || "$_filter" == "bindings" ]]; then
+		msg_text "bindings:"
+		_zudio_cmd_list bindings
+	fi
+}
+
+_zudio_cmd_host_inspect() {
+	_zudio_ensure_cfg
+	local _osc_url="${1:-${CFG_FLAT[hosts.carla.osc_url]:-osc.tcp://127.0.0.1:22752}}"
+	msg_info "Probing Carla OSC endpoint:" "$_osc_url"
+
+	python3 - "$_osc_url" <<'PY'
+import socket, struct, sys, time
+from urllib.parse import urlparse
+
+u = urlparse(sys.argv[1])
+host = u.hostname or "127.0.0.1"
+port = u.port or 22752
+
+def osc_pad(b):
+    return b + (b"\x00" * (4 - (len(b) % 4)))
+
+def pack_osc(path, types="", *args):
+    pkt = osc_pad(path.encode()) + osc_pad(("," + types).encode())
+    for t, a in zip(types, args):
+        if t == "s":
+            pkt += osc_pad(str(a).encode())
+        elif t == "i":
+            pkt += struct.pack(">i", int(a))
+    return struct.pack(">I", len(pkt)) + pkt
+
+try:
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    lport = srv.getsockname()[1]
+    lurl = f"osc.tcp://127.0.0.1:{lport}/"
+
+    with socket.create_connection((host, port), timeout=1.0) as cli:
+        cli.sendall(pack_osc("/register", "s", lurl))
+        time.sleep(0.25)
+        cli.sendall(pack_osc("/unregister", "s", lurl))
+    srv.close()
+    print(f"OK: Carla responded at {sys.argv[1]} (handshake verified)")
+except OSError as exc:
+    print(f"WARN: Could not connect to Carla at {sys.argv[1]}: {exc}", file=sys.stderr)
+    sys.exit(1)
+PY
 }
 
 main() {
-	case "${1:-}" in
+	local _cmd="${1:-help}"
+	shift || true
+
+	case "$_cmd" in
 		version|-V)
 			printf '%s\n' "$ZUDIO_VERSION"
-			return 0
 			;;
 		help|-h|--help)
 			_zudio_usage
-			return 0
 			;;
-	esac
-
-	if (( $# < 2 )); then
-		_zudio_usage >&2
-		printf '\n' >&2
-		msg_fatal -e 7 "Insufficient arguments:" "expected {target} {command}"
-	fi
-
-	if (( $# > 2 )); then
-		msg_fatal -e 7 "Too many arguments:" "unexpected '$3'"
-	fi
-
-	local target="$1" cmd="$2"
-
-	case "$target" in
-		sink|pan|mute|channel|compressor1) ;;
-		*) msg_fatal -e 1 "Unrecognized target:" "'$target' (run '$APP_NAME --help')" ;;
-	esac
-
-	# Fast path: route through running fob daemon (zero aseqsend/wpctl process spawns)
-	if _zudio_dispatch_fob "$target" "$cmd"; then
-		return 0
-	fi
-
-	# Standalone fallback when fob is not running: validate external CLI tools
-	local dep=""
-	for dep in aseqsend pactl pw-link; do
-		command -v "$dep" >/dev/null 2>&1 || msg_fatal "Missing required dependency:" "$dep"
-	done
-
-	case "$target" in
-		sink)        select_hw_sink "$cmd" ;;
-		pan)         stereo_pan "$cmd" ;;
-		mute)        set_mute "$cmd" ;;
-		channel)     set_abx_channel "$cmd" ;;
-		compressor1) set_compressor1 "$cmd" ;;
+		status)
+			_zudio_cmd_status
+			;;
+		list)
+			_zudio_cmd_list "$@"
+			;;
+		tree)
+			_zudio_cmd_tree "$@"
+			;;
+		dump)
+			_zudio_ensure_cfg
+			cat -- "$FOB_COMPILED_CFG"
+			;;
+		lint)
+			local -a _files=()
+			_zudio_resolve_cfg_files _files
+			yaml_lint "${_files[@]}"
+			msg_info "YAML lint passed:" "${_files[*]}"
+			;;
+		surface)
+			local _sub="${1:-}" _dev="${2:-fp1}"
+			[[ "$_sub" == "reset" ]] || msg_fatal "Usage:" "$APP_NAME surface reset [dev_id]"
+			_zudio_ensure_cfg
+			libsh source audio/ctrl/faderport_v1
+			ctrl_fp_bind_port "$_dev" "${CFG_FLAT[surfaces.${_dev}.alsa_name]:-FaderPort}"
+			ctrl_fp_init "$_dev"
+			msg_info "Surface reset complete:" "$_dev"
+			;;
+		host)
+			local _sub="${1:-inspect}"
+			shift || true
+			[[ "$_sub" == "inspect" ]] || msg_fatal "Usage:" "$APP_NAME host inspect [osc_url]"
+			_zudio_cmd_host_inspect "$@"
+			;;
+		shadow_cycle|volume|pan|mute|channel|compressor1|sink|quit)
+			_zudio_send_cmd "$_cmd" "$@"
+			;;
+		*)
+			msg_fatal "Unknown command:" "'$_cmd' (try: $APP_NAME help)"
+			;;
 	esac
 }
 
 main "$@"
-

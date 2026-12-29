@@ -12,7 +12,7 @@ SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 * [bin/gen-docs-libsh](#bingen-docs-libsh) — Generates SPDX-licensed Markdown API and CLI reference docs using `shdoc`.
 * [bin/libsh-env](#binlibsh-env) — LibSH environment manager for users and developers.
 * [bin/shellcheck](#binshellcheck) — LibSH-aware ShellCheck wrapper with zero-boilerplate transitive import resolution.
-* [bin/zudio](#binzudio) — Zudio Commander - simple command-line audio switcher (mute, channel, device, pan, etc).
+* [bin/zudio](#binzudio) — Pure CLI command emitter, interactive daemon launcher, and config/host inspector for `fob`.
 
 ---
 
@@ -299,34 +299,14 @@ native `. "..."` statements on the exact same line number.
 
 ## bin/zudio
 
-Zudio Commander - simple command-line audio switcher (mute, channel, device, pan, etc).
+Pure CLI command emitter, interactive daemon launcher, and config/host inspector for `fob`.
 
 ### Overview
 
-A lightweight CLI audio switcher designed for quick terminal control or custom
-GNOME menu shortcuts. Depends on **LibSH**.
+"Opacity is the enemy of discoverability, self-help and efficiency."
 
-When the `fob` bridge daemon is running, `zudio` dispatches commands directly
-to `fob`'s event FIFO (`$FOB_CMD_FIFO`) in under 0.1 ms with zero subprocess
-forks. If `fob` is not running, `zudio` falls back to executing the `audio/audio`
-and `audio/faderport` library calls directly.
-
-See `_zudio_usage()` in `bin/zudio` (or run `zudio --help`) for full usage details.
-
-<a id="usage"></a>
-
-#### Usage
-
-```text
-zudio {target} {command}
-```
-
-<a id="targets--commands"></a>
-
-#### Targets & Commands
-
-* `sink { USB_DAC | DELL_Speakerphone | Built-in_audio | NuraPhones }` — Switch active hardware audio sink.
-* `pan { 0..127 | hard-right | hard-left | center | right | left }` — Set stereo pan position.
-* `mute { on | off | toggle }` — Control audio mute state.
-* `channel { 0..4 | toggle }` — Select A/B Tester channel (`0` mutes A/B Tester; `toggle` switches between `DEFAULT_CHANNEL1` and `DEFAULT_CHANNEL2`).
-* `compressor1 { on | off | toggle }` — Toggle `compressor1` state.
+Dispatches commands to a running `fob` bridge daemon over `$FOB_CMD_FIFO`,
+inspects live tmpfs state (`$STATE_DIR/state.env`) and three-tier compiled
+YAML configs (`list`, `tree`, `dump`, `lint`), probes live Carla OSC
+plugin/CC mappings, and offers numbered interactive startup choices when
+`fob` is not running.
