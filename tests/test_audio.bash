@@ -1,0 +1,236 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
+# SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
+
+# @file tests/test_audio.bash
+# @brief Unit and integration test suite for the LibSH unified audio control bridge (`fob`, `zudio`, `scale`, `surface`, `faderport_v1`, `carla_osc`, `yaml`).
+
+set -euo pipefail
+
+_self="${BASH_SOURCE[0]}"
+[[ -L "$_self" ]] && _self="$(command readlink -f -- "$_self")"
+[[ "$_self" != */* ]] && _self="./$_self"
+_tests_dir="${_self%/*}"
+
+if [[ -z "${_LIBSH_FAST_TEST:-}" ]]; then
+	# shellcheck source=/dev/null
+	. "${_tests_dir}/../libsh.bash"
+	# shellcheck source=tests/_test_helpers.bash
+	. "${_tests_dir}/_test_helpers.bash"
+fi
+unset _self _tests_dir
+
+libsh source core/msg core/yaml audio/scale audio/surface audio/ctrl/faderport_v1 audio/host/carla_osc
+
+TMP_SANDBOX="$(mktemp -d "${XDG_RUNTIME_DIR:-/dev/shm}/${USER}-test-audio.XXXXXX")"
+if [[ -z "${_LIBSH_FAST_TEST:-}" ]]; then
+	trap 'rm -rf -- "$TMP_SANDBOX"' EXIT
+fi
+
+# ---------------------------------------------------------------------------
+# 1. Fixed-Point Scaling & Curve Math (lib/audio/scale.bash)
+# ---------------------------------------------------------------------------
+test_scale() {
+	local norm=0 val="" cc=0
+
+	scale_float_to_micros norm "-20.0"
+	assert_eq "scale: float_to_micros negative float" "-20000000" "$norm"
+
+	scale_micros_to_float val -500000
+	assert_eq "scale: micros_to_float negative" "-0.500000" "$val"
+
+	# Carla host volume: 0.0 .. 1.27 -> 0 .. 1000000
+	scale_to_norm norm linear 0.0 1.27 "0.0"
+	assert_eq "scale: carla vol 0.0 -> 0" "0" "$norm"
+
+	scale_to_norm norm linear 0.0 1.27 "1.27"
+	assert_eq "scale: carla vol 1.27 -> 1000000" "1000000" "$norm"
+
+	scale_from_norm val linear 0.0 1.27 500000
+	assert_eq "scale: norm 500000 -> carla vol 0.635000" "0.635000" "$val"
+
+	# Bipolar pan: -1.0 .. 1.0
+	scale_to_norm norm linear -1.0 1.0 "0.0"
+	assert_eq "scale: pan 0.0 -> 500000" "500000" "$norm"
+
+	scale_from_norm val linear -1.0 1.0 0
+	assert_eq "scale: norm 0 -> pan -1.000000" "-1.000000" "$val"
+
+	# Bool with inversion
+	scale_to_norm norm bool 0 1 "1" 1
+	assert_eq "scale: inverted bool 1 -> 0" "0" "$norm"
+
+	scale_from_norm cc bool 0 1 0 1
+	assert_eq "scale: inverted bool norm 0 -> 1" "1" "$cc"
+
+	# Enum quantization (5 buckets: 0..4)
+	scale_to_norm norm enum_set 0 4 "1"
+	assert_eq "scale: enum_set idx 1 of 0..4 -> 250000" "250000" "$norm"
+
+	scale_from_norm cc midi_7bit_enum 0 4 250000
+	assert_eq "scale: midi_7bit_enum idx 1 of 0..4 -> CC 25" "25" "$cc"
+
+	scale_from_norm cc midi_7bit_enum 0 4 500000
+	assert_eq "scale: midi_7bit_enum idx 2 of 0..4 -> CC 51" "51" "$cc"
+}
+
+# ---------------------------------------------------------------------------
+# 2. Three-Tier YAML Compiler & Schema Validation (lib/core/yaml.bash)
+# ---------------------------------------------------------------------------
+test_yaml_compiler() {
+	local types="$LIBSH_HOME/etc/fob-types.yml"
+	local defaults="$LIBSH_HOME/etc/fob-defaults.yml"
+	local example="$LIBSH_HOME/etc/fob-config-example.yml"
+
+	local rc=0
+	yaml_lint "$types" "$defaults" "$example" || rc=$?
+	assert_eq "yaml: three-tier example config passes lint" "0" "$rc"
+
+	local compiled="$TMP_SANDBOX/config.compiled.bash"
+	yaml_load "$compiled" "$types" "$defaults" "$example"
+	assert_eq "yaml: YAML 1.1 'off' normalized to string" "off" "${CFG_SETTINGS[unassigned_button_led]}"
+	assert_eq "yaml: curve min/max inherited into shadow" "carla|Stereo Balance Control|param:0|vol.db_trim|-20.0|20.0|midi_cc|16|8|" "${CFG_SHADOW_BY_PARAM[master.vol:sbc_trim]}"
+
+	# Invalid config must fail schema validation
+	local bad_yml="$TMP_SANDBOX/bad.yml"
+	cat >"$bad_yml" <<'EOF'
+settings:
+  unassigned_button_led: toggle
+EOF
+	rc=0
+	yaml_lint "$types" "$defaults" "$bad_yml" >/dev/null 2>&1 || rc=$?
+	assert_eq "yaml: unassigned_button_led=toggle rejected" "1" "$(( rc != 0 ))"
+}
+
+# ---------------------------------------------------------------------------
+# 3. FaderPort V1 Multi-Instance Driver & Hardware Quirks
+# ---------------------------------------------------------------------------
+test_faderport_driver() {
+	local -a _sent_midi=()
+	_mock_midi_send() {
+		_sent_midi+=("$1|$2")
+		return 0
+	}
+	AUDIO_MIDI_SEND_FN="_mock_midi_send"
+
+	local -a _ctrl_events=()
+	fob_on_ctrl_event() {
+		_ctrl_events+=("$1|$2|$3|$4")
+	}
+
+	ctrl_fp_bind_port "fp1" "MockFP1"
+	ctrl_fp_bind_port "fp2" "MockFP2"
+	ctrl_fp_init "fp1"
+	ctrl_fp_init "fp2"
+
+	# Fader movement ignored when untouched
+	ctrl_fp_parse "fp1" "24:0 Control change 0, controller 0, value 4"
+	ctrl_fp_parse "fp1" "24:0 Control change 0, controller 32, value 0"
+	assert_eq "fp1: fader movement ignored while untouched" "0" "${#_ctrl_events[@]}"
+
+	# Touch gate + 10-bit fader on fp1 does not leak into fp2
+	ctrl_fp_parse "fp1" "24:0 Polyphonic aftertouch 0, note 127, value 1"
+	ctrl_fp_parse "fp1" "24:0 Control change 0, controller 0, value 62"
+	ctrl_fp_parse "fp1" "24:0 Control change 0, controller 32, value 64"
+	assert_eq "fp1: touch gate on emitted" "fp1|fader_touch|gate|1" "${_ctrl_events[0]}"
+	assert_eq "fp1: 10-bit center (500) normalized to 500000" "fp1|fader|abs|500000" "${_ctrl_events[1]}"
+	assert_eq "fp2: state remains isolated from fp1" "0" "${_fp_touched[fp2]}"
+
+	# Bank-reversed LED note (note 22 -> bank 16 + (7 - 6) = 17 -> 0x11)
+	_sent_midi=()
+	ctrl_fp_feedback "fp1" "btn_output" 1000000
+	assert_eq "fp1: btn_output LED maps to reversed note 0x11" "MockFP1|A0 11 01" "${_sent_midi[0]}"
+
+	# Duplicate LED write suppressed
+	ctrl_fp_feedback "fp1" "btn_output" 1000000
+	assert_eq "fp1: duplicate LED write suppressed" "1" "${#_sent_midi[@]}"
+
+	# Two-pulse motor fader jump quirk when delta > 500000
+	ctrl_fp_parse "fp1" "24:0 Polyphonic aftertouch 0, note 127, value 0"
+	_fp_last_norm["fp1"]=0
+	_sent_midi=()
+	ctrl_fp_feedback "fp1" "fader" 1000000
+	assert_eq "fp1: large jump emits midpoint + target two-pulse drive" "MockFP1|B0 00 03 B0 20 74 B0 00 07 B0 20 68" "${_sent_midi[0]}"
+}
+
+# ---------------------------------------------------------------------------
+# 4. Carla OSC Host Adapter & .carxp Slot Resolution
+# ---------------------------------------------------------------------------
+test_carla_host() {
+	local carxp="$TMP_SANDBOX/test.carxp"
+	cat >"$carxp" <<'EOF'
+<?xml version='1.0' encoding='UTF-8'?>
+<CARLA-PROJECT VERSION='2.5'>
+  <Plugin><Info><Name>LSP Compressor Stereo</Name></Info></Plugin>
+  <Plugin><Info><Name>Stereo Balance Control</Name></Info></Plugin>
+</CARLA-PROJECT>
+EOF
+
+	AUDIO_OSC_SEND_FN="true"
+	host_carla_init "carla" "osc.tcp://127.0.0.1:22752" "osc.tcp://127.0.0.1:9752/" "$carxp"
+
+	local slot=""
+	host_carla_get_plugin_id slot "carla" "Stereo Balance Control"
+	assert_eq "carla: .carxp resolves Stereo Balance Control to slot 1" "1" "$slot"
+
+	local -a _host_events=()
+	fob_on_host_event() {
+		_host_events+=("$1|$2|$3|$4")
+	}
+
+	host_carla_parse "carla" '0.0 /carla/cb iiiiffs 5 1 -4 0 0 0.635000 ""'
+	host_carla_parse "carla" '0.0 /carla/cb iiiiffs 5 1 3 0 0 -0.250000 ""'
+	assert_eq "carla: op=5 p1=-4 mapped to host.volume" "carla|Stereo Balance Control|host.volume|0.635000" "${_host_events[0]}"
+	assert_eq "carla: op=5 p1=3 mapped to param:3" "carla|Stereo Balance Control|param:3|-0.250000" "${_host_events[1]}"
+}
+
+# ---------------------------------------------------------------------------
+# 5. Surface Button State Machine & Chords (lib/audio/surface.bash)
+# ---------------------------------------------------------------------------
+test_surface_engine() {
+	local -a _actions=()
+	fob_exec_binding() {
+		_actions+=("$1|$2|$3|$4|$5")
+		return 0
+	}
+	SURFACE_TIMER_FN=""
+
+	surface_reset "fp1"
+	surface_on_event "fp1" "btn_mute" "btn" "1" "toggle"
+	assert_eq "surface: toggle button fires on press" "fp1|0|btn_mute|toggle|1" "${_actions[0]}"
+	surface_on_event "fp1" "btn_mute" "btn" "0" "toggle"
+
+	# Multi-button chord (btn_shift held + btn_output pressed)
+	_actions=()
+	surface_on_event "fp1" "btn_shift" "btn" "1" "layer_shift"
+	surface_on_event "fp1" "btn_output" "btn" "1" "cycle"
+	assert_eq "surface: multi-button chord dispatched" "fp1|0|btn_shift+btn_output|combo|1" "${_actions[1]}"
+}
+
+# ---------------------------------------------------------------------------
+# 6. zudio CLI Introspection & Option Parsing
+# ---------------------------------------------------------------------------
+test_zudio_cli() {
+	local zudio_bin="$LIBSH_HOME/bin/zudio"
+	[[ -x "$zudio_bin" ]] || return 0
+
+	local out1="" out2="" out3="" rc=0
+	out1="$(XDG_RUNTIME_DIR="$TMP_SANDBOX" "$zudio_bin" ls -v curves surfaces)"
+	out2="$(XDG_RUNTIME_DIR="$TMP_SANDBOX" "$zudio_bin" -v ls curves surfaces)"
+	out3="$(XDG_RUNTIME_DIR="$TMP_SANDBOX" "$zudio_bin" ls curves surfaces -v)"
+	assert_eq "zudio: flag after subcommand matches flag before subcommand" "$out1" "$out2"
+	assert_eq "zudio: trailing flag matches leading flag" "$out1" "$out3"
+
+	rc=0
+	XDG_RUNTIME_DIR="$TMP_SANDBOX" "$zudio_bin" volume 128 >/dev/null 2>&1 || rc=$?
+	assert_eq "zudio: out-of-range volume 128 rejected" "1" "$(( rc != 0 ))"
+}
+
+test_scale
+test_yaml_compiler
+test_faderport_driver
+test_carla_host
+test_surface_engine
+test_zudio_cli
+
+test_summary
