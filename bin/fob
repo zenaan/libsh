@@ -717,11 +717,25 @@ _start_cfg_feeder() {
 			while IFS= read -r -t 0.05 _ev; do
 				[[ "$_ev" == *.yml || "$_ev" == *.yaml ]] && _changed="$_ev"
 			done
+
 			_fob_resolve_cfg_files _files
-			if _err="$(yaml_compile "$FOB_COMPILED_CFG" "${_files[@]}" 2>&1)"; then
-				printf 'CFG RELOAD %s\n' "$_changed" >&"$out_fd"
+			local _is_active=0 _af=""
+			for _af in "${_files[@]}"; do
+				[[ "$(readlink -f -- "$_af" 2>/dev/null || printf '%s' "$_af")" == "$_changed" ]] && _is_active=1
+			done
+
+			if (( _is_active )); then
+				if _err="$(yaml_compile "$FOB_COMPILED_CFG" "${_files[@]}" 2>&1)"; then
+					printf 'CFG RELOAD %s\n' "$_changed" >&"$out_fd"
+				else
+					printf 'CFG ERROR %s (%s)\n' "$_changed" "${_err//$'\n'/; }" >&"$out_fd"
+				fi
 			else
-				printf 'CFG ERROR %s (%s)\n' "$_changed" "${_err//$'\n'/; }" >&"$out_fd"
+				if _err="$(yaml_lint "${_files[@]}" "$_changed" 2>&1)"; then
+					printf 'CFG VALIDATED %s\n' "$_changed" >&"$out_fd"
+				else
+					printf 'CFG ERROR %s (%s)\n' "$_changed" "${_err//$'\n'/; }" >&"$out_fd"
+				fi
 			fi
 		done < <(exec inotifywait -m -q --format '%w%f' -e close_write,moved_to,create "${_watch_dirs[@]}" 2>/dev/null)
 	) 2>/dev/null &
@@ -943,8 +957,10 @@ main() {
 					# shellcheck source=/dev/null
 					. "$FOB_COMPILED_CFG"
 					(( ${MSG_QUIET:-0} == 0 )) && msg_info "Config validated and reloaded:" "${payload#RELOAD }"
+				elif [[ "$payload" == "VALIDATED "* ]]; then
+					(( ${MSG_QUIET:-0} == 0 )) && msg_info "Config validated (inactive example):" "${payload#VALIDATED }"
 				else
-					msg_error "Config reload failed:" "${payload#ERROR }"
+					msg_error "Config validation failed:" "${payload#ERROR }"
 				fi
 				;;
 			POWER)
