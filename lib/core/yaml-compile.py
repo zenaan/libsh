@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 # @file lib/core/yaml-compile.py
-# @version 0.1.0
+# @version 0.2.0
 # @brief Layered YAML-to-Bash associative array compiler for LibSH.
 
 import argparse
@@ -17,13 +17,45 @@ except ImportError:
     sys.exit(2)
 
 
+def _binding_key(bind):
+    """Canonical identity key for a binding entry: (surface, layer, control, combo_tuple)."""
+    surf = str(bind.get("surface", ""))
+    layer = "" if bind.get("layer") is None else str(bind.get("layer"))
+    ctrl = str(bind.get("control", ""))
+    combo = tuple(str(x) for x in (bind.get("combo") or []))
+    return (surf, layer, ctrl, combo)
+
+
+def merge_bindings(base_list, override_list):
+    """Merge override bindings into base_list by (surface, layer, control, combo) key."""
+    merged = [dict(b) if isinstance(b, dict) else b for b in (base_list or [])]
+    index_by_key = {}
+    for idx, item in enumerate(merged):
+        if isinstance(item, dict):
+            index_by_key[_binding_key(item)] = idx
+
+    for item in override_list or []:
+        if not isinstance(item, dict):
+            merged.append(item)
+            continue
+        key = _binding_key(item)
+        if key in index_by_key:
+            merged[index_by_key[key]] = deep_merge(merged[index_by_key[key]], item)
+        else:
+            index_by_key[key] = len(merged)
+            merged.append(dict(item))
+    return merged
+
+
 def deep_merge(base, override):
-    """Merge override into base; later scalar/list values override earlier ones."""
+    """Merge override into base; dicts merge recursively, bindings merge by key."""
     if not isinstance(base, dict) or not isinstance(override, dict):
         return override
     merged = dict(base)
     for k, v in override.items():
-        if k in merged and isinstance(merged[k], dict) and isinstance(v, dict):
+        if k == "bindings" and isinstance(merged.get(k), list) and isinstance(v, list):
+            merged[k] = merge_bindings(merged[k], v)
+        elif k in merged and isinstance(merged[k], dict) and isinstance(v, dict):
             merged[k] = deep_merge(merged[k], v)
         else:
             merged[k] = v
@@ -67,12 +99,10 @@ def normalize_yaml_11(cfg):
     if isinstance(settings, dict) and settings.get("unassigned_button_led") is False:
         settings["unassigned_button_led"] = "off"
 
-    # Normalize `off:` key inside button_modes if unquoted in YAML
     bmodes = cfg.get("button_modes")
     if isinstance(bmodes, dict) and False in bmodes:
         bmodes["off"] = bmodes.pop(False)
 
-    # Normalize `mode: off` or `led: off` inside bindings
     for bind in cfg.get("bindings") or []:
         if not isinstance(bind, dict):
             continue
@@ -82,9 +112,51 @@ def normalize_yaml_11(cfg):
             bind["led"] = "off"
 
 
+def _iter_shadows(pdef, targets_map=None):
+    """Yield (shadow_name, resolved_shadow_dict) supporting dict, list of target names, or single shadow."""
+    targets_map = targets_map or {}
+    shadows = pdef.get("shadows")
+    if isinstance(shadows, dict):
+        for name, sdef in shadows.items():
+            if isinstance(sdef, dict):
+                yield str(name), sdef
+            elif isinstance(sdef, str) and isinstance(targets_map.get(sdef), dict):
+                yield str(name), targets_map[sdef]
+    elif isinstance(shadows, list):
+        for entry in shadows:
+            if isinstance(entry, str) and isinstance(targets_map.get(entry), dict):
+                yield entry, targets_map[entry]
+            elif isinstance(entry, dict):
+                name = str(entry.get("name") or entry.get("target") or "default")
+                yield name, entry
+    elif isinstance(pdef.get("shadow"), dict):
+        yield "default", pdef["shadow"]
+    elif isinstance(pdef.get("shadow"), str) and isinstance(targets_map.get(pdef["shadow"]), dict):
+        yield pdef["shadow"], targets_map[pdef["shadow"]]
+
+
+def _active_shadow_name(pdef, targets_map=None):
+    """Return initial active shadow name, preferring explicit `default` on multi-shadow params."""
+    resolved = list(_iter_shadows(pdef, targets_map))
+    valid_names = [name for name, _ in resolved]
+    shadows = pdef.get("shadows")
+
+    if isinstance(shadows, (dict, list)) and pdef.get("default") is not None:
+        cand = str(pdef["default"])
+        if not valid_names or cand in valid_names:
+            return cand
+    if pdef.get("active_shadow"):
+        cand = str(pdef["active_shadow"])
+        if not valid_names or cand in valid_names:
+            return cand
+    if isinstance(pdef.get("shadow"), str):
+        return pdef["shadow"]
+    return valid_names[0] if valid_names else "default"
+
+
 def _collect_schema_keys(base_cfg):
     """Derive allowed field sets dynamically from base YAML layers (zero hardcoded lists)."""
-    top_keys = {str(k) for k in base_cfg.keys() if not str(k).startswith("_")}
+    top_keys = {str(k) for k in base_cfg.keys() if not str(k).startswith("_")} | {"targets"}
     settings_keys = {
         str(k) for k in (base_cfg.get("settings") or {}).keys() if not str(k).startswith("_")
     }
@@ -102,6 +174,9 @@ def _collect_schema_keys(base_cfg):
     for sdef in (types_sec.get("shadows") or {}).values():
         if isinstance(sdef, dict):
             shadow_keys.update(str(f) for f in (sdef.get("fields") or []))
+    for tdef in (base_cfg.get("targets") or {}).values():
+        if isinstance(tdef, dict):
+            shadow_keys.update(str(k) for k in tdef.keys() if not str(k).startswith("_"))
 
     binding_keys = {"surface", "layer", "control", "combo", "param", "mode", "step", "value", "led", "target_layer", "action", "cmd"}
     for mdef in (base_cfg.get("binding_modes") or {}).values():
@@ -132,7 +207,7 @@ def _check_unknown_keys(mapping, allowed, context, errors):
 
 
 def validate_fob_schema(cfg, schema_keys=None):
-    """Validate merged config against types, curves, and interaction modes from earlier layers."""
+    """Validate merged config against types, curves, targets, and interaction modes."""
     errors = []
     schema_keys = schema_keys or {}
 
@@ -158,6 +233,18 @@ def validate_fob_schema(cfg, schema_keys=None):
 
     surfaces = cfg.get("surfaces") or {}
     params = cfg.get("params") or {}
+    targets_map = cfg.get("targets") or {}
+
+    for tname, tdef in targets_map.items():
+        if str(tname).startswith("_"):
+            continue
+        if not isinstance(tdef, dict):
+            errors.append(f"targets.{tname}: must be a mapping")
+            continue
+        _check_unknown_keys(tdef, schema_keys.get("shadow"), f"targets.{tname}", errors)
+        curve = tdef.get("curve")
+        if curve and curve not in valid_curves:
+            errors.append(f"targets.{tname}: unknown curve '{curve}'")
 
     for pname, pdef in params.items():
         if str(pname).startswith("_"):
@@ -171,7 +258,15 @@ def validate_fob_schema(cfg, schema_keys=None):
             errors.append(f"params.{pname}: enum_range requires 'min' and 'max'")
         if domain == "enum_set" and "values" not in pdef:
             errors.append(f"params.{pname}: enum_set requires 'values'")
-        for s_key, s_def in _iter_shadows(pdef):
+
+        if isinstance(pdef.get("shadows"), list):
+            for entry in pdef["shadows"]:
+                if isinstance(entry, str) and entry not in targets_map:
+                    errors.append(f"params.{pname}.shadows: unknown target '{entry}'")
+        elif isinstance(pdef.get("shadow"), str) and pdef["shadow"] not in targets_map:
+            errors.append(f"params.{pname}.shadow: unknown target '{pdef['shadow']}'")
+
+        for s_key, s_def in _iter_shadows(pdef, targets_map):
             _check_unknown_keys(s_def, schema_keys.get("shadow"), f"params.{pname}.{s_key}", errors)
             curve = s_def.get("curve")
             if curve and curve not in valid_curves:
@@ -193,15 +288,6 @@ def validate_fob_schema(cfg, schema_keys=None):
             errors.append(f"bindings[{idx}]: unknown param '{param}'")
 
     return errors
-
-
-def _iter_shadows(pdef):
-    if isinstance(pdef.get("shadows"), dict):
-        for name, sdef in pdef["shadows"].items():
-            if isinstance(sdef, dict):
-                yield name, sdef
-    elif isinstance(pdef.get("shadow"), dict):
-        yield "default", pdef["shadow"]
 
 
 def _field_str(d, key):
@@ -227,13 +313,11 @@ def emit_bash(cfg, prefix="CFG"):
         "",
     ]
 
-    # 1. Generic flattened dictionary (usable by any LibSH app)
     flat = flatten_dict(cfg)
     for k in sorted(flat.keys()):
         lines.append(f"{prefix}_FLAT[{bash_quote(k)}]={bash_quote(flat[k])}")
     lines.append("")
 
-    # 2. Structured lookup tables for O(1) runtime routing
     for k, v in sorted((cfg.get("settings") or {}).items()):
         lines.append(f"{prefix}_SETTINGS[{bash_quote(k)}]={bash_quote(v)}")
 
@@ -255,18 +339,22 @@ def emit_bash(cfg, prefix="CFG"):
         )
         lines.append(f"{prefix}_HOSTS[{bash_quote(hid)}]={bash_quote(val)}")
 
+    targets_map = cfg.get("targets") or {}
+    curves_map = (cfg.get("types") or {}).get("curves") or {}
+
     for pid, pdef in sorted((cfg.get("params") or {}).items()):
         if not isinstance(pdef, dict):
             continue
+        active = _active_shadow_name(pdef, targets_map)
+        p_row = dict(pdef)
+        p_row["active_shadow"] = active
         val = "|".join(
-            str(pdef.get(f, ""))
+            str(p_row.get(f, ""))
             for f in ("domain", "min", "max", "default", "unit", "curve", "step", "active_shadow")
         )
         lines.append(f"{prefix}_PARAMS[{bash_quote(pid)}]={bash_quote(val)}")
 
-        active = pdef.get("active_shadow", "default")
-        curves_map = (cfg.get("types") or {}).get("curves") or {}
-        for sname, sdef in _iter_shadows(pdef):
+        for sname, sdef in _iter_shadows(pdef, targets_map):
             cdef = curves_map.get(sdef.get("curve", "")) or {}
             merged_s = {**cdef, **sdef}
             sval = "|".join(

@@ -110,6 +110,43 @@ EOF
 	rc=0
 	yaml_lint "$types" "$defaults" "$typo_yml" >/dev/null 2>&1 || rc=$?
 	assert_eq "yaml: unknown top-level key 'bindigs' rejected" "1" "$(( rc != 0 ))"
+
+	# Keyed bindings merge + reusable targets + default shadow syntax
+	local dry_yml="$TMP_SANDBOX/dry_override.yml"
+	cat >"$dry_yml" <<'EOF'
+targets:
+  custom_vol:
+    host: carla
+    plugin: "Stereo Balance Control"
+    target: host.volume
+    curve: vol.linear_carla
+    out_transport: midi_cc
+    midi_ch: 7
+    midi_cc: 7
+  custom_trim:
+    host: carla
+    plugin: "Stereo Balance Control"
+    target: "param:0"
+    curve: vol.db_trim
+    out_transport: midi_cc
+    midi_ch: 7
+    midi_cc: 8
+
+params:
+  master.vol:
+    shadows: [custom_vol, custom_trim]
+    default: custom_trim
+
+bindings:
+  - { surface: fp1, layer: 0, control: btn_mute, mode: "off" }
+EOF
+	local dry_compiled="$TMP_SANDBOX/dry.compiled.bash"
+	yaml_load "$dry_compiled" "$types" "$defaults" "$dry_yml"
+	assert_eq "yaml: reusable targets + default selects custom_trim" \
+		"carla|Stereo Balance Control|param:0|vol.db_trim|-20.0|20.0|midi_cc|7|8|" \
+		"${CFG_SHADOW_BY_PARAM[master.vol]}"
+	assert_eq "yaml: keyed binding merge preserves other default bindings" \
+		"1" "$(( ${#CFG_BINDINGS[@]} > 5 ))"
 }
 
 # ---------------------------------------------------------------------------
