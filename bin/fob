@@ -918,7 +918,7 @@ main() {
 				if [[ "$payload" == "RELOAD "* ]]; then
 					# shellcheck source=/dev/null
 					. "$FOB_COMPILED_CFG"
-					(( ${MSG_QUIET:-0} == 0 )) && msg_info "Config reloaded: ${payload#RELOAD }"
+					(( ${MSG_QUIET:-0} == 0 )) && msg_info "Config validated and reloaded:" "${payload#RELOAD }"
 				else
 					msg_error "Config reload failed:" "${payload#ERROR }"
 				fi

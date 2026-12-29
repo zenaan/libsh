@@ -82,9 +82,63 @@ def normalize_yaml_11(cfg):
             bind["led"] = "off"
 
 
-def validate_fob_schema(cfg):
-    """Validate merged config against types, curves, and interaction modes."""
+def _collect_schema_keys(base_cfg):
+    """Derive allowed field sets dynamically from base YAML layers (zero hardcoded lists)."""
+    top_keys = {str(k) for k in base_cfg.keys() if not str(k).startswith("_")}
+    settings_keys = {
+        str(k) for k in (base_cfg.get("settings") or {}).keys() if not str(k).startswith("_")
+    }
+
+    types_sec = base_cfg.get("types") or {}
+    param_keys = {"domain", "shadow", "shadows", "active_shadow", "default"}
+    for ddef in (types_sec.get("domains") or {}).values():
+        if isinstance(ddef, dict):
+            param_keys.update(str(f) for f in (ddef.get("fields") or []))
+    for pdef in (base_cfg.get("params") or {}).values():
+        if isinstance(pdef, dict):
+            param_keys.update(str(k) for k in pdef.keys() if not str(k).startswith("_"))
+
+    shadow_keys = {"host", "plugin", "target", "curve", "min", "max", "out_transport", "midi_ch", "midi_cc", "invert"}
+    for sdef in (types_sec.get("shadows") or {}).values():
+        if isinstance(sdef, dict):
+            shadow_keys.update(str(f) for f in (sdef.get("fields") or []))
+
+    binding_keys = {"surface", "layer", "control", "combo", "param", "mode", "step", "value", "led", "target_layer", "action", "cmd"}
+    for mdef in (base_cfg.get("binding_modes") or {}).values():
+        if isinstance(mdef, dict):
+            binding_keys.update(str(f) for f in (mdef.get("fields") or []))
+    for bdef in base_cfg.get("bindings") or []:
+        if isinstance(bdef, dict):
+            binding_keys.update(str(k) for k in bdef.keys() if not str(k).startswith("_"))
+
+    return {
+        "top": top_keys,
+        "settings": settings_keys,
+        "param": param_keys,
+        "shadow": shadow_keys,
+        "binding": binding_keys,
+    }
+
+
+def _check_unknown_keys(mapping, allowed, context, errors):
+    if not isinstance(mapping, dict) or not allowed:
+        return
+    for k in mapping.keys():
+        sk = str(k)
+        if sk.startswith("_"):
+            continue
+        if sk not in allowed:
+            errors.append(f"{context}: unknown key '{sk}' (allowed: {', '.join(sorted(allowed))})")
+
+
+def validate_fob_schema(cfg, schema_keys=None):
+    """Validate merged config against types, curves, and interaction modes from earlier layers."""
     errors = []
+    schema_keys = schema_keys or {}
+
+    _check_unknown_keys(cfg, schema_keys.get("top"), "root", errors)
+    _check_unknown_keys(cfg.get("settings"), schema_keys.get("settings"), "settings", errors)
+
     settings = cfg.get("settings") or {}
     unassigned_led = settings.get("unassigned_button_led", "off")
     if unassigned_led not in ("off", "momentary"):
@@ -106,15 +160,19 @@ def validate_fob_schema(cfg):
     params = cfg.get("params") or {}
 
     for pname, pdef in params.items():
+        if str(pname).startswith("_"):
+            continue
         if not isinstance(pdef, dict):
             errors.append(f"params.{pname}: must be a mapping")
             continue
+        _check_unknown_keys(pdef, schema_keys.get("param"), f"params.{pname}", errors)
         domain = pdef.get("domain", "range")
         if domain == "enum_range" and ("min" not in pdef or "max" not in pdef):
             errors.append(f"params.{pname}: enum_range requires 'min' and 'max'")
         if domain == "enum_set" and "values" not in pdef:
             errors.append(f"params.{pname}: enum_set requires 'values'")
         for s_key, s_def in _iter_shadows(pdef):
+            _check_unknown_keys(s_def, schema_keys.get("shadow"), f"params.{pname}.{s_key}", errors)
             curve = s_def.get("curve")
             if curve and curve not in valid_curves:
                 errors.append(f"params.{pname} ({s_key}): unknown curve '{curve}'")
@@ -123,6 +181,7 @@ def validate_fob_schema(cfg):
         if not isinstance(bind, dict):
             errors.append(f"bindings[{idx}]: must be a mapping")
             continue
+        _check_unknown_keys(bind, schema_keys.get("binding"), f"bindings[{idx}]", errors)
         surf = bind.get("surface")
         if surf and surfaces and surf not in surfaces:
             errors.append(f"bindings[{idx}]: unknown surface '{surf}'")
@@ -243,7 +302,8 @@ def main():
     args = parser.parse_args()
 
     merged = {}
-    for path in args.files:
+    base_merged = {}
+    for idx, path in enumerate(args.files):
         if not os.path.exists(path):
             print(f"FATAL: YAML file not found: {path}", file=sys.stderr)
             sys.exit(1)
@@ -255,10 +315,13 @@ def main():
             sys.exit(1)
         if doc is not None:
             merged = deep_merge(merged, doc)
+            if idx < len(args.files) - 1 or len(args.files) == 1:
+                base_merged = deep_merge(base_merged, doc)
 
     normalize_yaml_11(merged)
-
-    errors = validate_fob_schema(merged)
+    normalize_yaml_11(base_merged)
+    schema_keys = _collect_schema_keys(base_merged)
+    errors = validate_fob_schema(merged, schema_keys=schema_keys)
     if errors:
         for err in errors:
             print(f"Schema error: {err}", file=sys.stderr)

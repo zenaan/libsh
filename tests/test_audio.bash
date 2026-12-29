@@ -100,6 +100,16 @@ EOF
 	rc=0
 	yaml_lint "$types" "$defaults" "$bad_yml" >/dev/null 2>&1 || rc=$?
 	assert_eq "yaml: unassigned_button_led=toggle rejected" "1" "$(( rc != 0 ))"
+
+	# Typo in top-level or nested key must fail schema validation
+	local typo_yml="$TMP_SANDBOX/typo.yml"
+	cat >"$typo_yml" <<'EOF'
+bindigs:
+  - { surface: fp1, control: btn_mute, param: master.mute, mode: toggle }
+EOF
+	rc=0
+	yaml_lint "$types" "$defaults" "$typo_yml" >/dev/null 2>&1 || rc=$?
+	assert_eq "yaml: unknown top-level key 'bindigs' rejected" "1" "$(( rc != 0 ))"
 }
 
 # ---------------------------------------------------------------------------
