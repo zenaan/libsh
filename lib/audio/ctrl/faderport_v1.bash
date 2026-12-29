@@ -212,7 +212,7 @@ ctrl_fp_set_led_note() {
 	[[ -z "$port" || -z "$note" || "$note" == *[!0-9]* ]] && return 0
 	(( note > 23 )) && return 0
 
-	(( on = on ? 1 : 0 ))
+	(( on = on ? 1 : 0 )) || true
 	local cache_key="${dev_id}:${note}"
 	[[ "${_fp_led_cache[$cache_key]:-}" == "$on" ]] && return 0
 

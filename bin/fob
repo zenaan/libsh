@@ -130,11 +130,26 @@ _fob_init_state() {
 		# shellcheck source=/dev/null
 		. "$FOB_STATE_FILE"
 	fi
-	local _p="" _rest="" _def="" _ashad=""
+
+	local _p="" _dom="" _pmin="" _pmax="" _def="" _ashad="" _norm_def=0
 	for _p in "${!CFG_PARAMS[@]}"; do
-		IFS='|' read -r _ _ _ _def _ _ _ _ashad <<< "${CFG_PARAMS[$_p]}"
-		[[ -v STATE["$_p"] ]] || STATE["$_p"]="${_def:-0}"
-		[[ -v ACTIVE_SHADOW["$_p"] ]] || ACTIVE_SHADOW["$_p"]="${_ashad:-default}"
+		IFS='|' read -r _dom _pmin _pmax _def _ _ _ _ashad <<< "${CFG_PARAMS[$_p]}"
+		if [[ ! -v STATE["$_p"] ]]; then
+			case "$_dom" in
+				enum_range|enum_set)
+					scale_to_norm _norm_def enum_range "${_pmin:-0}" "${_pmax:-4}" "${_def:-0}" || _norm_def=0
+					STATE["$_p"]="$_norm_def"
+					;;
+				bool)
+					scale_to_norm _norm_def bool 0 1 "${_def:-0}" || _norm_def=0
+					STATE["$_p"]="$_norm_def"
+					;;
+				*)
+					STATE["$_p"]="${_def:-0}"
+					;;
+			esac
+		fi
+		[[ -n "${ACTIVE_SHADOW[$_p]:-}" ]] || ACTIVE_SHADOW["$_p"]="${_ashad:-default}"
 	done
 }
 
@@ -233,7 +248,12 @@ _fob_apply_param() {
 		local _mch_hex="" _mcc_hex="" _cc_val=0
 		printf -v _mch_hex 'B%X' "$(( _mch - 1 ))"
 		printf -v _mcc_hex '%02X' "$_mcc"
-		if [[ "${_inv:-0}" == "1" ]]; then
+		local _pdom="${CFG_FLAT[params.${_param}.domain]:-range}"
+		if [[ "$_pdom" == "enum_range" || "$_pdom" == "enum_set" ]]; then
+			local _pmin="${CFG_FLAT[params.${_param}.min]:-0}"
+			local _pmax="${CFG_FLAT[params.${_param}.max]:-4}"
+			scale_from_norm _cc_val midi_7bit_enum "$_pmin" "$_pmax" "$_norm" || return 0
+		elif [[ "${_inv:-0}" == "1" ]]; then
 			scale_from_norm _cc_val midi_7bit 0 127 "$(( 1000000 - _norm ))" || return 0
 		else
 			scale_from_norm _cc_val midi_7bit 0 127 "$_norm" || return 0
@@ -502,16 +522,37 @@ fob_exec_binding() {
 			[[ "$led" == "momentary" ]] && ctrl_fp_feedback "$dev_id" "$ctrl_id" 1000000
 			;;
 		cycle)
+			local pdom="${CFG_FLAT[params.${param}.domain]:-enum_range}"
 			local pmin="${CFG_FLAT[params.${param}.min]:-0}"
-			local pmax="${CFG_FLAT[params.${param}.max]:-3}"
-			local idx=0
-			scale_from_norm idx enum_range "$pmin" "$pmax" "$cur" || idx=0
-			idx=$(( idx + 1 ))
-			(( idx > pmax )) && idx="$pmin"
+			local pmax="${CFG_FLAT[params.${param}.max]:-4}"
+			local cur_idx=0 next_idx=0
+			scale_from_norm cur_idx enum_range "$pmin" "$pmax" "$cur" || cur_idx="$pmin"
+
+			if [[ "$pdom" == "enum_set" && -n "${CFG_FLAT[params.${param}.values]:-}" ]]; then
+				local -a _vals=()
+				IFS=',' read -ra _vals <<< "${CFG_FLAT[params.${param}.values]}"
+				local _pdef="${CFG_FLAT[params.${param}.default]:-${_vals[0]}}"
+				local _found=0 _vi=0
+				for _vi in "${!_vals[@]}"; do
+					if [[ "${_vals[$_vi]}" == "$cur_idx" ]]; then
+						next_idx="${_vals[$(( (_vi + 1) % ${#_vals[@]} ))]}"
+						_found=1
+						break
+					fi
+				done
+				if (( _found == 0 )); then
+					next_idx="$_pdef"
+				fi
+			else
+				next_idx=$(( cur_idx + 1 ))
+				(( next_idx > pmax )) && next_idx="$pmin"
+			fi
+
 			local next=0
-			scale_to_norm next enum_range "$pmin" "$pmax" "$idx" || next=0
+			scale_to_norm next enum_range "$pmin" "$pmax" "$next_idx" || next=0
 			_fob_apply_param "$param" "$next" "from_ctrl"
-			ctrl_fp_feedback "$dev_id" "$ctrl_id" "$(( idx > 0 ? 1000000 : 0 ))"
+			local _pdef="${CFG_FLAT[params.${param}.default]:-2}"
+			ctrl_fp_feedback "$dev_id" "$ctrl_id" "$(( next_idx == _pdef ? 1000000 : 0 ))"
 			_state_dirty=1
 			_fob_flush_state
 			;;
@@ -578,9 +619,16 @@ fob_on_host_event() {
 			set_compressor1 "$cc" "from_host" >/dev/null || true
 			;;
 		"LSP A.B Tester x4 Stereo:param:3")
-			scale_to_norm norm enum_range 0 4 "$valf" || return 0
-			scale_from_norm cc enum_range 0 4 "$norm" || return 0
-			set_abx_channel "$cc" "from_host" >/dev/null || true
+			local _pmin="${CFG_FLAT[params.routing.abx.min]:-0}"
+			local _pmax="${CFG_FLAT[params.routing.abx.max]:-4}"
+			scale_to_norm norm enum_range "$_pmin" "$_pmax" "$valf" || return 0
+			STATE["routing.abx"]="$norm"
+			_state_dirty=1
+			_fob_flush_state
+
+			scale_from_norm cc enum_range "$_pmin" "$_pmax" "$norm" || return 0
+			local _pdef="${CFG_FLAT[params.routing.abx.default]:-2}"
+			ctrl_fp_feedback "fp1" "btn_output" "$(( cc == _pdef ? 1000000 : 0 ))"
 			;;
 		"Stereo Balance Control:host.volume")
 			[[ "${ACTIVE_SHADOW[master.vol]:-host_vol}" == "host_vol" ]] || return 0

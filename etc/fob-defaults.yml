@@ -117,10 +117,16 @@ params:
       midi_cc: 20
 
   routing.abx:
-    domain: enum_range
-    min: 0
-    max: 4
-    default: 2
+    _description: "A/B speaker/output selector; set 'values' to any subset of plugin channels (e.g. [1, 2] or [0, 3, 4])"
+    domain: enum_set
+    values: [1, 2]                 # Any subset of channel indices (0=Mute, 1..4 on x4, 1..8 on x8)
+    min: 0                         # Underlying plugin parameter minimum (0 = Mute)
+    max: 4                         # Underlying plugin parameter maximum (4 on x4, 8 on x8)
+    default: 1
+#    domain: enum_range
+#    min: 0
+#    max: 4
+#    default: 2
     shadow:
       host: carla
       plugin: "LSP A.B Tester x4 Stereo"

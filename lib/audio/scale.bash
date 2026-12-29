@@ -100,7 +100,7 @@ scale_to_norm() {
 			fi
 			(( _s_inv )) && _s_norm=$(( SCALE_NORM_MAX - _s_norm ))
 			;;
-		enum_range)
+		enum_range|enum_set)
 			scale_float_to_micros _s_raw_m "$_s_raw" || return 1
 			local _s_idx=$(( (_s_raw_m + (_s_raw_m >= 0 ? 500000 : -500000)) / 1000000 ))
 			_s_span=$(( _s_max - _s_min ))
@@ -157,6 +157,14 @@ scale_from_norm() {
 			;;
 		midi_10bit)
 			_scale_from_norm_out=$(( (_s_norm * 1000 + 500000) / SCALE_NORM_MAX ))
+			;;
+		midi_7bit_enum)
+			local _s_buckets=$(( _s_max - _s_min + 1 ))
+			(( _s_buckets <= 0 )) && return 1
+			local _s_idx=0
+			_s_span=$(( _s_max - _s_min ))
+			_s_idx=$(( _s_min + (_s_norm * _s_span + (SCALE_NORM_MAX / 2)) / SCALE_NORM_MAX ))
+			_scale_from_norm_out=$(( ((_s_idx - _s_min) * 127 + (_s_buckets / 2)) / _s_buckets ))
 			;;
 		*)
 			msg_error "audio/scale scale_from_norm():" "unknown curve '$_s_curve'"
