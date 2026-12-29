@@ -699,6 +699,136 @@ _fob_load_config() {
 	return 0
 }
 
+_fob_feeder_tick() {
+	trap 'exit 0' TERM INT
+	local interval="$1" out_fd="$2"
+	while sleep "$interval"; do
+		printf 'TICK check\n' >&"$out_fd"
+	done
+}
+
+_fob_feeder_cmd() {
+	trap 'exit 0' TERM INT
+	local out_fd="$1" fifo="$2" line=""
+	while true; do
+		while IFS= read -r line; do
+			[[ -n "$line" ]] && printf 'CMD %s\n' "$line" >&"$out_fd"
+		done < "$fifo"
+	done
+}
+
+_fob_feeder_cfg() {
+	trap 'exit 0' TERM INT
+	local out_fd="$1"
+	shift
+	local _err="" _ev="" _changed=""
+	while IFS= read -r _ev; do
+		[[ "$_ev" == *.yml || "$_ev" == *.yaml ]] || continue
+		_changed="$_ev"
+		while IFS= read -r -t 0.05 _ev; do
+			[[ "$_ev" == *.yml || "$_ev" == *.yaml ]] && _changed="$_ev"
+		done
+
+		local -a _files=()
+		_fob_resolve_cfg_files _files
+		local _is_active=0 _af=""
+		for _af in "${_files[@]}"; do
+			[[ "$(readlink -f -- "$_af" 2>/dev/null || printf '%s' "$_af")" == "$_changed" ]] && _is_active=1
+		done
+
+		if (( _is_active )); then
+			if _err="$(yaml_compile "$FOB_COMPILED_CFG" "${_files[@]}" 2>&1)"; then
+				printf 'CFG RELOAD %s\n' "$_changed" >&"$out_fd"
+			else
+				printf 'CFG ERROR %s (%s)\n' "$_changed" "${_err//$'\n'/; }" >&"$out_fd"
+			fi
+		else
+			if _err="$(yaml_lint "${_files[@]}" "$_changed" 2>&1)"; then
+				printf 'CFG VALIDATED %s\n' "$_changed" >&"$out_fd"
+			else
+				printf 'CFG ERROR %s (%s)\n' "$_changed" "${_err//$'\n'/; }" >&"$out_fd"
+			fi
+		fi
+	done < <(exec inotifywait -m -q --format '%w%f' -e close_write,moved_to,create "$@" 2>/dev/null)
+}
+
+_fob_feeder_host() {
+	trap 'exit 0' TERM INT
+	local out_fd="$1" port="$2" line=""
+	while IFS= read -r line; do
+		printf 'HOST %s\n' "$line" >&"$out_fd"
+	done < <(exec stdbuf -o0 oscdump "osc.tcp://:$port" 2>/dev/null)
+}
+
+_fob_feeder_ctrl() {
+	trap 'exit 0' TERM INT
+	local out_fd="$1" ctrl_name="$2" was_connected=0 port_addr="" line=""
+	while true; do
+		port_addr="$(aseqdump -l 2>/dev/null | awk -v name="$ctrl_name" '$0 ~ name {print $1; exit}')"
+		if [[ -z "$port_addr" ]]; then
+			if (( was_connected != -1 )); then
+				printf 'CTRL DISCONNECTED\n' >&"$out_fd"
+				was_connected=-1
+			fi
+			sleep 1
+			continue
+		fi
+
+		if (( was_connected != 1 )); then
+			printf 'CTRL CONNECTED %s\n' "$port_addr" >&"$out_fd"
+			was_connected=1
+		fi
+
+		while IFS= read -r line; do
+			printf 'CTRL %s\n' "$line" >&"$out_fd"
+		done < <(exec stdbuf -o0 aseqdump -p "$port_addr" 2>/dev/null)
+
+		if (( was_connected == 1 )); then
+			printf 'CTRL DISCONNECTED\n' >&"$out_fd"
+			was_connected=0
+		fi
+		sleep 1
+	done
+}
+
+_fob_feeder_power() {
+	trap 'exit 0' TERM INT
+	local out_fd="$1" line=""
+	while IFS= read -r line; do
+		case "$line" in
+			*"PrepareForSleep (true,)"*)  printf 'POWER SUSPEND\n' >&"$out_fd" ;;
+			*"PrepareForSleep (false,)"*) printf 'POWER RESUME\n' >&"$out_fd" ;;
+		esac
+	done < <(exec gdbus monitor --system --dest org.freedesktop.login1 --object-path /org/freedesktop/login1 2>/dev/null)
+}
+
+# fob feeders: tick, cmd, cfg, host, ctrl:
+export -f _fob_feeder_tick _fob_feeder_cmd _fob_feeder_cfg _fob_feeder_host _fob_feeder_ctrl
+
+# fob power (suspend/resume) feeder:
+export -f _fob_feeder_power _fob_resolve_cfg_files
+export FOB_COMPILED_CFG LIBSH_HOME LIBSH_PATH
+
+# Low-frequency health timer TICK event generator for Carla connect/disconnect detection
+_start_tick_feeder() {
+	local out_fd="$1"
+	(
+		exec {lock_fd}<&-
+		bash -c '_fob_feeder_tick "$@"' "fob:tick" "$CARLA_HEALTH_INTERVAL" "$out_fd"
+	) 2>/dev/null &
+	tick_feeder_pid=$!
+}
+
+# Event-driven CLI command event stream listener (from zudio) - $FOB_CMD_FIFO
+_start_cmd_feeder() {
+	local out_fd="$1"
+	(
+		exec {lock_fd}<&-
+		bash -c '_fob_feeder_cmd "$@"' "fob:cmd" "$out_fd" "$FOB_CMD_FIFO"
+	) 2>/dev/null &
+	cmd_feeder_pid=$!
+}
+
 # Run inotifywait -m (persistent monitor mode) on the resolved real paths of
 # all active config files (and ~/.config/fob/) in a single continuous kernel
 # watch so it never exits and re-arms between saves of any config file.
@@ -710,51 +840,43 @@ _start_cfg_feeder() {
 	fi
 	local _cfg_dir="${XDG_CONFIG_HOME:-$HOME/.config}/fob"
 	mkdir -p -- "$_cfg_dir"
+	local -a _files=() _watch_dirs=("$_cfg_dir/")
+	_fob_resolve_cfg_files _files
+	local _f="" _real="" _dir=""
+	for _f in "${_files[@]}"; do
+		[[ -e "$_f" ]] || continue
+		_real="$(readlink -f -- "$_f" 2>/dev/null || printf '%s' "$_f")"
+		_dir="${_real%/*}/"
+		[[ " ${_watch_dirs[*]} " == *" $_dir "* ]] || _watch_dirs+=("$_dir")
+	done
 	(
-		trap 'exit 0' TERM INT
 		exec {lock_fd}<&-
-		local -a _files=() _watch_dirs=("$_cfg_dir/")
-		_fob_resolve_cfg_files _files
-		local _f="" _real="" _dir=""
-		for _f in "${_files[@]}"; do
-			[[ -e "$_f" ]] || continue
-			_real="$(readlink -f -- "$_f" 2>/dev/null || printf '%s' "$_f")"
-			_dir="${_real%/*}/"
-			[[ " ${_watch_dirs[*]} " == *" $_dir "* ]] || _watch_dirs+=("$_dir")
-		done
-
-		local _err="" _ev="" _changed=""
-		while IFS= read -r _ev; do
-			[[ "$_ev" == *.yml || "$_ev" == *.yaml ]] || continue
-			_changed="$_ev"
-			while IFS= read -r -t 0.05 _ev; do
-				[[ "$_ev" == *.yml || "$_ev" == *.yaml ]] && _changed="$_ev"
-			done
-
-			_fob_resolve_cfg_files _files
-			local _is_active=0 _af=""
-			for _af in "${_files[@]}"; do
-				[[ "$(readlink -f -- "$_af" 2>/dev/null || printf '%s' "$_af")" == "$_changed" ]] && _is_active=1
-			done
-
-			if (( _is_active )); then
-				if _err="$(yaml_compile "$FOB_COMPILED_CFG" "${_files[@]}" 2>&1)"; then
-					printf 'CFG RELOAD %s\n' "$_changed" >&"$out_fd"
-				else
-					printf 'CFG ERROR %s (%s)\n' "$_changed" "${_err//$'\n'/; }" >&"$out_fd"
-				fi
-			else
-				if _err="$(yaml_lint "${_files[@]}" "$_changed" 2>&1)"; then
-					printf 'CFG VALIDATED %s\n' "$_changed" >&"$out_fd"
-				else
-					printf 'CFG ERROR %s (%s)\n' "$_changed" "${_err//$'\n'/; }" >&"$out_fd"
-				fi
-			fi
-		done < <(exec inotifywait -m -q --format '%w%f' -e close_write,moved_to,create "${_watch_dirs[@]}" 2>/dev/null)
+		bash -c '_fob_feeder_cfg "$@"' "fob:cfg" "$out_fd" "${_watch_dirs[@]}"
 	) 2>/dev/null &
 	cfg_feeder_pid=$!
 }
 
+# Host/rack/plugin (carla) events feeder
+_start_host_feeder() {
+	local out_fd="$1"
+	(
+		exec {lock_fd}<&-
+		bash -c '_fob_feeder_host "$@"' "fob:host" "$out_fd" "$LISTENER_PORT"
+	) 2>/dev/null &
+	host_feeder_pid=$!
+}
+
+# Controller surface events feeder
+_start_ctrl_feeder() {
+	local out_fd="$1"
+	(
+		exec {lock_fd}<&-
+		bash -c '_fob_feeder_ctrl "$@"' "fob:ctrl" "$out_fd" "$CTRL_PORT"
+	) 2>/dev/null &
+	ctrl_feeder_pid=$!
+}
+
+# OS suspend/resume events feeder
 _start_power_feeder() {
 	local out_fd="$1"
 	if ! command -v gdbus >/dev/null 2>&1; then
@@ -763,15 +885,7 @@ _start_power_feeder() {
 	fi
 	(
 		exec {lock_fd}<&-
-		exec -a "fob:power" bash -c '
-			trap "exit 0" TERM INT
-			while IFS= read -r line; do
-				case "$line" in
-					*"PrepareForSleep (true,)"*)  printf "POWER SUSPEND\n" >&"$1" ;;
-					*"PrepareForSleep (false,)"*) printf "POWER RESUME\n" >&"$1" ;;
-				esac
-			done < <(exec gdbus monitor --system --dest org.freedesktop.login1 --object-path /org/freedesktop/login1 2>/dev/null)
-		' "fob:power" "$out_fd"
+		bash -c '_fob_feeder_power "$@"' "fob:power" "$out_fd"
 	) 2>/dev/null &
 	power_feeder_pid=$!
 }
@@ -783,64 +897,11 @@ _start_out_worker() {
 	worker_py="$(libsh locate audio/fob-out.py)" || msg_fatal "Missing outbound worker script:" "audio/fob-out.py"
 	(
 		exec {lock_fd}<&- # close lock_fd, so only fob PID holds the flock
-		exec -a "fob:out" python3 -u "$worker_py" <&"$in_fd"
+		exec python3 -u "$worker_py" "fob:out" <&"$in_fd"
 	) &
 	out_worker_pid=$!
 }
 
-# Producer 1: Event-driven Carla host event OSC stream listener
-_start_host_feeder() {
-	local out_fd="$1"
-	(
-		exec {lock_fd}<&-
-		exec -a "fob:host" bash -c '
-			trap "exit 0" TERM INT
-			while IFS= read -r line; do
-				printf "HOST %s\n" "$line" >&"$1"
-			done < <(exec stdbuf -o0 oscdump "osc.tcp://:$2" 2>/dev/null)
-		' "fob:host" "$out_fd" "$LISTENER_PORT"
-	) 2>/dev/null &
-	host_feeder_pid=$!
-}
-
-# Producer 2: Event-driven FaderPort controller ctrl event MIDI stream listener, with USB hotplug recovery
-_start_ctrl_feeder() {
-	local out_fd="$1"
-	(
-		exec {lock_fd}<&-
-		exec -a "fob:ctrl" bash -c '
-			trap "exit 0" TERM INT
-			was_connected=0
-			while true; do
-				port_addr="$(aseqdump -l 2>/dev/null | awk -v name="$2" '\''$0 ~ name {print $1; exit}'\'')"
-				if [[ -z "$port_addr" ]]; then
-					if (( was_connected != -1 )); then
-						printf "CTRL DISCONNECTED\n" >&"$1"
-						was_connected=-1
-					fi
-					sleep 1
-					continue
-				fi
-
-				if (( was_connected != 1 )); then
-					printf "CTRL CONNECTED %s\n" "$port_addr" >&"$1"
-					was_connected=1
-				fi
-
-				while IFS= read -r line; do
-					printf "CTRL %s\n" "$line" >&"$1"
-				done < <(exec stdbuf -o0 aseqdump -p "$port_addr" 2>/dev/null)
-
-				if (( was_connected == 1 )); then
-					printf "CTRL DISCONNECTED\n" >&"$1"
-					was_connected=0
-				fi
-				sleep 1
-			done
-		' "fob:ctrl" "$out_fd" "$CTRL_PORT"
-	) 2>/dev/null &
-	ctrl_feeder_pid=$!
-}
 
 # Feeders block in kernel with 0% CPU until an event (MIDI, OSC, CTRL etc)
 # arrives or USB unplugs etc.
@@ -848,34 +909,6 @@ _start_ctrl_feeder() {
 # unsubscribed comes from the FaderPort's own client ID ($port_id),
 # aseqdump must break and reconnect even if FaderPort is still
 # visible in aseqdump -l
-
-# Producer 3: Low-frequency health timer TICK event generator for Carla connect/disconnect detection
-_start_tick_feeder() {
-	local out_fd="$1"
-	(
-		exec {lock_fd}<&-
-		exec -a "fob:tick" bash -c 'trap "exit 0" TERM INT; while sleep "$1"; do printf "TICK check\n" >&"$2"; done' \
-			"fob:tick" "$CARLA_HEALTH_INTERVAL" "$out_fd"
-	) 2>/dev/null &
-	tick_feeder_pid=$!
-}
-
-# Producer 4: Event-driven CLI command event stream listener (from zudio) - $FOB_CMD_FIFO
-_start_cmd_feeder() {
-	local out_fd="$1"
-	(
-		exec {lock_fd}<&-
-		exec -a "fob:cmd" bash -c '
-			trap "exit 0" TERM INT
-			while true; do
-				while IFS= read -r line; do
-					[[ -n "$line" ]] && printf "CMD %s\n" "$line" >&"$1"
-				done < "$2"
-			done
-		' "fob:cmd" "$out_fd" "$FOB_CMD_FIFO"
-	) 2>/dev/null &
-	cmd_feeder_pid=$!
-}
 
 # Sync physical surface faders and LEDs from canonical STATE without writing to host
 _fob_sync_surfaces() {
