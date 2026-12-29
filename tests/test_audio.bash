@@ -89,7 +89,7 @@ test_yaml_compiler() {
 	local compiled="$TMP_SANDBOX/config.compiled.bash"
 	yaml_load "$compiled" "$types" "$defaults" "$example"
 	assert_eq "yaml: YAML 1.1 'off' normalized to string" "off" "${CFG_SETTINGS[unassigned_button_led]}"
-	assert_eq "yaml: curve min/max inherited into shadow" "carla|Stereo Balance Control|param:0|vol.db_trim|-20.0|20.0|midi_cc|16|8|" "${CFG_SHADOW_BY_PARAM[master.vol:sbc_trim]}"
+	assert_eq "yaml: curve min/max inherited into shadow" "carla|Stereo Balance Control|param:0|vol.db_trim|-20.0|20.0|midi_cc|7|8|" "${CFG_SHADOW_BY_PARAM[master.vol:sbc_trim]}"
 
 	# Invalid config must fail schema validation
 	local bad_yml="$TMP_SANDBOX/bad.yml"

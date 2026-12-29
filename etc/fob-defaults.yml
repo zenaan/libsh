@@ -1,103 +1,89 @@
 # SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
+#
+# Layer 1: Default Hardware, Host Targets, Logical Parameters, and Surface Bindings.
+# Users override only the specific settings, targets, params, or bindings they want
+# in `${XDG_CONFIG_HOME:-$HOME/.config}/fob/config.yml` (keyed merging preserves everything else).
 
-# Unified Audio Control Bridge Configuration - System Defaults
-# Merged after etc/fob-types.yml and overridden by ~/.config/fob/config.yml.
-# Rule: Where a setting is repeated, the latter definition overrides the former.
-
-version: 1
-
-# ---------------------------------------------------------------------------
-# 1. Global Daemon & Persistence Settings
-# ---------------------------------------------------------------------------
 settings:
-  # Flush policy for runtime tmpfs state ($XDG_RUNTIME_DIR/$USER-fob/state.env):
-  #   discrete - flush immediately on discrete events (buttons/CLI) and on
-  #              touch-release for continuous controls (default)
-  #   always   - flush on every sample (useful for debugging)
-  #   exit     - flush only when fob exits cleanly
-  state_flush: discrete
-
-  # Copy tmpfs state to ~/.local/state/fob/state.env on clean exit so levels
-  # survive reboots (true | false)
+  state_flush: discrete            # discrete | always | exit
   persist_across_reboots: false
+  unassigned_button_led: "off"     # "off" | "momentary" (toggle disallowed)
+  sync_on_connect: host            # host | state | prompt
 
-  # Default LED behavior for unassigned surface buttons ("off" | "momentary"; toggle disallowed)
-  unassigned_button_led: "off"
-
-  # Health check timer interval in seconds (used for host/surface link checks)
-  health_interval: 2
-
-# ---------------------------------------------------------------------------
-# 2. Control Surfaces (Default Surface Templates)
-# ---------------------------------------------------------------------------
 surfaces:
   fp1:
-    driver: faderport_v1          # Matches lib/audio/ctrl/<driver>.bash
-    enabled: true
-    alsa_name: "FaderPort"        # Human-readable ALSA client name
-    hw_id: "usb-PreSonus_FaderPort-00"
+    driver: faderport_v1
+    hw_id: "0"
+    alsa_name: "FaderPort"
     usb_vid_pid: "194f:0201"
-    layer_select_buttons: [btn_user, btn_punch, btn_shift, btn_rew, btn_ffwd]
-    options:
-      fader_resolution: 10bit     # 10bit (Native Mode) | 7bit
 
-# ---------------------------------------------------------------------------
-# 3. Audio Hosts & System Backends
-# ---------------------------------------------------------------------------
 hosts:
   carla:
-    driver: carla_osc             # Matches lib/audio/host/<driver>.bash
-    enabled: true
+    driver: carla_osc
     osc_url: "osc.tcp://127.0.0.1:22752"
     listener_port: 9752
-    midi_in_port: "Carla:events-in"
+    midi_in_port: "Carla"
 
-  pipewire:
-    driver: pipewire_cli
-    enabled: true
+# Reusable host endpoints referenced by `params.*.shadow` or `params.*.shadows`
+targets:
+  host_vol:
+    host: carla
+    plugin: "Stereo Balance Control"
+    target: host.volume
+    curve: vol.linear_carla
+    out_transport: midi_cc
+    midi_ch: 7
+    midi_cc: 7
 
-# ---------------------------------------------------------------------------
-# 4. Logical Parameters (Virtual States & Host Target Shadowing)
-# ---------------------------------------------------------------------------
-# Canonical values live in [0..1000000] micro-units; curves are defined in fob-types.yml.
+  sbc_trim:
+    host: carla
+    plugin: "Stereo Balance Control"
+    target: "param:0"
+    curve: vol.db_trim
+    out_transport: midi_cc
+    midi_ch: 7
+    midi_cc: 8
+
+  sbc_pan:
+    host: carla
+    plugin: "Stereo Balance Control"
+    target: "param:3"
+    curve: pan.bipolar
+    out_transport: midi_cc
+    midi_ch: 7
+    midi_cc: 10
+
+  comp1_bypass:
+    host: carla
+    plugin: "LSP Compressor Stereo"
+    target: "param:4"
+    invert: true
+    out_transport: midi_cc
+    midi_ch: 7
+    midi_cc: 17
+
+  abx_channel:
+    host: carla
+    plugin: "LSP A.B Tester x4 Stereo"
+    target: "param:3"
+    out_transport: midi_cc
+    midi_ch: 7
+    midi_cc: 16
+
 params:
   master.vol:
-    domain: range
-    default: 784000               # ~0.0 dB / 100 CC
-    max_norm: 1000000             # Optional safety ceiling (e.g., 787401 for 100/127)
-    active_shadow: host_vol
-    shadows:
-      host_vol:
-        host: carla
-        plugin: "Stereo Balance Control"
-        target: host.volume       # Carla wrapper output volume (0.0 .. 1.27)
-        curve: vol.linear_carla
-        out_transport: midi_cc
-        midi_ch: 16               # Dedicated channel avoids Carla's default CC 1 broadcast
-        midi_cc: 7
-      sbc_trim:
-        host: carla
-        plugin: "Stereo Balance Control"
-        target: "param:0"         # LSP Stereo Balance Control Trim (-20 .. +20 dB)
-        curve: vol.db_trim
-        out_transport: midi_cc
-        midi_ch: 16
-        midi_cc: 8
+    _description: "Primary output level (cycles live between Carla host volume and SBC trim)"
+    shadows: [host_vol, sbc_trim]
+    default: host_vol
 
   master.pan:
-    domain: range
-    default: 500000               # Center (0.5)
-    shadow:
-      host: carla
-      plugin: "Stereo Balance Control"
-      target: "param:3"           # LSP Balance parameter (-1.0 .. +1.0)
-      curve: pan.bipolar
-      out_transport: midi_cc
-      midi_ch: 16
-      midi_cc: 10
+    _description: "Stereo balance / pan control"
+    shadow: sbc_pan
+    default: 500000
 
   master.mute:
+    _description: "PipeWire default sink mute"
     domain: bool
     default: 0
     shadow:
@@ -105,45 +91,33 @@ params:
       target: default_sink_mute
 
   fx.comp1:
+    _description: "Compressor 1 active state"
     domain: bool
     default: 1
-    shadow:
-      host: carla
-      plugin: "LSP Compressor Stereo"
-      target: "param:4"           # Bypass/Active parameter
-      invert: true                # 1 = active in fob, 0 = bypassed in plugin
-      out_transport: midi_cc
-      midi_ch: 16
-      midi_cc: 20
+    shadow: comp1_bypass
 
   routing.abx:
-    _description: "A/B speaker/output selector; set 'values' to any subset of plugin channels (e.g. [1, 2] or [0, 3, 4])"
+    _description: "A/B speaker selector; set 'values' to any channel subset (e.g. [1, 2] or [0, 3, 4])"
     domain: enum_set
-    values: [1, 2]                 # Any subset of channel indices (0=Mute, 1..4 on x4, 1..8 on x8)
-    min: 0                         # Underlying plugin parameter minimum (0 = Mute)
-    max: 4                         # Underlying plugin parameter maximum (4 on x4, 8 on x8)
+    values: [1, 2]
+    min: 0
+    max: 4
     default: 1
-#    domain: enum_range
-#    min: 0
-#    max: 4
-#    default: 2
-    shadow:
-      host: carla
-      plugin: "LSP A.B Tester x4 Stereo"
-      target: "param:3"
-      out_transport: midi_cc
-      midi_ch: 16
-      midi_cc: 21
+    shadow: abx_channel
 
-  # Stateless media/system actions (no persistent state, fire-and-forget)
-  media.play_pause: { domain: action, cmd: "playerctl play-pause" }
-  media.stop:       { domain: action, cmd: "playerctl stop" }
-  media.prev:       { domain: action, cmd: "playerctl previous" }
-  media.next:       { domain: action, cmd: "playerctl next" }
+  media.play_pause:
+    domain: trigger
+    cmd: "playerctl play-pause"
+  media.stop:
+    domain: trigger
+    cmd: "playerctl stop"
+  media.prev:
+    domain: trigger
+    cmd: "playerctl previous"
+  media.next:
+    domain: trigger
+    cmd: "playerctl next"
 
-# ---------------------------------------------------------------------------
-# 5. Bindings (Surface Controls -> Logical Parameters)
-# ---------------------------------------------------------------------------
 bindings:
   - { surface: fp1, layer: 0, control: fader,       param: master.vol,       mode: direct }
   - { surface: fp1, layer: 0, control: fader_touch, param: master.vol,       mode: hold }
@@ -156,3 +130,5 @@ bindings:
   - { surface: fp1, layer: 0, control: btn_stop,    param: media.stop,       mode: trigger }
   - { surface: fp1, layer: 0, control: btn_prev,    param: media.prev,       mode: trigger }
   - { surface: fp1, layer: 0, control: btn_next,    param: media.next,       mode: trigger }
+  - { surface: fp1,           control: btn_shift,   mode: layer_shift, target_layer: 1 }
+  - { surface: fp1, combo: [btn_shift, btn_output], action: "shadow_cycle master.vol" }
