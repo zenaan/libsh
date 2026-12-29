@@ -161,6 +161,34 @@ test_faderport_driver() {
 	_sent_midi=()
 	ctrl_fp_feedback "fp1" "fader" 1000000
 	assert_eq "fp1: large jump emits midpoint + target two-pulse drive" "MockFP1|B0 00 03 B0 20 74 B0 00 07 B0 20 68" "${_sent_midi[0]}"
+
+	# Simulated system suspend & resume
+	_fp_touched["fp1"]=1
+	_sent_midi=()
+	ctrl_fp_suspend "fp1"
+	assert_eq "fp1: suspend clears touched latch" "0" "${_fp_touched[fp1]}"
+	assert_eq "fp1: suspend resets LED cache" "0" "${_fp_led_cache[fp1:22]}"
+	assert_eq "fp1: suspend sends 24-LED off sequence" "1" "$(( ${#_sent_midi[@]} == 1 ))"
+
+	# Resume when device was unplugged during sleep (mock aseqdump returning empty)
+	aseqdump() { return 0; }
+	_sent_midi=()
+	ctrl_fp_resume "fp1" >/dev/null 2>&1
+	assert_eq "fp1: resume skips init when port unplugged" "0" "${#_sent_midi[@]}"
+
+	# Resume when device is still attached (mock aseqdump listing MockFP1)
+	aseqdump() { printf ' 24:0    MockFP1                 MockFP1 MIDI 1\n'; }
+	_sent_midi=()
+	ctrl_fp_resume "fp1"
+	local _got_wake=0
+	[[ "${_sent_midi[0]:-}" == "MockFP1|"* && "${_sent_midi[0]:-}" == *"F0 00 01 06 02 01 01 F7"* ]] && _got_wake=1
+	assert_eq "fp1: resume re-initializes Native Mode when attached" "1" "$_got_wake"
+
+	# LEDs can re-light cleanly after resume without cache suppression
+	_sent_midi=()
+	ctrl_fp_feedback "fp1" "btn_output" 1000000
+	assert_eq "fp1: LEDs re-light cleanly after resume" "MockFP1|A0 11 01" "${_sent_midi[0]}"
+	unset -f aseqdump
 }
 
 # ---------------------------------------------------------------------------

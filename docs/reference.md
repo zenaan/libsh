@@ -291,6 +291,8 @@ Contains zero host (Carla/PipeWire) coupling and zero state persistence policy.
 * [ctrl_fp_keepalive_usb_out](#ctrl-fp-keepalive-usb-out)
 * [ctrl_fp_init](#ctrl-fp-init)
 * [ctrl_fp_reset](#ctrl-fp-reset)
+* [ctrl_fp_suspend](#ctrl-fp-suspend)
+* [ctrl_fp_resume](#ctrl-fp-resume)
 * [ctrl_fp_set_led_note](#ctrl-fp-set-led-note)
 * [ctrl_fp_norm_to_fader_hex](#ctrl-fp-norm-to-fader-hex)
 * [ctrl_fp_feedback](#ctrl-fp-feedback)
@@ -399,6 +401,36 @@ Reset ephemeral hardware latches (`_fp_touched`, `_fp_msb`, `_fp_hui_warned`) on
 ##### Exit codes
 
 * **0**: Always succeeds.
+
+<a id="ctrl-fp-suspend"></a>
+
+#### ctrl_fp_suspend
+
+Put <dev_id> into low-power/dark state prior to system suspend.
+Note: PreSonus FaderPort Classic V1 lacks a dedicated SysEx sleep command, so
+suspend clears all 24 LEDs and invalidates `_fp_led_cache` for clean resume.
+
+##### Arguments
+
+* **$1** (string): Surface instance ID (e.g. `fp1`).
+
+##### Exit codes
+
+* **0**: Always succeeds.
+
+<a id="ctrl-fp-resume"></a>
+
+#### ctrl_fp_resume
+
+Re-initialize <dev_id> after system resume if the hardware is still attached.
+
+##### Arguments
+
+* **$1** (string): Surface instance ID (e.g. `fp1`).
+
+##### Exit codes
+
+* **0**: Surface awake and Native Mode re-initialized (or cleanly skipped if unplugged).
 
 <a id="ctrl-fp-set-led-note"></a>
 

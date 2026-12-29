@@ -199,6 +199,49 @@ ctrl_fp_reset() {
 	fi
 }
 
+# @description Put <dev_id> into low-power/dark state prior to system suspend.
+#   Note: PreSonus FaderPort Classic V1 lacks a dedicated SysEx sleep command, so
+#   suspend clears all 24 LEDs and invalidates `_fp_led_cache` for clean resume.
+#
+# @arg $1 string Surface instance ID (e.g. `fp1`).
+# @exitcode 0 Always succeeds.
+ctrl_fp_suspend() {
+	local dev_id="$1"
+	local port="${_fp_port[$dev_id]:-}"
+	[[ -n "$port" ]] || return 0
+
+	_fp_midi_send "$port" \
+		"A0 00 00 A0 01 00 A0 02 00 A0 03 00 A0 04 00 A0 05 00 A0 06 00 A0 07 00 \
+		 A0 08 00 A0 09 00 A0 0A 00 A0 0B 00 A0 0C 00 A0 0D 00 A0 0E 00 A0 0F 00 \
+		 A0 10 00 A0 11 00 A0 12 00 A0 13 00 A0 14 00 A0 15 00 A0 16 00 A0 17 00" 2>/dev/null || true
+
+	local n=0
+	for n in {0..23}; do
+		_fp_led_cache["${dev_id}:${n}"]=0
+	done
+	_fp_touched["$dev_id"]=0
+	_fp_msb["$dev_id"]=0
+	return 0
+}
+
+# @description Re-initialize <dev_id> after system resume if the hardware is still attached.
+#
+# @arg $1 string Surface instance ID (e.g. `fp1`).
+# @exitcode 0 Surface awake and Native Mode re-initialized (or cleanly skipped if unplugged).
+ctrl_fp_resume() {
+	local dev_id="$1"
+	local port="${_fp_port[$dev_id]:-}"
+	[[ -n "$port" ]] || return 0
+
+	# Check whether the ALSA port is still attached after wake-up
+	if ! aseqdump -l 2>/dev/null | grep -Fq "$port"; then
+		msg_warn "Surface ($dev_id) not attached on resume:" "'$port' (waiting for reconnect...)"
+		return 0
+	fi
+
+	ctrl_fp_init "$dev_id"
+}
+
 # @description Set a raw FaderPort note LED (`0..23`) with per-bank bit-order reversal and duplicate-write suppression.
 #
 # @arg $1 string Surface instance ID (e.g. `fp1`).

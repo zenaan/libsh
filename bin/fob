@@ -113,6 +113,7 @@ ctrl_feeder_pid=""
 tick_feeder_pid=""
 cmd_feeder_pid=""
 cfg_feeder_pid=""
+power_feeder_pid=""
 lock_fd=""
 
 declare -gA STATE=()
@@ -313,7 +314,7 @@ _cleanup_fob() {
 	fi
 
 	local pid=""
-	for pid in "${cfg_feeder_pid:-}" "${cmd_feeder_pid:-}" "${tick_feeder_pid:-}" "${ctrl_feeder_pid:-}" "${host_feeder_pid:-}"; do
+	for pid in "${cfg_feeder_pid:-}" "${cmd_feeder_pid:-}" "${tick_feeder_pid:-}" "${ctrl_feeder_pid:-}" "${host_feeder_pid:-}" "${power_feeder_pid:-}"; do
 		if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
 			disown "$pid" 2>/dev/null || true
 			pkill -TERM -P "$pid" 2>/dev/null || true
@@ -727,6 +728,27 @@ _start_cfg_feeder() {
 	cfg_feeder_pid=$!
 }
 
+_start_power_feeder() {
+	local out_fd="$1"
+	if ! command -v gdbus >/dev/null 2>&1; then
+		(( ${DEBUG:-0} > 0 )) && msg_debug "Power monitor disabled:" "'gdbus' not found"
+		return 0
+	fi
+	(
+		exec {lock_fd}<&-
+		exec -a "fob:power" bash -c '
+			trap "exit 0" TERM INT
+			while IFS= read -r line; do
+				case "$line" in
+					*"PrepareForSleep (true,)"*)  printf "POWER SUSPEND\n" >&"$1" ;;
+					*"PrepareForSleep (false,)"*) printf "POWER RESUME\n" >&"$1" ;;
+				esac
+			done < <(exec gdbus monitor --system --dest org.freedesktop.login1 --object-path /org/freedesktop/login1 2>/dev/null)
+		' "fob:power" "$out_fd"
+	) 2>/dev/null &
+	power_feeder_pid=$!
+}
+
 # Outbound Worker: Persistent ALSA-sequencer events + OSC socket events sender, eliminating per-event process-spawn jitter (~2–15 ms -> ~0.15 ms)
 _start_out_worker() {
 	local in_fd="$1"
@@ -734,7 +756,7 @@ _start_out_worker() {
 	worker_py="$(libsh locate audio/fob-out.py)" || msg_fatal "Missing outbound worker script:" "audio/fob-out.py"
 	(
 		exec {lock_fd}<&- # close lock_fd, so only fob PID holds the flock
-		exec -a "fob:_OUT" python3 -u "$worker_py" <&"$in_fd"
+		exec -a "fob:out" python3 -u "$worker_py" <&"$in_fd"
 	) &
 	out_worker_pid=$!
 }
@@ -911,6 +933,8 @@ main() {
 	local tag="" payload=""
 	while IFS=' ' read -r tag payload <&"$mux_fd"; do
 		case "$tag" in
+			TICK)  _sync_carla_links ;;
+			TIMER) surface_on_timer "$payload" ;;
 			CTRL)  handle_ctrl_event "$payload" || true ;;
 			HOST)  handle_host_event "$payload" ;;
 			CMD)   handle_cmd_event "$payload" ;;
@@ -923,8 +947,18 @@ main() {
 					msg_error "Config reload failed:" "${payload#ERROR }"
 				fi
 				;;
-			TIMER) surface_on_timer "$payload" ;;
-			TICK)  _sync_carla_links ;;
+			POWER)
+				if [[ "$payload" == "SUSPEND" ]]; then
+					msg_info "System suspending:" "putting control surfaces to sleep"
+					ctrl_fp_suspend "fp1"
+				elif [[ "$payload" == "RESUME" ]]; then
+					msg_info "System resumed:" "waking control surfaces"
+					sleep 0.5
+					if ctrl_fp_resume "fp1"; then
+						_fob_sync_surfaces
+					fi
+				fi
+				;;
 		esac
 	done
 }
