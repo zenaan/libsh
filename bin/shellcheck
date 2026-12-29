@@ -32,6 +32,10 @@ set -euo pipefail
 
 # Locate real shellcheck binary (skipping this wrapper)
 _self="$(command readlink -f -- "${BASH_SOURCE[0]}")"
+if [[ -r "${_self%/*}/_shellcheck_helpers.bash" ]]; then
+	# shellcheck source=bin/_shellcheck_helpers.bash
+	. "${_self%/*}/_shellcheck_helpers.bash"
+fi
 LIBSH_HOME="${LIBSH_HOME:-${_self%/*/*}}"
 LIBSH_PATH="${LIBSH_PATH:-$LIBSH_HOME/lib}"
 
@@ -44,6 +48,8 @@ while IFS= read -r _cand; do
 	fi
 done < <(type -ap shellcheck 2>/dev/null)
 
+unset _self
+
 if [[ -z "$REAL_SC" ]]; then
 	printf 'Error: real shellcheck binary not found in PATH\n' >&2
 	exit 127
@@ -51,16 +57,34 @@ fi
 
 # Parse wrapper-specific flags while preserving all native shellcheck flags
 keep_shadow=0
+shadow_dir=""
+prepare_only=0
 sc_args=()
 targets=()
 end_of_opts=0
 quiet_info=0
+
+_default_sc_jobs=$(( $(nproc 2>/dev/null || printf '4') / 2 ))
+(( _default_sc_jobs < 1 )) && _default_sc_jobs=1
+sc_jobs="${LIBSH_JOBS:-$_default_sc_jobs}"
+is_json_fmt=0
 
 while (( $# > 0 )); do
 	if (( end_of_opts )); then
 		targets+=("$1")
 	else
 		case "$1" in
+			--shadow-dir)
+				shadow_dir="${2:-}"
+				shift
+				;;
+			--prepare-only)
+				prepare_only=1
+				;;
+			-j|--jobs)
+				sc_jobs="${2:-$_default_sc_jobs}"
+				shift
+				;;
 			-K|--keep-shadow-dir)
 				keep_shadow=1
 				;;
@@ -71,11 +95,13 @@ while (( $# > 0 )); do
 			-f|--format)
 				sc_args+=("$1" "${2:-}")
 				[[ "${2:-}" != "tty" ]] && quiet_info=1
+				[[ "${2:-}" == json* ]] && is_json_fmt=1
 				shift
 				;;
 			--format=*)
 				sc_args+=("$1")
 				[[ "${1#--format=}" != "tty" ]] && quiet_info=1
+				[[ "${1#--format=}" == json* ]] && is_json_fmt=1
 				;;
 			-e|-i|-o|-P|-s|-S|--exclude|--include|--enable|--source-path|--shell|--severity)
 				sc_args+=("$1" "${2:-}")
@@ -118,12 +144,18 @@ fi
 #      preserving exact line numbers for all ShellCheck diagnostics.
 #   4. Places target files at `$SHADOW_DIR/<rel_to_LIBSH_HOME>` (skipping any file
 #      already populated under `$SHADOW_DIR/lib/`), yielding one clean tree.
-SHADOW_DIR="$(mktemp -d "${TMPDIR:-/tmp}/libsh-sc.XXXXXX")"
-if (( ! keep_shadow )); then
-	trap 'rm -rf -- "$SHADOW_DIR"' EXIT
+#
+# When --shadow-dir <dir> is supplied, reuse that directory and leave cleanup to the caller (bin/check-libsh). When --prepare-only is set, exit 0 right after populating the shadow tree.
+#
+if [[ -n "$shadow_dir" ]]; then
+	SHADOW_DIR="$shadow_dir"
+	mkdir -p -- "$SHADOW_DIR"
+else
+	SHADOW_DIR="$(mktemp -d "${TMPDIR:-/tmp}/libsh-sc.XXXXXX")"
+	if (( ! keep_shadow )); then
+		trap 'rm -rf -- "$SHADOW_DIR"' EXIT
+	fi
 fi
-
-mkdir -p "$SHADOW_DIR/lib"
 
 # Ensure relative bootstrap `. "${_self%/*}/../libsh.bash"` resolves inside SHADOW_DIR
 if [[ -r "$LIBSH_HOME/libsh.bash" ]]; then
@@ -132,6 +164,10 @@ fi
 if [[ -r "$LIBSH_HOME/tests/_test_helpers.bash" ]]; then
 	mkdir -p "$SHADOW_DIR/tests"
 	cp -p -- "$LIBSH_HOME/tests/_test_helpers.bash" "$SHADOW_DIR/tests/_test_helpers.bash"
+fi
+if [[ -r "$LIBSH_HOME/bin/_shellcheck_helpers.bash" ]]; then
+	mkdir -p "$SHADOW_DIR/bin"
+	cp -p -- "$LIBSH_HOME/bin/_shellcheck_helpers.bash" "$SHADOW_DIR/bin/_shellcheck_helpers.bash"
 fi
 
 IFS=':' read -ra _lib_dirs <<< "$LIBSH_PATH"
@@ -283,6 +319,11 @@ if (( ! quiet_info && ! has_stdin )); then
 		"$lib_count" "$LIBSH_PATH" "$SHADOW_DIR" >&2
 fi
 
+if (( prepare_only )); then
+	exit 0
+fi
+[[ -n "$shadow_dir" ]] && sc_jobs=1
+
 unset CDPATH
 builtin cd -P "$SHADOW_DIR" >/dev/null
 rel_mapped=()
@@ -294,12 +335,53 @@ for m in "${mapped_targets[@]}"; do
 	fi
 done
 
+rc=0
+total_targets=${#rel_mapped[@]}
 if (( has_stdin )); then
-	rewrite_stream "" | "$REAL_SC" -x -s bash -P "$SHADOW_DIR:$SHADOW_DIR/lib" "${sc_args[@]}" "${rel_mapped[@]}"
-	rc=$?
+	rewrite_stream "" | "$REAL_SC" -x -s bash -P "$SHADOW_DIR:$SHADOW_DIR/lib" "${sc_args[@]}" "${rel_mapped[@]}" || rc=$?
+elif (( sc_jobs <= 1 || is_json_fmt || total_targets <= 2 )); then
+	"$REAL_SC" -x -s bash -P "$SHADOW_DIR:$SHADOW_DIR/lib" "${sc_args[@]}" "${rel_mapped[@]}" || rc=$?
 else
-	"$REAL_SC" -x -s bash -P "$SHADOW_DIR:$SHADOW_DIR/lib" "${sc_args[@]}" "${rel_mapped[@]}"
-	rc=$?
+	(( sc_jobs > total_targets )) && sc_jobs=$total_targets
+	declare -A sc_pid_to_w=()
+	declare -a sc_worker_files=()
+	for (( w = 0; w < sc_jobs; w++ )); do
+		slice=()
+		for (( i = w; i < total_targets; i += sc_jobs )); do
+			slice+=("${rel_mapped[$i]}")
+		done
+		sc_worker_files[w]="${slice[*]}"
+		(
+			"$REAL_SC" -x -s bash -P "$SHADOW_DIR:$SHADOW_DIR/lib" "${sc_args[@]}" "${slice[@]}"
+		) >"$SHADOW_DIR/.sc_worker_${w}.out" 2>&1 &
+		sc_pid_to_w[$!]="$w"
+	done
+
+	sc_active=${#sc_pid_to_w[@]}
+	while (( sc_active > 0 )); do
+		done_pid=""
+		w_rc=0
+		if wait -n -p done_pid 2>/dev/null; then
+			w_rc=0
+		else
+			w_rc=$?
+		fi
+
+		if [[ -n "$done_pid" && -v sc_pid_to_w["$done_pid"] ]]; then
+			w="${sc_pid_to_w[$done_pid]}"
+			unset 'sc_pid_to_w[$done_pid]'
+			sc_active=$(( sc_active - 1 ))
+			if (( w_rc != 0 )); then
+				rc=1
+			fi
+			if (( ! quiet_info )); then
+				printf 'INFO:  ShellCheck worker %d complete (%s)\n' "$(( w + 1 ))" "${sc_worker_files[$w]}" >&2
+			fi
+			if [[ -s "$SHADOW_DIR/.sc_worker_${w}.out" ]]; then
+				cat -- "$SHADOW_DIR/.sc_worker_${w}.out"
+			fi
+		fi
+	done
 fi
 
 if (( keep_shadow )); then

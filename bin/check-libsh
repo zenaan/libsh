@@ -64,11 +64,20 @@ unset LIBSH_HOME LIBSH_PATH  # this script applies only to its own repo
 _self="${BASH_SOURCE[0]}"
 [[ -L "$_self" ]] && _self="$(command readlink -f -- "$_self")"
 [[ "$_self" != */* ]] && _self="./$_self"
-. "${_self%/*}/../libsh.bash" && unset _self
+. "${_self%/*}/../libsh.bash"
+if [[ -r "${_self%/*}/_shellcheck_helpers.bash" ]]; then
+	# shellcheck source=bin/_shellcheck_helpers.bash
+	. "${_self%/*}/_shellcheck_helpers.bash"
+fi
+unset _self
 
 : "${DEBUG:=0}"
 : "${VERBOSE:=0}"
 : "${MSG_QUIET:=0}"
+
+: "${LIBSH_JOBS:=$(( $(nproc 2>/dev/null || printf 4) / 2 ))}"
+(( LIBSH_JOBS = LIBSH_JOBS < 1 ? 1 : LIBSH_JOBS ))
+export LIBSH_JOBS
 
 libsh source core/msg core/trap vcs/ignore
 
@@ -182,79 +191,6 @@ FAST_EOF
 
 	if (( failed > 0 )); then
 		msg_fatal "$failed of ${#suites[@]} test suite(s)" "failed"
-	fi
-}
-
-run_shellcheck() {
-	local strict="${1:-0}" root_dir="${2:-$LIBSH_HOME}"
-	shift 2 || true
-
-	if ! command -v shellcheck >/dev/null 2>&1; then
-		if (( strict )); then
-			msg_fatal "shellcheck not installed" "required in --strict mode"
-		fi
-		msg_warn "shellcheck not installed" "skipping static lint step"
-		return 0
-	fi
-
-	local -a sc_opts=()
-	while (( $# > 0 )); do
-		case "$1" in
-			--) shift; break ;;
-			-*) sc_opts+=("$1"); shift ;;
-			*)  break ;;
-		esac
-	done
-
-	# Canonicalise targets so -path '*/bin/*', '*/tests/*', '*/etc/*' always match
-	local -a scan_targets=()
-	local raw="" resolved=""
-	if (( $# == 0 )); then
-		scan_targets=("$root_dir")
-	else
-		local missing=0
-		for raw in "$@"; do
-			if [[ ! -e "$raw" ]]; then
-				msg_error "Path not found:" "$raw"
-				missing=1
-				continue
-			fi
-			resolved="$(command readlink -f -- "$raw")"
-			scan_targets+=("$resolved")
-		done
-		(( missing )) && return 1
-	fi
-
-	local -a files=()
-	mapfile -d '' -t files < <(
-		command find "${scan_targets[@]}" \
-			\( -name '.git' -o -name 'old' \) -prune -o \
-			-type f \
-			! \( -name '*.yml' -o -name '*.yaml' -o -name '*.py' -o -name '*.md' -o -name '*.json' \) \
-			\( \
-				-name '*.bash' -o \
-				-name '*.sh' -o \
-				-path '*/etc/*' -o \
-				\( \( -path '*/bin/*' -o -path '*/tests/*' \) -perm /111 \) \
-			\) -print0 | LC_ALL=C command sort -z | vcs_filter_ignored "$LIBSH_HOME" "$root_dir"
-	)
-
-	if (( ${#files[@]} == 0 )); then
-		msg_info "No shell scripts found in" "${scan_targets[*]}"
-		return 0
-	fi
-
-	# Ensure bin/shellcheck builds its shadow tree from root_dir (staged index or working tree)
-	local target_lib_path="$LIBSH_PATH"
-	if [[ "$root_dir" != "$LIBSH_HOME" ]]; then
-		target_lib_path="${LIBSH_PATH//"$LIBSH_HOME"/"$root_dir"}"
-	fi
-
-	msg_info "Running ShellCheck on" "${#files[@]} files..."
-	if env LIBSH_HOME="$root_dir" LIBSH_PATH="$target_lib_path" "$LIBSH_HOME/bin/shellcheck" "${sc_opts[@]}" "${files[@]}"; then
-		msg_info "ShellCheck passed" "(0 warnings)"
-	else
-		msg_fatal "ShellCheck reported issues" "fix warnings above"
 	fi
 }
 
@@ -469,11 +405,106 @@ _cleanup_index_tmp() {
 	[[ -n "${_INDEX_TMP:-}" && -d "$_INDEX_TMP" ]] && rm -rf -- "$_INDEX_TMP"
 }
 
+run_shellcheck() {
+	local strict="${1:-0}" root_dir="${2:-$LIBSH_HOME}"
+	shift 2 || true
+
+	if ! command -v shellcheck >/dev/null 2>&1; then
+		if (( strict )); then
+			msg_fatal "shellcheck not installed" "required in --strict mode"
+		fi
+		msg_warn "shellcheck not installed" "skipping static lint step"
+		return 0
+	fi
+
+	local -a sc_opts=()
+	while (( $# > 0 )); do
+		case "$1" in
+			--) shift; break ;;
+			-*) sc_opts+=("$1"); shift ;;
+			*)  break ;;
+		esac
+	done
+
+	local -a sc_files=()
+	collect_shellcheck_files sc_files "$root_dir" "$@" || return 1
+	if (( ${#sc_files[@]} == 0 )); then
+		msg_info "No shell scripts found" ""
+		return 0
+	fi
+
+	local target_lib_path="$LIBSH_PATH"
+	[[ "$root_dir" != "$LIBSH_HOME" ]] && target_lib_path="${LIBSH_PATH//"$LIBSH_HOME"/"$root_dir"}"
+
+	local sc_tmp=""
+	sc_tmp="$(mktemp -d "${XDG_RUNTIME_DIR:-/dev/shm}/${USER}-check-sc.XXXXXX")"
+	local sc_shadow="$sc_tmp/sc_shadow"
+
+	msg_info "Running ShellCheck on" "${#sc_files[@]} files..."
+	env LIBSH_HOME="$root_dir" LIBSH_PATH="$target_lib_path" \
+		"$LIBSH_HOME/bin/shellcheck" --shadow-dir "$sc_shadow" --prepare-only "${sc_opts[@]}" "${sc_files[@]}"
+
+	local n_sc=${#sc_files[@]}
+	local _target_batches=$(( $(nproc 2>/dev/null || printf 4) / 2 ))
+	(( _target_batches < 4 && n_sc >= 8 )) && _target_batches=4
+	(( _target_batches < 1 )) && _target_batches=1
+	#_target_batches=1 # for timing testing, force set max target batches here
+	local n_batches=$(( n_sc < _target_batches ? n_sc : _target_batches ))
+
+	local -A pid_to_b=()
+	local -a batch_labels=()
+	local active=0 next_b=0 failures=0 done_pid="" rc=0 b=0 i=0
+
+	while (( next_b < n_batches || active > 0 )); do
+		while (( next_b < n_batches && active < LIBSH_JOBS )); do
+			local -a slice=()
+			local _bfiles=""
+			for (( i = next_b; i < n_sc; i += n_batches )); do
+				slice+=("${sc_files[$i]}")
+				_bfiles+=" ${sc_files[$i]#"$root_dir"/}"
+			done
+			batch_labels[next_b]="lint:$(( next_b + 1 ))/${n_batches} (${_bfiles# })"
+			(
+				env LIBSH_HOME="$root_dir" LIBSH_PATH="$target_lib_path" \
+					"$LIBSH_HOME/bin/shellcheck" --shadow-dir "$sc_shadow" -j 1 "${sc_opts[@]}" "${slice[@]}"
+			) >"$sc_tmp/batch_${next_b}.log" 2>&1 &
+			pid_to_b[$!]="$next_b"
+			next_b=$(( next_b + 1 ))
+			active=$(( active + 1 ))
+		done
+
+		done_pid=""
+		if wait -n -p done_pid 2>/dev/null; then
+			rc=0
+		else
+			rc=$?
+		fi
+
+		if [[ -n "$done_pid" && -v pid_to_b["$done_pid"] ]]; then
+			b="${pid_to_b[$done_pid]}"
+			unset 'pid_to_b[$done_pid]'
+			active=$(( active - 1 ))
+			if (( rc == 0 )); then
+				msg_info "[PASS]" "${batch_labels[$b]}"
+			else
+				msg_error "[FAIL]" "${batch_labels[$b]} (exit $rc)"
+				[[ -s "$sc_tmp/batch_${b}.log" ]] && cat -- "$sc_tmp/batch_${b}.log" >&2
+				failures=$(( failures + 1 ))
+			fi
+		fi
+	done
+
+	rm -rf -- "$sc_tmp"
+	if (( failures == 0 )); then
+		msg_info "ShellCheck passed" "(0 warnings)"
+	else
+		msg_fatal "ShellCheck reported issues" "fix warnings above"
+	fi
+}
+
 main() {
 	local mode=""
 	local strict=0 staged=0 skip_reuse=0 fast=0
-	local jobs=$(( $(nproc 2>/dev/null || printf 4) / 2 ))
-	(( jobs < 1 ? 1 : jobs ))
 	local -a sc_opts=()
 	local -a targets=()
 
@@ -491,8 +522,8 @@ main() {
 
 			-j|--jobs)
 				[[ -z "${2:-}" || "$2" =~ [^0-9] ]] && msg_fatal "$1 requires a positive integer argument"
-				jobs=$(( 10#$2 ))
-				(( jobs < 1 ? 1 : jobs ))
+				LIBSH_JOBS=$(( 10#$2 ))
+				(( LIBSH_JOBS = LIBSH_JOBS < 1 ? 1 : LIBSH_JOBS ))
 				shift 2
 				;;
 
@@ -604,7 +635,6 @@ main() {
 					y|yes) run_docs_first=1 ;;
 				esac
 			fi
-
 			if (( run_docs_first )); then
 				check_docs "$strict" "$check_root"
 			fi
@@ -612,6 +642,17 @@ main() {
 			local job_tmp=""
 			job_tmp="$(mktemp -d "${XDG_RUNTIME_DIR:-/dev/shm}/${USER}-check-libsh.XXXXXX")"
 			local -a job_names=() job_cmds=()
+
+			if (( ! staged || ${#targets[@]} > 0 )); then
+				local _sc_cmd=""
+				_sc_cmd="run_shellcheck $(printf '%q' "$strict") $(printf '%q' "$check_root")"
+				local _arg=""
+				for _arg in "${sc_opts[@]}"; do _sc_cmd+=" $(printf '%q' "$_arg")"; done
+				_sc_cmd+=" --"
+				for _arg in "${targets[@]}"; do _sc_cmd+=" $(printf '%q' "$_arg")"; done
+				job_names+=("lint")
+				job_cmds+=("$_sc_cmd")
+			fi
 
 			if [[ -r "$check_root/lib/core/yaml-compile.py" ]]; then
 				job_names+=("yaml-lint")
@@ -625,17 +666,6 @@ main() {
 
 			job_names+=("versions")
 			job_cmds+=("check_versions $(printf '%q' "$check_root") && check_libsh_env_version $(printf '%q' "$check_root")")
-
-			if (( ! staged || ${#targets[@]} > 0 )); then
-				local _sc_cmd=""
-				_sc_cmd="run_shellcheck $(printf '%q' "$strict") $(printf '%q' "$check_root")"
-				local _arg=""
-				for _arg in "${sc_opts[@]}"; do _sc_cmd+=" $(printf '%q' "$_arg")"; done
-				_sc_cmd+=" --"
-				for _arg in "${targets[@]}"; do _sc_cmd+=" $(printf '%q' "$_arg")"; done
-				job_names+=("lint")
-				job_cmds+=("$_sc_cmd")
-			fi
 
 			if (( ! skip_reuse )); then
 				job_names+=("reuse")
@@ -658,13 +688,13 @@ main() {
 			fi
 
 			local total=${#job_names[@]}
-			msg_info "Running $total check job(s)" "across $jobs worker(s)..."
+			msg_info "Running $total check job(s)" "across $LIBSH_JOBS worker(s)..."
 
 			local -A pid_to_idx=()
 			local active=0 next_idx=0 failures=0 done_pid="" rc=0 idx=0
 
 			while (( next_idx < total || active > 0 )); do
-				while (( next_idx < total && active < jobs )); do
+				while (( next_idx < total && active < LIBSH_JOBS )); do
 					(
 						eval "${job_cmds[$next_idx]}"
 					) >"$job_tmp/job_${next_idx}.log" 2>&1 &
@@ -685,7 +715,13 @@ main() {
 					active=$(( active - 1 ))
 					if (( rc == 0 )); then
 						msg_info "[PASS]" "${job_names[$idx]}"
-						[[ -s "$job_tmp/job_${idx}.log" ]] && cat -- "$job_tmp/job_${idx}.log"
+						if [[ -s "$job_tmp/job_${idx}.log" ]]; then
+							if (( VERBOSE )); then
+								cat -- "$job_tmp/job_${idx}.log"
+							elif [[ "${job_names[$idx]}" == test* ]]; then
+								grep -E 'Summary:|Fast summary:' "$job_tmp/job_${idx}.log" || true
+							fi
+						fi
 					else
 						msg_error "[FAIL]" "${job_names[$idx]} (exit $rc)"
 						[[ -s "$job_tmp/job_${idx}.log" ]] && cat -- "$job_tmp/job_${idx}.log" >&2
