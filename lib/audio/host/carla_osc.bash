@@ -230,3 +230,117 @@ host_carla_send_cc() {
 	printf -v _val_hex '%02X' "$_cc"
 	_carla_midi_dispatch "$_h_port" "$_h_mch_hex $_h_cc_hex $_val_hex"
 }
+
+# @description Probe a running Carla OSC server for live plugin slots, parameter values, and MIDI CC/Channel mappings.
+#
+# @arg $1 string Carla OSC URL (e.g. `osc.tcp://127.0.0.1:22752`).
+# @stdout Tab-separated lines (`PLUGIN`, `PARAM`, `MIDI`).
+# @exitcode 0 Carla responded cleanly.
+# @exitcode 1 Connection failed or Carla is not running.
+host_carla_probe_live() {
+	local osc_url="${1:-osc.tcp://127.0.0.1:22752}"
+
+	python3 - "$osc_url" <<'PY'
+import select, socket, struct, sys, time
+from urllib.parse import urlparse
+
+u = urlparse(sys.argv[1])
+host = u.hostname or "127.0.0.1"
+port = u.port or 22752
+
+def osc_pad(b):
+    return b + (b"\x00" * (4 - (len(b) % 4)))
+
+def pack_osc(path, types="", *args):
+    pkt = osc_pad(path.encode()) + osc_pad(("," + types).encode())
+    for t, a in zip(types, args):
+        if t == "s":
+            pkt += osc_pad(str(a).encode())
+        elif t == "i":
+            pkt += struct.pack(">i", int(a))
+    return struct.pack(">I", len(pkt)) + pkt
+
+def read_osc_str(buf, off):
+    end = buf.find(b"\x00", off)
+    if end < 0:
+        return "", len(buf)
+    s = buf[off:end].decode("utf-8", errors="replace")
+    nxt = (end + 4) & ~3
+    return s, nxt
+
+def parse_osc_msg(pkt):
+    path, off = read_osc_str(pkt, 0)
+    tags, off = read_osc_str(pkt, off)
+    vals = []
+    for t in tags.lstrip(","):
+        if t == "i":
+            vals.append(struct.unpack(">i", pkt[off:off+4])[0]); off += 4
+        elif t == "f":
+            vals.append(struct.unpack(">f", pkt[off:off+4])[0]); off += 4
+        elif t == "s":
+            s, off = read_osc_str(pkt, off)
+            vals.append(s)
+    return path, vals
+
+try:
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(4)
+    srv.setblocking(False)
+    lport = srv.getsockname()[1]
+    lurl = f"osc.tcp://127.0.0.1:{lport}/"
+
+    conns = []
+    bufs = {}
+    packets = []
+
+    with socket.create_connection((host, port), timeout=1.0) as cli:
+        cli.sendall(pack_osc("/register", "s", lurl))
+        deadline = time.monotonic() + 0.35
+        while time.monotonic() < deadline:
+            rlist = [srv] + conns
+            r, _, _ = select.select(rlist, [], [], 0.05)
+            for s in r:
+                if s is srv:
+                    c, _ = srv.accept()
+                    c.setblocking(False)
+                    conns.append(c)
+                    bufs[c] = b""
+                else:
+                    chunk = s.recv(4096)
+                    if not chunk:
+                        conns.remove(s)
+                        s.close()
+                        continue
+                    bufs[s] += chunk
+                    while len(bufs[s]) >= 4:
+                        plen = struct.unpack(">I", bufs[s][:4])[0]
+                        if len(bufs[s]) < 4 + plen:
+                            break
+                        packets.append(bufs[s][4:4+plen])
+                        bufs[s] = bufs[s][4+plen:]
+        cli.sendall(pack_osc("/unregister", "s", lurl))
+
+    for c in conns:
+        c.close()
+    srv.close()
+
+    for pkt in packets:
+        path, vals = parse_osc_msg(pkt)
+        if path != "/carla/cb" or len(vals) < 7:
+            continue
+        op, p1, p2, p3, p4, valf, sval = vals[:7]
+        if op == 1:
+            print(f"PLUGIN\t{p1}\t{sval}")
+        elif op == 5:
+            print(f"PARAM\t{p1}\t{p2}\t{valf:.6f}")
+        elif op == 7:
+            print(f"MIDI_CC\t{p1}\t{p2}\t{p3}")
+        elif op == 8:
+            print(f"MIDI_CH\t{p1}\t{p2}\t{p3 + 1 if p3 >= 0 else -1}")
+except OSError as exc:
+    print(f"WARN: Could not connect to Carla at {sys.argv[1]}: {exc}", file=sys.stderr)
+    sys.exit(1)
+PY
+}

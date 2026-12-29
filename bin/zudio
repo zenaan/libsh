@@ -406,46 +406,59 @@ _zudio_inspect_or_send() {
 
 _zudio_cmd_host_inspect() {
 	_zudio_ensure_cfg
+	libsh source audio/host/carla_osc
 	local _osc_url="${1:-${CFG_FLAT[hosts.carla.osc_url]:-osc.tcp://127.0.0.1:22752}}"
 	msg_info "Probing Carla OSC endpoint:" "$_osc_url"
 
-	python3 - "$_osc_url" <<'PY'
-import socket, struct, sys, time
-from urllib.parse import urlparse
+	local _probe_out=""
+	_probe_out="$(host_carla_probe_live "$_osc_url")" || return 1
+	msg_info "Carla OSC status:" "CONNECTED ($_osc_url)"
 
-u = urlparse(sys.argv[1])
-host = u.hostname or "127.0.0.1"
-port = u.port or 22752
+	declare -A _slot_name=()
+	declare -A _live_val=()
+	declare -A _live_cc=()
+	declare -A _live_ch=()
 
-def osc_pad(b):
-    return b + (b"\x00" * (4 - (len(b) % 4)))
+	local _kind="" _f1="" _f2="" _f3=""
+	while IFS=$'\t' read -r _kind _f1 _f2 _f3; do
+		[[ -n "$_kind" ]] || continue
+		case "$_kind" in
+			PLUGIN)  _slot_name["$_f1"]="$_f2" ;;
+			PARAM)   _live_val["${_f1}:${_f2}"]="$_f3" ;;
+			MIDI_CC) _live_cc["${_f1}:${_f2}"]="$_f3" ;;
+			MIDI_CH) _live_ch["${_f1}:${_f2}"]="$_f3" ;;
+		esac
+	done <<< "$_probe_out"
 
-def pack_osc(path, types="", *args):
-    pkt = osc_pad(path.encode()) + osc_pad(("," + types).encode())
-    for t, a in zip(types, args):
-        if t == "s":
-            pkt += osc_pad(str(a).encode())
-        elif t == "i":
-            pkt += struct.pack(">i", int(a))
-    return struct.pack(">I", len(pkt)) + pkt
+	if (( ${#_slot_name[@]} > 0 )); then
+		msg_text ""
+		msg_text "Live Carla Plugins:"
+		local _sid=""
+		for _sid in $(printf '%s\n' "${!_slot_name[@]}" | LC_ALL=C sort -n); do
+			printf '  [%s] %s\n' "$_sid" "${_slot_name[$_sid]}"
+		done
+	fi
 
-try:
-    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    srv.bind(("127.0.0.1", 0))
-    srv.listen(1)
-    lport = srv.getsockname()[1]
-    lurl = f"osc.tcp://127.0.0.1:{lport}/"
-
-    with socket.create_connection((host, port), timeout=1.0) as cli:
-        cli.sendall(pack_osc("/register", "s", lurl))
-        time.sleep(0.25)
-        cli.sendall(pack_osc("/unregister", "s", lurl))
-    srv.close()
-    print(f"OK: Carla responded at {sys.argv[1]} (handshake verified)")
-except OSError as exc:
-    print(f"WARN: Could not connect to Carla at {sys.argv[1]}: {exc}", file=sys.stderr)
-    sys.exit(1)
-PY
+	# Audit configured targets for duplicate MIDI (ch, cc) collisions
+	msg_text ""
+	msg_text "Configured Host Targets & MIDI CC Audit:"
+	declare -A _cc_owners=()
+	local _pkey="" _srow="" _host="" _plug="" _targ="" _curve="" _min="" _max="" _xport="" _mch="" _mcc="" _inv=""
+	for _pkey in $(printf '%s\n' "${!CFG_SHADOW_BY_PARAM[@]}" | LC_ALL=C sort); do
+		[[ "$_pkey" == *:* ]] || continue
+		IFS='|' read -r _host _plug _targ _curve _min _max _xport _mch _mcc _inv <<< "${CFG_SHADOW_BY_PARAM[$_pkey]}"
+		[[ "$_host" == "carla" ]] || continue
+		printf '  %-24s -> %-26s %-12s (%s ch=%s cc=%s)\n' \
+			"$_pkey" "$_plug" "$_targ" "${_xport:-osc}" "${_mch:--}" "${_mcc:--}"
+		if [[ "$_xport" == "midi_cc" && -n "$_mch" && -n "$_mcc" ]]; then
+			local _cc_key="ch${_mch}:cc${_mcc}"
+			if [[ -n "${_cc_owners[$_cc_key]:-}" ]]; then
+				msg_warn "MIDI CC collision detected:" "$_cc_key is bound to both ${_cc_owners[$_cc_key]} and $_pkey"
+			else
+				_cc_owners["$_cc_key"]="$_pkey"
+			fi
+		fi
+	done
 }
 
 main() {

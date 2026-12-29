@@ -594,6 +594,7 @@ Default inbound host parameter callback (overridden by daemon router).
 * [host_carla_init](#host-carla-init)
 * [host_carla_parse](#host-carla-parse)
 * [host_carla_send_cc](#host-carla-send-cc)
+* [host_carla_probe_live](#host-carla-probe-live)
 
 <a id="fob-on-host-event"></a>
 
@@ -655,6 +656,25 @@ Parse one inbound oscdump line for <host_id> and dispatch normalized events.
 #### host_carla_send_cc
 
 Send a canonical [0..1000000] value to a Carla MIDI-mapped control as 7-bit CC.
+
+<a id="host-carla-probe-live"></a>
+
+#### host_carla_probe_live
+
+Probe a running Carla OSC server for live plugin slots, parameter values, and MIDI CC/Channel mappings.
+
+##### Arguments
+
+* **$1** (string): Carla OSC URL (e.g. `osc.tcp://127.0.0.1:22752`).
+
+##### Exit codes
+
+* **0**: Carla responded cleanly.
+* **1**: Connection failed or Carla is not running.
+
+##### Output on stdout
+
+* Tab-separated lines (`PLUGIN`, `PARAM`, `MIDI`).
 
 ---
 

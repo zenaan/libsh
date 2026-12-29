@@ -257,6 +257,71 @@ EOF
 	host_carla_parse "carla" '0.0 /carla/cb iiiiffs 5 1 3 0 0 -0.250000 ""'
 	assert_eq "carla: op=5 p1=-4 mapped to host.volume" "carla|Stereo Balance Control|host.volume|0.635000" "${_host_events[0]}"
 	assert_eq "carla: op=5 p1=3 mapped to param:3" "carla|Stereo Balance Control|param:3|-0.250000" "${_host_events[1]}"
+
+	# Live OSC probe against an ephemeral mock Carla TCP server
+	local probe_port_file="$TMP_SANDBOX/mock_carla.port"
+	python3 - "$probe_port_file" <<'PY' &
+import socket, struct, sys, time
+
+def osc_pad(b):
+    return b + (b"\x00" * (4 - (len(b) % 4)))
+
+def pack_cb(op, p1, p2, p3, p4, valf, sval):
+    pkt = osc_pad(b"/carla/cb") + osc_pad(b",iiiiffs")
+    pkt += struct.pack(">iiiiif", op, p1, p2, p3, p4, valf)
+    pkt += osc_pad(sval.encode())
+    return struct.pack(">I", len(pkt)) + pkt
+
+def read_osc_str(buf, off):
+    end = buf.find(b"\x00", off)
+    if end < 0:
+        return "", len(buf)
+    return buf[off:end].decode("utf-8", errors="replace"), (end + 4) & ~3
+
+srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+srv.bind(("127.0.0.1", 0))
+srv.listen(1)
+with open(sys.argv[1], "w", encoding="utf-8") as fh:
+    fh.write(str(srv.getsockname()[1]))
+
+conn, _ = srv.accept()
+data = conn.recv(1024)
+if len(data) > 4:
+    pkt = data[4:]
+    _, off = read_osc_str(pkt, 0)
+    _, off = read_osc_str(pkt, off)
+    lurl, _ = read_osc_str(pkt, off)
+    lport = int(lurl.rstrip("/").split(":")[-1])
+    with socket.create_connection(("127.0.0.1", lport), timeout=1.0) as cb:
+        cb.sendall(pack_cb(1, 0, 0, 0, 0, 0.0, "Stereo Balance Control"))
+        cb.sendall(pack_cb(5, 0, -4, 0, 0, 0.784000, ""))
+        cb.sendall(pack_cb(7, 0, 0, 8, 0, 0.0, ""))
+        cb.sendall(pack_cb(8, 0, 0, 6, 0, 0.0, ""))
+time.sleep(0.1)
+conn.close()
+srv.close()
+PY
+	local mock_srv_pid=$!
+	local _w=0
+	while (( _w < 40 )) && [[ ! -s "$probe_port_file" ]]; do
+		sleep 0.02
+		(( ++_w ))
+	done
+
+	local mock_port=""
+	mock_port="$(<"$probe_port_file")"
+	local probe_out=""
+	probe_out="$(host_carla_probe_live "osc.tcp://127.0.0.1:${mock_port}")"
+	wait "$mock_srv_pid" 2>/dev/null || true
+
+	local _got_plugin=0 _got_param=0 _got_midi=0
+	[[ "$probe_out" == *$'PLUGIN\t0\tStereo Balance Control'* ]] && _got_plugin=1
+	[[ "$probe_out" == *$'PARAM\t0\t-4\t0.784000'* ]] && _got_param=1
+	[[ "$probe_out" == *$'MIDI_CC\t0\t0\t8'* && "$probe_out" == *$'MIDI_CH\t0\t0\t7'* ]] && _got_midi=1
+
+	assert_eq "carla probe: discovers live plugin slot & name" "1" "$_got_plugin"
+	assert_eq "carla probe: discovers live parameter float value" "1" "$_got_param"
+	assert_eq "carla probe: discovers live MIDI CC and 1-based channel" "1" "$_got_midi"
 }
 
 # ---------------------------------------------------------------------------
