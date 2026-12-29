@@ -307,6 +307,6 @@ Pure CLI command emitter, interactive daemon launcher, and config/host inspector
 
 Dispatches commands to a running `fob` bridge daemon over `$FOB_CMD_FIFO`,
 inspects live tmpfs state (`$STATE_DIR/state.env`) and three-tier compiled
-YAML configs (`list`, `tree`, `dump`, `lint`), probes live Carla OSC
+YAML configs (`list`/`ls`, `tree`, `dump`, `lint`), probes live Carla OSC
 plugin/CC mappings, and offers numbered interactive startup choices when
 `fob` is not running.

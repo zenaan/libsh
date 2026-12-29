@@ -9,7 +9,7 @@
 #
 #   Dispatches commands to a running `fob` bridge daemon over `$FOB_CMD_FIFO`,
 #   inspects live tmpfs state (`$STATE_DIR/state.env`) and three-tier compiled
-#   YAML configs (`list`, `tree`, `dump`, `lint`), probes live Carla OSC
+#   YAML configs (`list`/`ls`, `tree`, `dump`, `lint`), probes live Carla OSC
 #   plugin/CC mappings, and offers numbered interactive startup choices when
 #   `fob` is not running.
 
@@ -33,7 +33,7 @@ unset _self
 libsh source core/msg core/yaml audio/scale
 
 readonly APP_NAME="${0##*/}"
-readonly ZUDIO_VERSION="0.2.0"
+readonly ZUDIO_VERSION="0.3.0"
 readonly DISCOVERABILITY_QUOTE="Opacity is the enemy of discoverability, self-help and efficiency."
 
 STATE_DIR="${XDG_RUNTIME_DIR:-/dev/shm}/${USER}-fob"
@@ -41,6 +41,9 @@ FOB_CMD_FIFO="${FOB_CMD_FIFO:-${STATE_DIR}/cmd.fifo}"
 FOB_LOCK_FILE="${FOB_LOCK_FILE:-${STATE_DIR}/fob.lock}"
 FOB_STATE_FILE="${FOB_STATE_FILE:-${STATE_DIR}/state.env}"
 FOB_COMPILED_CFG="${FOB_COMPILED_CFG:-${STATE_DIR}/config.compiled.bash}"
+
+OPT_VERBOSE=0
+OPT_HUMAN=0
 
 _zudio_resolve_cfg_files() {
 	local -n _audio_zudio_resolve_cfg_files_out="$1"
@@ -59,11 +62,19 @@ _zudio_ensure_cfg() {
 	yaml_load "$FOB_COMPILED_CFG" "${_files[@]}"
 }
 
+_zudio_load_state() {
+	declare -gA STATE=()
+	declare -gA ACTIVE_SHADOW=()
+	if [[ -r "$FOB_STATE_FILE" ]]; then
+		# shellcheck source=/dev/null
+		. "$FOB_STATE_FILE"
+	fi
+}
+
 _zudio_fob_running() {
 	[[ -p "$FOB_CMD_FIFO" && -e "$FOB_LOCK_FILE" ]] && ! flock -n "$FOB_LOCK_FILE" true 2>/dev/null
 }
 
-# Interactive numbered launcher when fob is not running
 _zudio_prompt_start_fob() {
 	local _fob_bin=""
 	_fob_bin="$(command -v fob 2>/dev/null || printf '%s' "${0%/*}/fob")"
@@ -125,30 +136,37 @@ _zudio_usage() {
 	msg_text "$APP_NAME $ZUDIO_VERSION (LibSH $LIBSH_VERSION)"
 	msg_text "\"$DISCOVERABILITY_QUOTE\""
 	msg_text ""
-	msg_usage "Usage:" "$APP_NAME" "<command> [args...]"
+	msg_usage "Usage:" "$APP_NAME" "[options] <command> [args...]"
 	msg_text ""
-	msg_text "Daemon Control Commands (sent to running fob via $FOB_CMD_FIFO):"
-	msg_text "  shadow_cycle <param>        Cycle active host shadow (e.g. master.vol: host_vol <-> sbc_trim)"
-	msg_text "  volume <0..127>             Set master volume CC"
-	msg_text "  pan <left|right|center|0..127>  Adjust stereo balance/pan"
-	msg_text "  mute <on|off|toggle>        Control master mute"
-	msg_text "  channel <0..4|toggle>       Select LSP A/B Tester channel"
-	msg_text "  compressor1 <on|off|toggle> Toggle Compressor 1"
-	msg_text "  sink <device_name>          Switch PipeWire hardware output sink"
+	msg_text "Global Options (position-independent):"
+	msg_text "  -v, --verbose               Show descriptions, ranges, and full parameter details"
+	msg_text "  -h, --human-readable        Format bindings and values in human-readable form"
+	msg_text "  -q, --quiet                 Suppress informational banners"
+	msg_text "  --help                      Display this help message"
+	msg_text ""
+	msg_text "Daemon Control Commands (run with no value to inspect current state & valid range):"
+	msg_text "  shadow_cycle [param]        Cycle active host shadow (e.g. master.vol: host_vol <-> sbc_trim)"
+	msg_text "  volume [0..127]             Get or set master volume CC"
+	msg_text "  pan [left|right|center|0..127]  Get or set stereo balance/pan"
+	msg_text "  mute [on|off|toggle]        Get or set master mute"
+	msg_text "  channel [0..4|toggle]       Get or set LSP A/B Tester channel"
+	msg_text "  compressor1 [on|off|toggle] Get or set Compressor 1 state"
+	msg_text "  sink [device_name]          List or switch PipeWire hardware output sink"
 	msg_text "  quit                        Ask running fob daemon to exit cleanly"
 	msg_text ""
 	msg_text "Introspection & Diagnostics (works offline or live):"
-	msg_text "  status                      Show live fob daemon state, active shadows, and config paths"
-	msg_text "  list <section>              List entries in: types | curves | modes | surfaces | hosts | params | bindings"
-	msg_text "  tree [section]              Display hierarchical tree of types, params, and bindings"
+	msg_text "  status [-v]                 Show live fob daemon state, active shadows, and config paths"
+	msg_text "  list|ls [all|<sec>...]      List: all | types | curves | modes | surfaces | hosts | params | bindings"
+	msg_text "  tree [all|<sec>...]         Display hierarchical tree of types, params, and bindings"
 	msg_text "  dump                        Print compiled Bash configuration arrays"
 	msg_text "  lint                        Validate three-tier YAML schema and types"
 	msg_text "  surface reset [dev_id]      Re-initialize FaderPort Native Mode & LEDs (default: fp1)"
-	msg_text "  host inspect [osc_url]      Probe live Carla plugins/parameters via OSC and check CC/Ch mappings"
+	msg_text "  host inspect [osc_url]      Probe live Carla plugins/parameters via OSC"
 }
 
 _zudio_cmd_status() {
 	_zudio_ensure_cfg
+	_zudio_load_state
 	local -a _files=()
 	_zudio_resolve_cfg_files _files
 
@@ -157,30 +175,62 @@ _zudio_cmd_status() {
 	else
 		msg_warn "Daemon:" "STOPPED"
 	fi
-
 	msg_info "Config stack:" "${_files[*]}"
-
-	declare -A STATE=() ACTIVE_SHADOW=()
-	if [[ -r "$FOB_STATE_FILE" ]]; then
-		# shellcheck source=/dev/null
-		. "$FOB_STATE_FILE"
-	fi
 
 	msg_text ""
 	msg_text "Logical Parameter State ($FOB_STATE_FILE):"
-	local _p="" _sh=""
+	local _p="" _sh="" _norm="" _dom="" _pmin="" _pmax="" _cc=0 _idx=0
 	for _p in $(printf '%s\n' "${!CFG_PARAMS[@]}" | LC_ALL=C sort); do
 		_sh="${ACTIVE_SHADOW[$_p]:-default}"
-		printf '  %-18s norm=%-8s shadow=%s\n' "$_p" "${STATE[$_p]:-<unset>}" "$_sh"
+		_norm="${STATE[$_p]:-}"
+		IFS='|' read -r _dom _pmin _pmax _ <<< "${CFG_PARAMS[$_p]}"
+		if (( OPT_VERBOSE )); then
+			local _extra=""
+			if [[ -n "$_norm" ]]; then
+				case "$_dom" in
+					enum_range|enum_set)
+						scale_from_norm _idx enum_range "${_pmin:-0}" "${_pmax:-4}" "$_norm" || _idx=0
+						_extra="idx=$_idx range=${_pmin:-0}..${_pmax:-4}"
+						[[ -n "${CFG_FLAT[params.${_p}.values]:-}" ]] && _extra+=" set=[${CFG_FLAT[params.${_p}.values]}]"
+						;;
+					bool)
+						_extra="state=$(( _norm >= 500000 ? 1 : 0 )) (0|1)"
+						;;
+					range)
+						scale_from_norm _cc midi_7bit 0 127 "$_norm" || _cc=0
+						_extra="cc=$_cc/127"
+						;;
+				esac
+			fi
+			printf '  %-18s norm=%-8s shadow=%-10s %s\n' "$_p" "${_norm:-<unset>}" "$_sh" "$_extra"
+		else
+			printf '  %-18s norm=%-8s shadow=%s\n' "$_p" "${_norm:-<unset>}" "$_sh"
+		fi
 	done
 }
 
-_zudio_cmd_list() {
-	local _sec="${1:-}"
-	[[ -n "$_sec" ]] || msg_fatal "Usage:" "$APP_NAME list <types|curves|modes|surfaces|hosts|params|bindings>"
-	_zudio_ensure_cfg
-
+_zudio_list_one_section() {
+	local _sec="$1"
 	local _k="" _prefix="" _desc=""
+
+	if [[ "$_sec" == "bindings" ]]; then
+		local _i=0 _row=""
+		for _i in "${!CFG_BINDINGS[@]}"; do
+			_row="${CFG_BINDINGS[$_i]}"
+			if (( OPT_HUMAN )); then
+				local _bs="" _bl="" _bc="" _bco="" _bp="" _bm="" _bst="" _bv="" _bled="" _btl="" _bact="" _bcmd=""
+				IFS='|' read -r _bs _bl _bc _bco _bp _bm _bst _bv _bled _btl _bact _bcmd <<< "$_row"
+				local _trig="${_bc:-combo:[${_bco}]}"
+				local _dest="${_bp:+param=$_bp}${_bact:+action=\"$_bact\"}${_bcmd:+cmd=\"$_bcmd\"}${_btl:+target_layer=$_btl}"
+				printf '  [%d] %-10s layer=%-3s %-24s mode=%-13s %s\n' \
+					"$_i" "$_bs" "${_bl:-any}" "$_trig" "${_bm:-combo}" "$_dest"
+			else
+				printf '  [%d] %s\n' "$_i" "$_row"
+			fi
+		done
+		return 0
+	fi
+
 	case "$_sec" in
 		types)    _prefix="types." ;;
 		curves)   _prefix="types.curves." ;;
@@ -188,16 +238,7 @@ _zudio_cmd_list() {
 		surfaces) _prefix="surfaces." ;;
 		hosts)    _prefix="hosts." ;;
 		params)   _prefix="params." ;;
-		bindings)
-			local _i=0
-			for _i in "${!CFG_BINDINGS[@]}"; do
-				printf '  [%d] %s\n' "$_i" "${CFG_BINDINGS[$_i]}"
-			done
-			return 0
-			;;
-		*)
-			msg_fatal "Unknown list section:" "'$_sec'"
-			;;
+		*)        msg_fatal "Unknown list section:" "'$_sec'" ;;
 	esac
 
 	declare -A _seen=()
@@ -209,7 +250,9 @@ _zudio_cmd_list() {
 		[[ -n "${_seen[$_name]:-}" ]] && continue
 		_seen["$_name"]=1
 		_desc="${CFG_FLAT[${_prefix}${_name}._description]:-}"
-		if [[ -n "$_desc" ]]; then
+		if (( OPT_VERBOSE )) && [[ -n "$_desc" ]]; then
+			printf '  %-22s %s\n' "$_name" "$_desc"
+		elif [[ -n "$_desc" ]]; then
 			printf '  %-22s %s\n' "$_name" "$_desc"
 		else
 			printf '  %s\n' "$_name"
@@ -217,32 +260,148 @@ _zudio_cmd_list() {
 	done | LC_ALL=C sort
 }
 
-_zudio_cmd_tree() {
-	local _filter="${1:-all}"
+_zudio_cmd_list() {
 	_zudio_ensure_cfg
+	local -a _sections=("$@")
+	(( ${#_sections[@]} == 0 )) && _sections=("all")
 
-	if [[ "$_filter" == "all" || "$_filter" == "types" ]]; then
-		msg_text "types:"
-		_zudio_cmd_list types
-		msg_text "types.curves:"
-		_zudio_cmd_list curves
-		msg_text "button_modes:"
-		_zudio_cmd_list modes
-	fi
-	if [[ "$_filter" == "all" || "$_filter" == "params" ]]; then
-		msg_text "params & shadows:"
-		local _p="" _k=""
-		for _p in $(printf '%s\n' "${!CFG_PARAMS[@]}" | LC_ALL=C sort); do
-			printf '  %s (%s)\n' "$_p" "${CFG_PARAMS[$_p]}"
-			for _k in "${!CFG_SHADOW_BY_PARAM[@]}"; do
-				[[ "$_k" == "${_p}:"* ]] && printf '    -> %s = %s\n' "${_k#"${_p}":}" "${CFG_SHADOW_BY_PARAM[$_k]}"
+	local -a _expanded=()
+	local _s=""
+	for _s in "${_sections[@]}"; do
+		if [[ "$_s" == "all" ]]; then
+			_expanded+=(types curves modes surfaces hosts params bindings)
+		else
+			_expanded+=("$_s")
+		fi
+	done
+
+	for _s in "${_expanded[@]}"; do
+		if (( ${#_expanded[@]} > 1 )); then
+			msg_text "${_s}:"
+		fi
+		_zudio_list_one_section "$_s"
+	done
+}
+
+_zudio_cmd_tree() {
+	_zudio_ensure_cfg
+	local -a _targets=("$@")
+	(( ${#_targets[@]} == 0 )) && _targets=("all")
+
+	local _t=""
+	for _t in "${_targets[@]}"; do
+		if [[ "$_t" == "all" || "$_t" == "types" ]]; then
+			msg_text "types:"
+			_zudio_list_one_section types
+			msg_text "types.curves:"
+			_zudio_list_one_section curves
+			msg_text "button_modes:"
+			_zudio_list_one_section modes
+		fi
+		if [[ "$_t" == "all" || "$_t" == "params" ]]; then
+			msg_text "params & shadows:"
+			local _p="" _k=""
+			for _p in $(printf '%s\n' "${!CFG_PARAMS[@]}" | LC_ALL=C sort); do
+				printf '  %s (%s)\n' "$_p" "${CFG_PARAMS[$_p]}"
+				for _k in "${!CFG_SHADOW_BY_PARAM[@]}"; do
+					[[ "$_k" == "${_p}:"* ]] && printf '    -> %s = %s\n' "${_k#"${_p}":}" "${CFG_SHADOW_BY_PARAM[$_k]}"
+				done
 			done
-		done
-	fi
-	if [[ "$_filter" == "all" || "$_filter" == "bindings" ]]; then
-		msg_text "bindings:"
-		_zudio_cmd_list bindings
-	fi
+		fi
+		if [[ "$_t" == "all" || "$_t" == "bindings" ]]; then
+			msg_text "bindings:"
+			_zudio_list_one_section bindings
+		fi
+	done
+}
+
+_zudio_inspect_or_send() {
+	local _cmd="$1"
+	shift || true
+	_zudio_ensure_cfg
+	_zudio_load_state
+
+	case "$_cmd" in
+		shadow_cycle)
+			if (( $# == 0 )); then
+				msg_text "Shadowed parameters (usage: $APP_NAME shadow_cycle <param>):"
+				local _p="" _k=""
+				for _p in $(printf '%s\n' "${!CFG_PARAMS[@]}" | LC_ALL=C sort); do
+					local -a _sh_list=()
+					for _k in "${!CFG_SHADOW_BY_PARAM[@]}"; do
+						[[ "$_k" == "${_p}:"* ]] && _sh_list+=("${_k#"${_p}":}")
+					done
+					if (( ${#_sh_list[@]} > 1 )); then
+						printf '  %-18s active=%-10s available=[%s]\n' \
+							"$_p" "${ACTIVE_SHADOW[$_p]:-${_sh_list[0]}}" "${_sh_list[*]}"
+					fi
+				done
+				return 0
+			fi
+			;;
+		volume)
+			if (( $# == 0 )); then
+				local _cc=0
+				scale_from_norm _cc midi_7bit 0 127 "${STATE[master.vol]:-784000}" || _cc=0
+				msg_info "Volume:" "$_cc (valid range: 0..127; norm=${STATE[master.vol]:-784000})"
+				return 0
+			fi
+			if [[ "$1" =~ ^[0-9]+$ ]] && (( 10#$1 < 0 || 10#$1 > 127 )); then
+				msg_warn "Volume out of range:" "'$1' (expected 0..127)"
+				return 1
+			fi
+			;;
+		pan)
+			if (( $# == 0 )); then
+				local _cc=64
+				scale_from_norm _cc midi_7bit 0 127 "${STATE[master.pan]:-500000}" || _cc=64
+				msg_info "Pan:" "$_cc (valid: left | right | center | 0..127; 64=center)"
+				return 0
+			fi
+			if [[ "$1" =~ ^[0-9]+$ ]] && (( 10#$1 < 0 || 10#$1 > 127 )); then
+				msg_warn "Pan out of range:" "'$1' (expected 0..127, or left|right|center)"
+				return 1
+			fi
+			;;
+		mute)
+			if (( $# == 0 )); then
+				local _m=$(( ${STATE[master.mute]:-0} >= 500000 ? 1 : 0 ))
+				msg_info "Mute:" "$_m (valid: on | off | toggle | 0 | 1)"
+				return 0
+			fi
+			;;
+		channel)
+			local _pmin="${CFG_FLAT[params.routing.abx.min]:-0}"
+			local _pmax="${CFG_FLAT[params.routing.abx.max]:-4}"
+			local _pset="${CFG_FLAT[params.routing.abx.values]:-1,2}"
+			if (( $# == 0 )); then
+				local _idx=0
+				scale_from_norm _idx enum_range "$_pmin" "$_pmax" "${STATE[routing.abx]:-0}" || _idx=0
+				msg_info "ABX Channel:" "$_idx (valid range: ${_pmin}..${_pmax}; cycle set: [$_pset]; or toggle)"
+				return 0
+			fi
+			if [[ "$1" =~ ^[0-9]+$ ]] && (( 10#$1 < _pmin || 10#$1 > _pmax )); then
+				msg_warn "ABX channel out of range:" "'$1' (expected ${_pmin}..${_pmax})"
+				return 1
+			fi
+			;;
+		compressor1)
+			if (( $# == 0 )); then
+				local _c=$(( ${STATE[fx.comp1]:-1000000} >= 500000 ? 1 : 0 ))
+				msg_info "Compressor 1:" "$_c (valid: on | off | toggle | 0 | 1)"
+				return 0
+			fi
+			;;
+		sink)
+			if (( $# == 0 )); then
+				msg_text "Available PipeWire audio sinks (usage: $APP_NAME sink <name>):"
+				pactl list short sinks 2>/dev/null || wpctl status 2>/dev/null || true
+				return 0
+			fi
+			;;
+	esac
+
+	_zudio_send_cmd "$_cmd" "$@"
 }
 
 _zudio_cmd_host_inspect() {
@@ -290,29 +449,47 @@ PY
 }
 
 main() {
-	local _cmd="${1:-help}"
+	local -a _pos=()
+	local _show_help=0 _show_ver=0
+
+	# Position-independent option extraction
+	while (( $# > 0 )); do
+		case "$1" in
+			--)
+				shift
+				_pos+=("$@")
+				break
+				;;
+			-v|--verbose)        OPT_VERBOSE=1; shift ;;
+			-h|--human-readable) OPT_HUMAN=1; shift ;;
+			-q|--quiet)          export MSG_QUIET=1; shift ;;
+			-V|--version)        _show_ver=1; shift ;;
+			--help)              _show_help=1; shift ;;
+			-*)                  msg_fatal "Unknown option:" "$1 (try: $APP_NAME --help)" ;;
+			*)                   _pos+=("$1"); shift ;;
+		esac
+	done
+
+	if (( _show_ver )); then
+		printf '%s\n' "$ZUDIO_VERSION"
+		return 0
+	fi
+	if (( _show_help || ${#_pos[@]} == 0 )); then
+		_zudio_usage
+		return 0
+	fi
+
+	set -- "${_pos[@]}"
+	local _cmd="$1"
 	shift || true
 
 	case "$_cmd" in
-		version|-V)
-			printf '%s\n' "$ZUDIO_VERSION"
-			;;
-		help|-h|--help)
-			_zudio_usage
-			;;
-		status)
-			_zudio_cmd_status
-			;;
-		list)
-			_zudio_cmd_list "$@"
-			;;
-		tree)
-			_zudio_cmd_tree "$@"
-			;;
-		dump)
-			_zudio_ensure_cfg
-			cat -- "$FOB_COMPILED_CFG"
-			;;
+		version)     printf '%s\n' "$ZUDIO_VERSION" ;;
+		help)        _zudio_usage ;;
+		status)      _zudio_cmd_status ;;
+		list|ls)     _zudio_cmd_list "$@" ;;
+		tree)        _zudio_cmd_tree "$@" ;;
+		dump)        _zudio_ensure_cfg; cat -- "$FOB_COMPILED_CFG" ;;
 		lint)
 			local -a _files=()
 			_zudio_resolve_cfg_files _files
@@ -334,11 +511,14 @@ main() {
 			[[ "$_sub" == "inspect" ]] || msg_fatal "Usage:" "$APP_NAME host inspect [osc_url]"
 			_zudio_cmd_host_inspect "$@"
 			;;
-		shadow_cycle|volume|pan|mute|channel|compressor1|sink|quit)
-			_zudio_send_cmd "$_cmd" "$@"
+		quit)
+			_zudio_send_cmd quit
+			;;
+		shadow_cycle|volume|pan|mute|channel|compressor1|sink)
+			_zudio_inspect_or_send "$_cmd" "$@"
 			;;
 		*)
-			msg_fatal "Unknown command:" "'$_cmd' (try: $APP_NAME help)"
+			msg_fatal "Unknown command:" "'$_cmd' (try: $APP_NAME --help)"
 			;;
 	esac
 }

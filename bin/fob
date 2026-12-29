@@ -301,45 +301,40 @@ AUDIO_MIDI_SEND_FN="_fob_midi_send"
 AUDIO_OSC_SEND_FN="_fob_osc_send"
 SURFACE_TIMER_FN="_fob_schedule_timer"
 
+_FOB_CLEANING=0
 _cleanup_fob() {
-	rm -f -- "$FADER_TOUCH_LOCK" "$FOB_CMD_FIFO"
-	_fob_osc_send "$CARLA_HOST_URL" /unregister s "$LISTENER_URL" 2>/dev/null || true
+	(( _FOB_CLEANING++ )) && return 0
+	trap - EXIT INT TERM
+
+	_fob_flush_state 1 2>/dev/null || true
+	if [[ "${CFG_SETTINGS[persist_across_reboots]:-0}" == "1" && -r "$FOB_STATE_FILE" ]]; then
+		mkdir -p -- "${FOB_PERSIST_FILE%/*}" 2>/dev/null || true
+		cp -f -- "$FOB_STATE_FILE" "$FOB_PERSIST_FILE" 2>/dev/null || true
+	fi
 
 	local pid=""
-	for pid in "$host_feeder_pid" "$ctrl_feeder_pid" "$tick_feeder_pid" "$cmd_feeder_pid" "$cfg_feeder_pid"; do
-		if [[ -n "$pid" ]]; then
-			pkill -P "$pid" 2>/dev/null || true
-			kill "$pid" 2>/dev/null || true
+	for pid in "${cfg_feeder_pid:-}" "${cmd_feeder_pid:-}" "${tick_feeder_pid:-}" "${ctrl_feeder_pid:-}" "${host_feeder_pid:-}"; do
+		if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
+			disown "$pid" 2>/dev/null || true
+			pkill -TERM -P "$pid" 2>/dev/null || true
+			kill -TERM "$pid" 2>/dev/null || true
 		fi
 	done
 
-	if [[ -n "$out_wfd" ]]; then
+	if [[ -n "${out_wfd:-}" ]]; then
 		{ printf 'QUIT\n' >&"$out_wfd"; } 2>/dev/null || true
 		exec {out_wfd}>&- 2>/dev/null || true
 		out_wfd=""
 	fi
-	if [[ -n "$out_worker_pid" ]]; then
-		kill "$out_worker_pid" 2>/dev/null || true
+	if [[ -n "${out_worker_pid:-}" ]] && kill -0 "$out_worker_pid" 2>/dev/null; then
+		disown "$out_worker_pid" 2>/dev/null || true
+		wait "$out_worker_pid" 2>/dev/null || true
 	fi
 
-	if [[ -n "$mux_wfd" ]]; then
-		exec {mux_wfd}>&- 2>/dev/null || true
-		mux_wfd=""
-	fi
-	if [[ -n "$mux_fd" ]]; then
-		exec {mux_fd}<&- 2>/dev/null || true
-		mux_fd=""
-	fi
-
-	_fob_flush_state 1
-	if [[ ${CFG_SETTINGS[persist_across_reboots]} == 1 ]]; then
-		mkdir -p "${FOB_PERSIST_FILE%/*}" && cp -f -- "$FOB_STATE_FILE" "$FOB_PERSIST_FILE"
-	fi
-
-	if [[ -n "$lock_fd" ]]; then
-		exec {lock_fd}>&- 2>/dev/null || true
-		lock_fd=""
-	fi
+	[[ -n "${mux_wfd:-}" ]] && { exec {mux_wfd}>&- 2>/dev/null || true; mux_wfd=""; }
+	[[ -n "${mux_fd:-}" ]] && { exec {mux_fd}<&- 2>/dev/null || true; mux_fd=""; }
+	rm -f -- "$FOB_CMD_FIFO" "$FOB_OUT_FIFO" "$FADER_TOUCH_LOCK"
+	return 0
 }
 
 # Link health: fob > host & fob < host
@@ -702,6 +697,7 @@ _start_cfg_feeder() {
 	local _cfg_dir="${XDG_CONFIG_HOME:-$HOME/.config}/fob"
 	mkdir -p -- "$_cfg_dir"
 	(
+		trap 'exit 0' TERM INT
 		exec {lock_fd}<&-
 		local -a _files=() _watch_dirs=("$_cfg_dir/")
 		_fob_resolve_cfg_files _files
@@ -717,7 +713,6 @@ _start_cfg_feeder() {
 		while IFS= read -r _ev; do
 			[[ "$_ev" == *.yml || "$_ev" == *.yaml ]] || continue
 			_changed="$_ev"
-			# Drain back-to-back events within 50ms, keeping the last .yml/.yaml path
 			while IFS= read -r -t 0.05 _ev; do
 				[[ "$_ev" == *.yml || "$_ev" == *.yaml ]] && _changed="$_ev"
 			done
@@ -728,7 +723,7 @@ _start_cfg_feeder() {
 				printf 'CFG ERROR %s (%s)\n' "$_changed" "${_err//$'\n'/; }" >&"$out_fd"
 			fi
 		done < <(exec inotifywait -m -q --format '%w%f' -e close_write,moved_to,create "${_watch_dirs[@]}" 2>/dev/null)
-	) &
+	) 2>/dev/null &
 	cfg_feeder_pid=$!
 }
 
@@ -749,90 +744,87 @@ _start_host_feeder() {
 	local out_fd="$1"
 	(
 		exec {lock_fd}<&-
-		exec -a "fob:_HOST" bash -c '
+		exec -a "fob:host" bash -c '
+			trap "exit 0" TERM INT
 			while IFS= read -r line; do
 				printf "HOST %s\n" "$line" >&"$1"
-			done < <(exec stdbuf -o0 oscdump "osc.tcp://:$2")
+			done < <(exec stdbuf -o0 oscdump "osc.tcp://:$2" 2>/dev/null)
 		' "fob:host" "$out_fd" "$LISTENER_PORT"
-	) &
+	) 2>/dev/null &
+	host_feeder_pid=$!
 }
 
 # Producer 2: Event-driven FaderPort controller ctrl event MIDI stream listener, with USB hotplug recovery
 _start_ctrl_feeder() {
 	local out_fd="$1"
 	(
-		exec {lock_fd}<&- # close lock_fd, so only fob PID holds the flock
-		local banner="" line="" dump_fd="" dump_pid="" port_id=""
-		while true; do
-			exec {dump_fd}< <(stdbuf -oL aseqdump -p "$CTRL_PORT" 2>/dev/null)
-			dump_pid=$!
-
-			if ! IFS= read -r -t 1.5 -u "$dump_fd" banner || [[ "$banner" != "Waiting for data."* ]]; then
-				exec {dump_fd}<&- 2>/dev/null || true
-				pkill -P "$dump_pid" 2>/dev/null || true
-				kill "$dump_pid" 2>/dev/null || true
-				wait "$dump_pid" 2>/dev/null || true
-				printf 'CTRL DISCONNECTED\n' >&"$out_fd"
-				sleep 2
-				continue
-			fi
-
-			port_id="$(aseqdump -l 2>/dev/null | awk -v p="$CTRL_PORT" 'index($0, p) {print $1; exit}')"
-			printf 'CTRL CONNECTED %s\n' "${port_id:-unknown}" >&"$out_fd"
-
-			# Blocks in kernel with 0% CPU until a MIDI event arrives or USB unplugs
-			# To handle FaderPort Soft-Reboot Port unsubscribed: When Port
-			# unsubscribed comes from the FaderPort's own client ID ($port_id),
-			# aseqdump must break and reconnect even if FaderPort is still
-			# visible in aseqdump -l
-			while IFS= read -r -u "$dump_fd" line; do
-				if [[ "$line" == *"Port unsubscribed"* ]]; then
-					# Only ignore Port unsubscribed if FaderPort's own client ID did NOT unsubscribe
-					if [[ -n "$port_id" && "$line" != *"$port_id"* ]] && aseqdump -l 2>/dev/null | grep -q "$CTRL_PORT"; then
-						continue
+		exec {lock_fd}<&-
+		exec -a "fob:ctrl" bash -c '
+			trap "exit 0" TERM INT
+			was_connected=0
+			while true; do
+				port_addr="$(aseqdump -l 2>/dev/null | awk -v name="$2" '\''$0 ~ name {print $1; exit}'\'')"
+				if [[ -z "$port_addr" ]]; then
+					if (( was_connected != -1 )); then
+						printf "CTRL DISCONNECTED\n" >&"$1"
+						was_connected=-1
 					fi
-					break
+					sleep 1
+					continue
 				fi
-				printf 'CTRL %s\n' "$line" >&"$out_fd"
-			done
 
-			exec {dump_fd}<&- 2>/dev/null || true
-			pkill -P "$dump_pid" 2>/dev/null || true
-			kill "$dump_pid" 2>/dev/null || true
-			wait "$dump_pid" 2>/dev/null || true
-			printf 'CTRL DISCONNECTED\n' >&"$out_fd"
-			sleep 1
-		done
-	) &
+				if (( was_connected != 1 )); then
+					printf "CTRL CONNECTED %s\n" "$port_addr" >&"$1"
+					was_connected=1
+				fi
+
+				while IFS= read -r line; do
+					printf "CTRL %s\n" "$line" >&"$1"
+				done < <(exec stdbuf -o0 aseqdump -p "$port_addr" 2>/dev/null)
+
+				if (( was_connected == 1 )); then
+					printf "CTRL DISCONNECTED\n" >&"$1"
+					was_connected=0
+				fi
+				sleep 1
+			done
+		' "fob:ctrl" "$out_fd" "$CTRL_PORT"
+	) 2>/dev/null &
 	ctrl_feeder_pid=$!
 }
+
+# Feeders block in kernel with 0% CPU until an event (MIDI, OSC, CTRL etc)
+# arrives or USB unplugs etc.
+# To handle FaderPort Soft-Reboot Port unsubscribed: When Port
+# unsubscribed comes from the FaderPort's own client ID ($port_id),
+# aseqdump must break and reconnect even if FaderPort is still
+# visible in aseqdump -l
 
 # Producer 3: Low-frequency health timer TICK event generator for Carla connect/disconnect detection
 _start_tick_feeder() {
 	local out_fd="$1"
 	(
-		exec {lock_fd}<&- # close lock_fd, so only fob PID holds the flock
-		while sleep "$CARLA_HEALTH_INTERVAL"; do
-			printf 'TICK check\n' >&"$out_fd"
-		done
-	) &
+		exec {lock_fd}<&-
+		exec -a "fob:tick" bash -c 'trap "exit 0" TERM INT; while sleep "$1"; do printf "TICK check\n" >&"$2"; done' \
+			"fob:tick" "$CARLA_HEALTH_INTERVAL" "$out_fd"
+	) 2>/dev/null &
 	tick_feeder_pid=$!
 }
 
 # Producer 4: Event-driven CLI command event stream listener (from zudio) - $FOB_CMD_FIFO
 _start_cmd_feeder() {
 	local out_fd="$1"
-	rm -f -- "$FOB_CMD_FIFO"
-	mkfifo -m 600 "$FOB_CMD_FIFO"
 	(
-		exec {lock_fd}<&- # close lock_fd, so only fob PID holds the flock
-		local cmd_fd="" line=""
-		# Open read-write so EOF is never triggered when short-lived zudio writers close
-		exec {cmd_fd}<>"$FOB_CMD_FIFO"
-		while IFS= read -r -u "$cmd_fd" line; do
-			[[ -n "$line" ]] && printf 'CMD %s\n' "$line" >&"$out_fd"
-		done
-	) &
+		exec {lock_fd}<&-
+		exec -a "fob:cmd" bash -c '
+			trap "exit 0" TERM INT
+			while true; do
+				while IFS= read -r line; do
+					[[ -n "$line" ]] && printf "CMD %s\n" "$line" >&"$1"
+				done < "$2"
+			done
+		' "fob:cmd" "$out_fd" "$FOB_CMD_FIFO"
+	) 2>/dev/null &
 	cmd_feeder_pid=$!
 }
 
