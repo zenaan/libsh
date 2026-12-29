@@ -372,6 +372,19 @@ _sync_carla_links() {
 	return 0
 }
 
+_fob_run_sync_policy() {
+	local _sync_policy="${CFG_SETTINGS[sync_on_connect]:-host}"
+	if [[ "$_sync_policy" == "state" ]]; then
+		local _sp=""
+		for _sp in "${!STATE[@]}"; do
+			_fob_apply_param "$_sp" "${STATE[$_sp]}" "from_init"
+		done
+	else
+		_fob_pull_host_state || true
+	fi
+	_fob_sync_surfaces
+}
+
 # Handle inbound events from ctrl - fob < ctrl - MIDI controller control surfaces
 handle_ctrl_event() {
 	local payload="$1"
@@ -384,8 +397,8 @@ handle_ctrl_event() {
 			msg_info "Connected to FaderPort" "'$CTRL_PORT'" "(${port_info:-active})"
 			_ctrl_keepalive_usb_out
 			sleep 0.1
-			ctrl_init && { ctrl_init_states || true; }
-			return 0
+			ctrl_init || return 0
+			_fob_run_sync_policy
 			;;
 		"DISCONNECTED")
 			ctrl_reset_midi_out
@@ -864,6 +877,87 @@ _start_cmd_feeder() {
 	cmd_feeder_pid=$!
 }
 
+# Sync physical surface faders and LEDs from canonical STATE without writing to host
+_fob_sync_surfaces() {
+	local _def_abx="${CFG_FLAT[params.routing.abx.default]:-2}"
+	local _cur_abx=0
+	scale_from_norm _cur_abx enum_range \
+		"${CFG_FLAT[params.routing.abx.min]:-0}" \
+		"${CFG_FLAT[params.routing.abx.max]:-4}" \
+		"${STATE[routing.abx]:-0}" || _cur_abx=0
+
+	ctrl_fp_feedback "fp1" "fader" "${STATE[master.vol]:-784000}"
+	ctrl_fp_feedback "fp1" "btn_mute" "${STATE[master.mute]:-0}"
+	ctrl_fp_feedback "fp1" "btn_solo" "$(( ${STATE[master.pan]:-500000} == 500000 ? 1000000 : 0 ))"
+	ctrl_fp_feedback "fp1" "btn_punch" "${STATE[fx.comp1]:-1000000}"
+	ctrl_fp_feedback "fp1" "btn_output" "$(( _cur_abx == _def_abx ? 1000000 : 0 ))"
+}
+
+# Pull live parameter values from a running Carla OSC server into canonical STATE
+_fob_pull_host_state() {
+	local _osc_url="${CFG_FLAT[hosts.carla.osc_url]:-osc.tcp://127.0.0.1:22752}"
+	local _probe_out=""
+	_probe_out="$(host_carla_probe_live "$_osc_url" 2>/dev/null)" || return 1
+
+	declare -A _slot_name=()
+	local -a _param_rows=()
+	local _kind="" _f1="" _f2="" _f3=""
+	while IFS=$'\t' read -r _kind _f1 _f2 _f3; do
+		case "$_kind" in
+			PLUGIN) _slot_name["$_f1"]="$_f2" ;;
+			PARAM)  _param_rows+=("${_f1}|${_f2}|${_f3}") ;;
+		esac
+	done <<< "$_probe_out"
+
+	local _row="" _slot="" _pidx="" _valf="" _plug="" _targ="" _hkey="" _pshad="" _param="" _shad="" _sdef="" _curve="" _min="" _max="" _inv="" _norm=0
+	local _updated=0
+	for _row in "${_param_rows[@]}"; do
+		IFS='|' read -r _slot _pidx _valf <<< "$_row"
+		_plug="${_slot_name[$_slot]:-}"
+		[[ -n "$_plug" ]] || continue
+
+		if [[ "$_pidx" == "-4" ]]; then
+			_targ="host.volume"
+		else
+			_targ="param:${_pidx}"
+		fi
+
+		_hkey="carla:${_plug}:${_targ}"
+		_pshad="${CFG_SHADOW_BY_HOST[$_hkey]:-}"
+		[[ -n "$_pshad" ]] || continue
+
+		_param="${_pshad%%:*}"
+		_shad="${_pshad#*:}"
+		[[ "${ACTIVE_SHADOW[$_param]:-default}" == "$_shad" ]] || continue
+
+		_sdef="${CFG_SHADOW_BY_PARAM[$_pshad]:-}"
+		IFS='|' read -r _ _ _ _curve _min _max _ _ _ _inv <<< "$_sdef"
+
+		local _pdom="${CFG_FLAT[params.${_param}.domain]:-range}"
+		case "$_pdom" in
+			enum_range|enum_set)
+				scale_to_norm _norm enum_range "${CFG_FLAT[params.${_param}.min]:-0}" "${CFG_FLAT[params.${_param}.max]:-4}" "$_valf" || continue
+				;;
+			bool)
+				scale_to_norm _norm bool 0 1 "$_valf" "${_inv:-0}" || continue
+				;;
+			*)
+				scale_to_norm _norm linear "${_min:-0.0}" "${_max:-1.0}" "$_valf" || continue
+				;;
+		esac
+
+		STATE["$_param"]="$_norm"
+		_updated=$(( _updated + 1 ))
+	done
+
+	if (( _updated > 0 )); then
+		_state_dirty=1
+		_fob_flush_state
+		msg_info "Synced $_updated parameter(s) from live Carla host" "$_osc_url"
+	fi
+	return 0
+}
+
 main() {
 	local opt_replace=0
 	export MSG_QUIET="${MSG_QUIET:-0}"
@@ -912,6 +1006,8 @@ main() {
 	# Load & compile 3-tier YAML config synchronously on startup (fatal if invalid)
 	_fob_load_config || msg_fatal "Failed to load configuration" ""
 	_fob_init_state
+
+	_fob_run_sync_policy
 
 	# Create anonymous pipe for outbound worker (read end = $out_rfd, write end = $out_wfd)
 	local out_fifo="" out_rfd=""
