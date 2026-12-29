@@ -55,3 +55,13 @@ A concise reference of non-negotiable conventions, Bash traps, and architectural
 
 * **Desktop Independence:** Where possible, never depend on desktop-specific D-Bus APIs (`org.gnome.*`). Rely on e.g PipeWire/WirePlumber (`wpctl`, `pw-cli`, `pw-link`), and FreeDesktop standards including XDG Base Directories (`$XDG_CONFIG_HOME`, `$XDG_RUNTIME_DIR`, `$XDG_STATE_HOME`), and FreeDesktop `.desktop` autostart.
 * **Conventional Commits:** Use the Conventional Commits format (`feat(scope): ...`, `fix(scope): ...`, `refactor(scope): ...`, `docs(scope): ...`, `test(scope): ...`) with concise, imperative subject lines and bulleted bodies.
+
+---
+
+## 7. CLI Argument & Option Parsing (Position-Independent Flags)
+
+* **Position-Independent Options & Targets:** All LibSH CLI entry points and subcommands (`libsh`, `bin/zudio`, `bin/fob`) should accept flags (`-v|--verbose`, `-q|--quiet`, `-H|--human-readable`, `--units`, etc.) in **any position** relative to subcommands and positional targets (e.g., `zudio list -v curves surfaces` and `zudio list curves surfaces -v` must behave identically), where sensible/ exceptions notwithstanding.
+* **Single-Pass Separation Loop:** Parse `argv` in a `while (( $# > 0 ))` loop using `case "$1"`, collecting flags into local variables and appending non-flag arguments into a positional array (`local -a _args=()`), supporting `--` to terminate option scanning.
+* **Multi-Target Chaining & Empty-Arg Introspection:**
+  * Subcommands that inspect categories (`list`, `tree`) should support an explicit `all` keyword as well as multiple chained targets in one invocation (e.g., `zudio ls curves surfaces`).
+  * Action subcommands invoked with **no target/value arguments** (e.g., `zudio shadow_cycle`, `zudio volume`, `zudio pan`) should display current values, valid ranges/sets, and available options rather than failing with a bare syntax error.
