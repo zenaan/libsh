@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-#./bin/check-libsh --staged --strict
-# extra safe version of the above, in case pre-commit ever gets run from a project sub-dir (don't run in a shell, it will exit):
-exec "$(git rev-parse --show-toplevel)/bin/check-libsh" --staged --strict
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+
+# check whether /dev/tty is readable/writable ([[ -r /dev/tty && -w /dev/tty ]]), and if so, redirect stdin from /dev/tty (</dev/tty) when calling bin/check-libsh (via `git commit`) locally:
+if [[ "${CI:-}" != "true" && -r /dev/tty && -w /dev/tty ]]; then
+	exec "$REPO_ROOT/bin/check-libsh" --staged --strict </dev/tty
+else
+	exec "$REPO_ROOT/bin/check-libsh" --staged --strict --quiet
+fi

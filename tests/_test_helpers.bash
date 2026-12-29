@@ -9,7 +9,7 @@ _LIBSH_TEST_HELPERS_LOADED=1
 
 PASS_COUNT=0
 FAIL_COUNT=0
-VERBOSE=0
+: "${VERBOSE:=0}"
 
 # Parse standard test suite flags (-v|--verbose, -h|--help)
 test_parse_args() {
@@ -32,6 +32,7 @@ test_parse_args() {
 }
 
 test_pass() {
+	(( VERBOSE == 0 )) && return 0
 	builtin printf '  [PASS]: %s\n' "$1"
 	((PASS_COUNT += 1))
 }
@@ -60,8 +61,9 @@ log_verbose_output() {
 assert_eq() {
 	local desc="$1" expected="$2" actual="$3"
 	if [[ "$expected" == "$actual" ]]; then
-		builtin printf '  [PASS]: %s\n' "$desc"
 		((PASS_COUNT += 1))
+		(( VERBOSE == 0 )) && return 0
+		builtin printf '  [PASS]: %s\n' "$desc"
 	else
 		builtin printf '  [FAIL]: %s\n          expected: %q\n          actual:   %q\n' \
 			"$desc" "$expected" "$actual" >&2
@@ -72,8 +74,9 @@ assert_eq() {
 assert_ne() {
 	local desc="$1" unexpected="$2" actual="$3"
 	if [[ "$unexpected" != "$actual" ]]; then
-		builtin printf '  [PASS]: %s\n' "$desc"
 		((PASS_COUNT += 1))
+		(( VERBOSE == 0 )) && return 0
+		builtin printf '  [PASS]: %s\n' "$desc"
 	else
 		builtin printf '  [FAIL]: %s\n          unexpected: %q\n' \
 			"$desc" "$unexpected" >&2
@@ -84,8 +87,9 @@ assert_ne() {
 assert_contains() {
 	local desc="$1" needle="$2" haystack="$3"
 	if [[ "$haystack" == *"$needle"* ]]; then
-		builtin printf '  [PASS]: %s\n' "$desc"
 		((PASS_COUNT += 1))
+		(( VERBOSE == 0 )) && return 0
+		builtin printf '  [PASS]: %s\n' "$desc"
 	else
 		builtin printf '  [FAIL]: %s\n          missing substring: %q\n          actual output:\n%s\n' \
 			"$desc" "$needle" "$haystack" >&2
@@ -96,8 +100,9 @@ assert_contains() {
 assert_not_contains() {
 	local desc="$1" needle="$2" haystack="$3"
 	if [[ "$haystack" != *"$needle"* ]]; then
-		builtin printf '  [PASS]: %s\n' "$desc"
 		((PASS_COUNT += 1))
+		(( VERBOSE == 0 )) && return 0
+		builtin printf '  [PASS]: %s\n' "$desc"
 	else
 		builtin printf '  [FAIL]: %s\n          unexpected substring: %q\n          actual output:\n%s\n' \
 			"$desc" "$needle" "$haystack" >&2

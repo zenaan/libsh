@@ -67,6 +67,8 @@ _self="${BASH_SOURCE[0]}"
 . "${_self%/*}/../libsh.bash" && unset _self
 
 : "${DEBUG:=0}"
+: "${VERBOSE:=0}"
+: "${MSG_QUIET:=0}"
 
 libsh source core/msg core/trap vcs/ignore
 
@@ -121,9 +123,13 @@ run_tests() {
 
 			_fast_suite=""
 			_fast_failed_suites=0
-			for _fast_suite in "${_fast_suites[@]}"; do
-				printf '==> %s\n' "${_fast_suite##*/}"
+			_fast_buf=""
+			_fast_rc=0
 
+			_fast_tmp="$(mktemp "${XDG_RUNTIME_DIR:-/dev/shm}/${USER}-fast-suite.XXXXXX")"
+			trap 'rm -f -- "$_fast_tmp"' EXIT
+
+			for _fast_suite in "${_fast_suites[@]}"; do
 				# Reset LibSH runtime state and traps between suites while preserving _test_helpers
 				unset LIBSH_HOME LIBSH_PATH LIBSH_DIRTY NO_COLOR FORCE_COLOR MSG_THEME COLORFGBG DEBUG
 				for _v in $(builtin compgen -v _LIBSH_); do
@@ -131,21 +137,29 @@ run_tests() {
 					builtin unset "$_v" 2>/dev/null || true
 				done
 				unset _v
-				trap - EXIT INT TERM
+				trap 'rm -f -- "$_fast_tmp"' EXIT
 
 				_prev_fails="${FAIL_COUNT:-0}"
-				# shellcheck source=/dev/null
-				if ! . "$_fast_suite"; then
+				_fast_rc=0
+				{
+					# shellcheck source=/dev/null
+					. "$_fast_suite"
+				} >"$_fast_tmp" 2>&1 || _fast_rc=$?
+				_fast_buf="$(<"$_fast_tmp")"
+
+				if (( _fast_rc != 0 )) || (( ${FAIL_COUNT:-0} > _prev_fails )); then
 					(( _fast_failed_suites += 1 ))
-				elif (( ${FAIL_COUNT:-0} > _prev_fails )); then
-					(( _fast_failed_suites += 1 ))
+					printf '==> [FAIL] %s\n' "${_fast_suite##*/}"
+				else
+					printf '==> [PASS] %s\n' "${_fast_suite##*/}"
 				fi
+				[[ -n "$_fast_buf" ]] && printf '%s\n' "$_fast_buf"
 
 				# Clean up per-suite sandboxes if the suite registered an EXIT trap without running it
 				[[ -n "${SANDBOX:-}" && -d "$SANDBOX" ]] && rm -rf -- "$SANDBOX"
 				[[ -n "${TMP_SANDBOX:-}" && -d "$TMP_SANDBOX" ]] && rm -rf -- "$TMP_SANDBOX"
 				unset SANDBOX TMP_SANDBOX
-				trap - EXIT INT TERM
+				trap 'rm -f -- "$_fast_tmp"' EXIT
 			done
 
 			printf 'Fast summary (%d suite(s)): %d passed, %d failed\n\n' \
@@ -458,11 +472,30 @@ _cleanup_index_tmp() {
 main() {
 	local mode=""
 	local strict=0 staged=0 skip_reuse=0 fast=0
+	local jobs=$(( $(nproc 2>/dev/null || printf 4) / 2 ))
+	(( jobs < 1 ? 1 : jobs ))
 	local -a sc_opts=()
 	local -a targets=()
 
 	while (( $# > 0 )); do
 		case "$1" in
+			--) shift; sc_opts+=("$@"); break ;;
+
+			-q|--quiet)             MSG_QUIET=1; VERBOSE=0; shift ;;
+			-v|--verbose)           VERBOSE=1; shift ;;
+			--skip-reuse)           skip_reuse=1; shift ;;
+			-K|--keep-shadow-dir)   sc_opts+=("-K"); shift ;;
+			-F|--fast)              fast=1; shift ;;
+			--strict)               strict=1; shift ;;
+			--staged)               staged=1; shift ;;
+
+			-j|--jobs)
+				[[ -z "${2:-}" || "$2" =~ [^0-9] ]] && msg_fatal "$1 requires a positive integer argument"
+				jobs=$(( 10#$2 ))
+				(( jobs < 1 ? 1 : jobs ))
+				shift 2
+				;;
+
 			docs|-d|--docs-only)
 				[[ -n "$mode" && "$mode" != "docs" ]] && msg_fatal "Conflicting modes:" "$mode and docs"
 				mode="docs"
@@ -488,42 +521,13 @@ main() {
 				mode="versions"
 				shift
 				;;
-			--skip-reuse)
-				skip_reuse=1
-				shift
-				;;
-			-K|--keep-shadow-dir)
-				sc_opts+=("-K")
-				shift
-				;;
-			-F|--fast)
-				fast=1
-				shift
-				;;
-			--strict)
-				strict=1
-				shift
-				;;
-			--staged)
-				staged=1
-				shift
-				;;
-			--)
-				shift
-				sc_opts+=("$@")
-				break
-				;;
 			help|-h|--help)
 				msg_usage "Usage:" "${0##*/}" "[lint|docs|test|reuse|versions] [-F|--fast] [-K|--keep-shadow-dir] [--strict] [--staged] [--skip-reuse] [-- <shellcheck-opts>...] [target ...]"
 				return 0
 				;;
-			-*)
-				msg_fatal "Unknown option:" "$1 (use '--' to pass raw shellcheck flags)"
-				;;
-			*)
-				targets+=("$1")
-				shift
-				;;
+
+			-*) msg_fatal "Unknown option:" "$1 (use '--' to pass raw shellcheck flags)" ;;
+			*)  targets+=("$1"); shift ;;
 		esac
 	done
 
@@ -591,21 +595,107 @@ main() {
 			check_versions "$check_root"
 			;;
 		"")
-			# 1. run tests
-			run_tests "$fast" "$check_root"
-
-			# 2. check docs & version consistency
-			check_docs "$strict" "$check_root"
-			check_versions "$check_root"
-			check_libsh_env_version "$check_root"
-
-			# 3. run shellcheck
-			if (( ! staged || ${#targets[@]} > 0 )); then
-				run_shellcheck "$strict" "$check_root" "${sc_opts[@]}" -- "${targets[@]}"
+			local run_docs_first=0
+			if (( ${MSG_QUIET:-0} == 0 )) && [[ -t 0 ]]; then
+				local _ans=""
+				printf 'Do you want to serialize generated docs check first? [y/N]: ' >&2
+				read -r _ans || true
+				case "${_ans,,}" in
+					y|yes) run_docs_first=1 ;;
+				esac
 			fi
 
-			# 4. check reuse
-			if (( ! skip_reuse )); then check_reuse "$strict" "$staged" "$check_root"; fi
+			if (( run_docs_first )); then
+				check_docs "$strict" "$check_root"
+			fi
+
+			local job_tmp=""
+			job_tmp="$(mktemp -d "${XDG_RUNTIME_DIR:-/dev/shm}/${USER}-check-libsh.XXXXXX")"
+			local -a job_names=() job_cmds=()
+
+			if [[ -r "$check_root/lib/core/yaml-compile.py" ]]; then
+				job_names+=("yaml-lint")
+				job_cmds+=("python3 $(printf '%q' "$check_root/lib/core/yaml-compile.py") --lint $(printf '%q' "$check_root/etc/fob-types.yml") $(printf '%q' "$check_root/etc/fob-defaults.yml") $(printf '%q' "$check_root/etc/fob-config-example.yml")")
+			fi
+
+			if (( ! run_docs_first )); then
+				job_names+=("docs")
+				job_cmds+=("check_docs $(printf '%q' "$strict") $(printf '%q' "$check_root")")
+			fi
+
+			job_names+=("versions")
+			job_cmds+=("check_versions $(printf '%q' "$check_root") && check_libsh_env_version $(printf '%q' "$check_root")")
+
+			if (( ! staged || ${#targets[@]} > 0 )); then
+				local _sc_cmd=""
+				_sc_cmd="run_shellcheck $(printf '%q' "$strict") $(printf '%q' "$check_root")"
+				local _arg=""
+				for _arg in "${sc_opts[@]}"; do _sc_cmd+=" $(printf '%q' "$_arg")"; done
+				_sc_cmd+=" --"
+				for _arg in "${targets[@]}"; do _sc_cmd+=" $(printf '%q' "$_arg")"; done
+				job_names+=("lint")
+				job_cmds+=("$_sc_cmd")
+			fi
+
+			if (( ! skip_reuse )); then
+				job_names+=("reuse")
+				job_cmds+=("check_reuse $(printf '%q' "$strict") $(printf '%q' "$staged") $(printf '%q' "$check_root")")
+			fi
+
+			if (( fast )); then
+				job_names+=("tests(fast)")
+				job_cmds+=("run_tests 1 $(printf '%q' "$check_root")")
+			else
+				local -a all_suites=()
+				mapfile -d '' -t all_suites < <(
+					command find "$check_root/tests" -maxdepth 1 -type f \( -name 'test_*.bash' -o \( -name 'test_*' -perm /111 \) \) -print0 | LC_ALL=C command sort -z | vcs_filter_ignored "$LIBSH_HOME" "$check_root"
+				)
+				local _s=""
+				for _s in "${all_suites[@]}"; do
+					job_names+=("test:${_s##*/}")
+					job_cmds+=("bash $(printf '%q' "$_s")")
+				done
+			fi
+
+			local total=${#job_names[@]}
+			msg_info "Running $total check job(s)" "across $jobs worker(s)..."
+
+			local -A pid_to_idx=()
+			local active=0 next_idx=0 failures=0 done_pid="" rc=0 idx=0
+
+			while (( next_idx < total || active > 0 )); do
+				while (( next_idx < total && active < jobs )); do
+					(
+						eval "${job_cmds[$next_idx]}"
+					) >"$job_tmp/job_${next_idx}.log" 2>&1 &
+					pid_to_idx[$!]="$next_idx"
+					(( ++next_idx, ++active ))
+				done
+
+				done_pid=""
+				if wait -n -p done_pid 2>/dev/null; then
+					rc=0
+				else
+					rc=$?
+				fi
+
+				if [[ -n "$done_pid" && -v pid_to_idx["$done_pid"] ]]; then
+					idx="${pid_to_idx[$done_pid]}"
+					unset 'pid_to_idx[$done_pid]'
+					active=$(( active - 1 ))
+					if (( rc == 0 )); then
+						msg_info "[PASS]" "${job_names[$idx]}"
+						[[ -s "$job_tmp/job_${idx}.log" ]] && cat -- "$job_tmp/job_${idx}.log"
+					else
+						msg_error "[FAIL]" "${job_names[$idx]} (exit $rc)"
+						[[ -s "$job_tmp/job_${idx}.log" ]] && cat -- "$job_tmp/job_${idx}.log" >&2
+						(( ++failures ))
+					fi
+				fi
+			done
+
+			rm -rf -- "$job_tmp"
+			(( failures == 0 )) || msg_fatal "$failures of $total check job(s)" "failed"
 			;;
 	esac
 
