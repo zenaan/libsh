@@ -646,7 +646,7 @@ main() {
 				mode="reuse"
 				shift
 				;;
-			versions|-V|--versions-only)
+			versions|--versions-only)
 				[[ -n "$mode" && "$mode" != "versions" ]] && msg_fatal "Conflicting modes:" "$mode and versions"
 				mode="versions"
 				shift

@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 # @file bin/gen-docs-libsh
+# @version 0.1.0
 # @brief Generates SPDX-licensed Markdown API and CLI reference docs using `shdoc`.
 # @description
 #   Scans `libsh.bash`, all `.bash`/`.sh` libraries under `lib/`, and executable scripts
@@ -40,6 +41,7 @@ _self="${BASH_SOURCE[0]}"
 libsh source core/msg core/trap vcs/ignore
 
 readonly APP_NAME="${0##*/}"
+readonly GEN_DOCS_VERSION="0.1.0"
 readonly REPO_ROOT="${LIBSH_HOME}"
 
 _DOCS_TMP_DIR=""
@@ -63,6 +65,10 @@ while (( $# > 0 )); do
 			;;
 		help|-h|--help)
 			msg_usage "Usage:" "$APP_NAME" "[check|-c|--check] [--staged] [help|-h|--help]"
+			exit 0
+			;;
+		version|-V|--version)
+			printf '%s\n' "$GEN_DOCS_VERSION"
 			exit 0
 			;;
 		*)

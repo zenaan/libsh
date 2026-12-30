@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 # @file libsh.bash
+# @version 0.5.1
 # @brief Fast zero-fork GNU Bash 5.0+ library and module loader, tracker, and installer, and asset locator.
 # @description Core LibSH library and module loader, dependency manager, introspector, and prefix installer.
 #   Provides hierarchical library and module-directory importing (`libsh source`,

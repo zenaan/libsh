@@ -18,6 +18,7 @@ unset _SELF _TESTS_DIR
 test_parse_args "$@"
 
 EXPECTED_SHELLCHECK_WRAPPER_VERSION="0.1.0"
+EXPECTED_GEN_DOCS_VERSION="0.1.0"
 
 printf 'Running Test Core CLI test suite...\n'
 
@@ -175,6 +176,17 @@ if command -v shellcheck >/dev/null 2>&1 && [[ -x "$LIBSH_HOME/bin/shellcheck" ]
 
 	sc_libsh_ver="$(libsh version "./bin/shellcheck")"
 	assert_eq "7b. libsh version ./bin/shellcheck matches wrapper version" "$sc_wrap_ver" "$sc_libsh_ver"
+fi
+
+# ---------------------------------------------------------------------------
+# Test 8: `bin/gen-docs-libsh` version reporting (`version`, `-V`, `--version`, `libsh version`)
+# ---------------------------------------------------------------------------
+if [[ -x "$LIBSH_HOME/bin/gen-docs-libsh" ]]; then
+	gd_ver="$("$LIBSH_HOME/bin/gen-docs-libsh" --version)"
+	assert_eq "8a. bin/gen-docs-libsh --version reports ${EXPECTED_GEN_DOCS_VERSION}" "${EXPECTED_GEN_DOCS_VERSION}" "$gd_ver"
+	assert_eq "8b. bin/gen-docs-libsh version matches --version" "$gd_ver" "$("$LIBSH_HOME/bin/gen-docs-libsh" version)"
+	assert_eq "8c. bin/gen-docs-libsh -V matches --version" "$gd_ver" "$("$LIBSH_HOME/bin/gen-docs-libsh" -V)"
+	assert_eq "8d. libsh version ./bin/gen-docs-libsh matches" "$gd_ver" "$(libsh version "./bin/gen-docs-libsh")"
 fi
 
 # ---------------------------------------------------------------------------
