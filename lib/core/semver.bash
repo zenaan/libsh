@@ -86,10 +86,10 @@ semver_ge() {
 # @exitcode 0 Comparison completed.
 semver_cmp() {
 	local -n _core_semver_cmp_out="$1"
-	local a="${2:-}" b="${3:-}"
-	if semver_eq "$a" "$b"; then
+	local _csc_a="${2:-}" _csc_b="${3:-}"
+	if semver_eq "$_csc_a" "$_csc_b"; then
 		_core_semver_cmp_out=0
-	elif semver_lt "$a" "$b"; then
+	elif semver_lt "$_csc_a" "$_csc_b"; then
 		_core_semver_cmp_out=-1
 	else
 		_core_semver_cmp_out=1

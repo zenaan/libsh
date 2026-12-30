@@ -34,16 +34,16 @@ shm_state_get() {
 	fi
 
 	local -n _shm_state_get_out="$1"
-	local file="$2" default="$3" val=""
+	local _ssg_file="$2" _ssg_default="$3" _ssg_val=""
 
-	if [[ -s "$file" ]]; then
-		read -r val < "$file" || true
+	if [[ -s "$_ssg_file" ]]; then
+		read -r _ssg_val < "$_ssg_file" || true
 	else
-		shm_state_set "$file" "$default" || return $?
-		val="$default"
+		shm_state_set "$_ssg_file" "$_ssg_default" || return $?
+		_ssg_val="$_ssg_default"
 	fi
 
-	_shm_state_get_out="${val:-$default}"
+	_shm_state_get_out="${_ssg_val:-$_ssg_default}"
 }
 
 # @description Atomically write a value to a state file via temp-file rename (safe for concurrent readers in tmpfs).

@@ -23,29 +23,29 @@ libsh source core/msg
 # @exitcode 1 No matching hardware sink found.
 get_hardware_sink_id() {
 	local -n _get_hardware_sink_id_out="$1"
-	local filter="${2:-}"
-	local line="" current_id="" is_sink=0 has_device=0 has_filter=0
+	local _pw_ghs_filter="${2:-}"
+	local _pw_ghs_line="" _pw_ghs_current_id="" _pw_ghs_is_sink=0 _pw_ghs_has_device=0 _pw_ghs_has_filter=0
 	_get_hardware_sink_id_out=""
 
 	while IFS= read -r line; do
-		if [[ "$line" == *"id "* && "$line" =~ id[[:space:]]+([0-9]+), ]]; then
-			current_id="${BASH_REMATCH[1]}"
-			is_sink=0
-			has_device=0
-			[[ -z "$filter" ]] && has_filter=1 || has_filter=0
+		if [[ "$_pw_ghs_line" == *"id "* && "$_pw_ghs_line" =~ id[[:space:]]+([0-9]+), ]]; then
+			_pw_ghs_current_id="${BASH_REMATCH[1]}"
+			_pw_ghs_is_sink=0
+			_pw_ghs_has_device=0
+			[[ -z "$_pw_ghs_filter" ]] && _pw_ghs_has_filter=1 || _pw_ghs_has_filter=0
 		else
-			if [[ "$line" == *'media.class = "Audio/Sink"'* ]]; then
-				is_sink=1
+			if [[ "$_pw_ghs_line" == *'media.class = "Audio/Sink"'* ]]; then
+				_pw_ghs_is_sink=1
 			elif [[ "$line" == *'device.id = "'* ]]; then
-				has_device=1
+				_pw_ghs_has_device=1
 			fi
 
-			if (( ! has_filter )) && [[ "$line" == *"$filter"* ]]; then
-				has_filter=1
+			if (( ! _pw_ghs_has_filter )) && [[ "$_pw_ghs_line" == *"$_pw_ghs_filter"* ]]; then
+				_pw_ghs_has_filter=1
 			fi
 
-			if (( is_sink && has_device && has_filter )); then
-				_get_hardware_sink_id_out="$current_id"
+			if (( _pw_ghs_is_sink && _pw_ghs_has_device && _pw_ghs_has_filter )); then
+				_get_hardware_sink_id_out="$_pw_ghs_current_id"
 				return 0
 			fi
 		fi
@@ -77,23 +77,23 @@ carla_check_port() {
 # @exitcode 1 Carla virtual sink not found.
 get_carla_sink_id() {
 	local -n _get_carla_sink_id_out="$1"
-	local line="" current_id="" has_name=0 is_sink=0
+	local _pw_gcs_line="" _pw_gcs_current_id="" _pw_gcs_has_name=0 _pw_gcs_is_sink=0
 	_get_carla_sink_id_out=""
 
 	while IFS= read -r line; do
-		if [[ "$line" == *"id "* && "$line" =~ id[[:space:]]+([0-9]+), ]]; then
-			current_id="${BASH_REMATCH[1]}"
-			has_name=0
-			is_sink=0
+		if [[ "$_pw_gcs_line" == *"id "* && "$_pw_gcs_line" =~ id[[:space:]]+([0-9]+), ]]; then
+			_pw_gcs_current_id="${BASH_REMATCH[1]}"
+			_pw_gcs_has_name=0
+			_pw_gcs_is_sink=0
 		else
-			if [[ "$line" == *"node.name = \"${CARLA_SINK:-carla-virtual-sink}\""* ]]; then
-				has_name=1
+			if [[ "$_pw_gcs_line" == *"node.name = \"${CARLA_SINK:-carla-virtual-sink}\""* ]]; then
+				_pw_gcs_has_name=1
 			elif [[ "$line" == *'media.class = "Audio/Sink"'* ]]; then
-				is_sink=1
+				_pw_gcs_is_sink=1
 			fi
 
-			if (( has_name && is_sink )); then
-				_get_carla_sink_id_out="$current_id"
+			if (( _pw_gcs_has_name && _pw_gcs_is_sink )); then
+				_get_carla_sink_id_out="$_pw_gcs_current_id"
 				return 0
 			fi
 		fi
@@ -254,11 +254,11 @@ pw_nodes_linked() {
 # @exitcode 1 `default.audio.sink` entry not found in `pw-metadata 0`.
 pw_get_default_sink() {
 	local -n _pw_get_default_sink_out="$1"
-	local line=""
+	local _pw_gds_line=""
 	_pw_get_default_sink_out=""
 
 	while IFS= read -r line; do
-		if [[ "$line" == *"key:'default.audio.sink'"* && "$line" =~ \"name\":\"([^\"]+)\" ]]; then
+		if [[ "$_pw_gds_line" == *"key:'default.audio.sink'"* && "$_pw_gds_line" =~ \"name\":\"([^\"]+)\" ]]; then
 			_pw_get_default_sink_out="${BASH_REMATCH[1]}"
 			return 0
 		fi

@@ -68,10 +68,10 @@ set_led() {
 # Convert volume CC (0..MAX_CC) to FaderPort right-justified 10-bit motor fader bytes
 _ctrl_vol_to_hex() {
 	local -n _ctrl_vol_to_hex_out="$1"
-	local vol="$2" norm=0
-	scale_to_norm norm linear 0 127 "$vol"
-	ctrl_fp_norm_to_fader_hex _ctrl_vol_to_hex_out "$norm"
-	#(( ${DEBUG:-0} > 0 )) && msg_debug "[FADER HEX]" "vol=$vol norm=$norm hex='$_ctrl_vol_to_hex_out'"
+	local _cvh_vol="$2" _cvh_norm=0
+	scale_to_norm _cvh_norm linear 0 127 "$_cvh_vol"
+	ctrl_fp_norm_to_fader_hex _ctrl_vol_to_hex_out "$_cvh_norm"
+	#(( ${DEBUG:-0} > 0 )) && msg_debug "[FADER HEX]" "vol=$_cvh_vol norm=$_cvh_norm hex='$_ctrl_vol_to_hex_out'"
 }
 
 # Wake up FaderPort Classic Native Mode ADC and turn off all 24 LEDs

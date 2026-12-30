@@ -4,15 +4,18 @@ A concise reference of non-negotiable conventions, Bash traps, and architectural
 
 ---
 
-## 1. GNU Bash 5.0+ & Nameref (`local -n`) (and internal `local` declarations) Naming Rule
+## 1. GNU Bash 5.0+ & Nameref (`local -n`) Naming & Shadowing Rule
 
 * **Target Shell:** LibSH targets **GNU Bash 5.0+** (relying on `local -n` namerefs, associative arrays `declare -gA`, and `${EPOCHREALTIME/./}` zero-subshell timestamps).
-* **Strict Nameref Naming Rule:** To prevent circular reference (Bash coredump) or local-variable shadowing collisions (caller~2) in GNU Bash (`local -n ref="$1"` resolves dynamically in the current scope first), **always** name output namerefs using the full module/function path:
+* **Why `local -n` Collides Silently in Bash:** In GNU Bash, `local -n ref="$1"` resolves the target variable name **dynamically in the callee's scope first**.
+  * If the caller passes `my_func root` and `my_func` declares `local root=""`, Bash binds `ref` to `my_func`'s own `local root`—silently discarding the result and leaving the caller's `root` empty (or triggering a circular nameref coredump if the caller passes the same name as `ref`).
+  * Existing test suites can pass while end-user code breaks whenever a user chooses a natural variable name (`root`, `dir`, `path`, `val`, `norm`, `out`, `res`, `result`, `sfx`).
+* **Mandatory Output Nameref Naming Rule:** Always name every `local -n` output variable using its full module and function path:
 
-      local -n _mod[_submod]_lib_funcname[_var]="$1"
+      local -n _<module>[_<submodule>]_<funcname>_out="$1"
 
-  *Example:* `local -n _audio_scale_to_norm_out="$1"`.
-* **Internal Locals:** Prefix internal variables inside functions that take a `local -n` argument (e.g., `_s_*`, `_h_*`, `_a_*`) so they can never collide with a caller's variable name (`norm`, `val`, `cc`, `vol`, `pan`).
+  *Examples:* `local -n _audio_scale_to_norm_out="$1"`, `local -n _vcs_git_root_out="$1"`.
+* **Mandatory Callee Local Variable Prefixing:** Inside **any** function that declares a `local -n` parameter (and any helper function it calls directly), **every** `local` variable must carry a function- or library-scoped underscore prefix (e.g., `_vg_root`, `_vg_dir`, `_as_val`, `_ce_tag`). Never use bare common names (`local dir`, `local root`, `local out`, `local val`, `local ret`) in a function with a `local -n` parameter.
 
 ---
 

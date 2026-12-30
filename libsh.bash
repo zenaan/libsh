@@ -38,29 +38,29 @@ _LIBSH_CORE_MTIME="$(command date -u -r "${BASH_SOURCE[0]}" +%s 2>/dev/null || b
 # Usage: _libsh_resolve_path <out_var_name> <file_path>
 _libsh_resolve_path() {
 	local -n _libsh_resolve_path_out="$1"
-	local src="$2" dir="" base=""
+	local _lrp_src="$2" _lrp_dir="" _lrp_base=""
 
 	# If the file itself is a symlink, resolve its final physical target first
-	if [[ -L "$src" ]]; then
-		src="$(command readlink -f -- "$src")" || return 1
+	if [[ -L "$_lrp_src" ]]; then
+		_lrp_src="$(command readlink -f -- "$_lrp_src")" || return 1
 	fi
 
-	if [[ "$src" == */* ]]; then
-		dir="${src%/*}"
-		dir="${dir:-/}"
-		base="${src##*/}"
+	if [[ "$_lrp_src" == */* ]]; then
+		_lrp_dir="${_lrp_src%/*}"
+		_lrp_dir="${_lrp_dir:-/}"
+		_lrp_base="${_lrp_src##*/}"
 	else
-		dir="$PWD"
-		base="$src"
+		_lrp_dir="$PWD"
+		_lrp_base="$_lrp_src"
 	fi
 
 	# Canonicalise intermediate directory symlinks and relative segments (.. / .)
-	if [[ "$dir" != /* || "$dir" == *..* || "$dir" == *./* || -L "$dir" ]]; then
-		[[ "$dir" == -* ]] && dir="./$dir"
-		dir="$(builtin unset CDPATH; builtin cd -P "$dir" 2>/dev/null && builtin printf '%s' "$PWD")" || return 1
+	if [[ "$_lrp_dir" != /* || "$_lrp_dir" == *..* || "$_lrp_dir" == *./* || -L "$_lrp_dir" ]]; then
+		[[ "$_lrp_dir" == -* ]] && _lrp_dir="./$_lrp_dir"
+		_lrp_dir="$(builtin unset CDPATH; builtin cd -P "$_lrp_dir" 2>/dev/null && builtin printf '%s' "$PWD")" || return 1
 	fi
 
-	_libsh_resolve_path_out="${dir}/${base}"
+	_libsh_resolve_path_out="${_lrp_dir}/${_lrp_base}"
 }
 
 # 1. Resolve LIBSH_HOME if unset (canonical physical path) i.e caller relies on fallback
@@ -581,10 +581,10 @@ _libsh_commit_and_source() {
 #
 _libsh_caller() {
 	local -n _libsh_caller_out="$1"
-	local src=""
-	for src in "${BASH_SOURCE[@]}"; do
-		if [[ "$src" != "${BASH_SOURCE[0]}" ]]; then
-			_libsh_caller_out="$src"
+	local _lc_src=""
+	for _lc_src in "${BASH_SOURCE[@]}"; do
+		if [[ "$_lc_src" != "${BASH_SOURCE[0]}" ]]; then
+			_libsh_caller_out="$_lc_src"
 			return 0
 		fi
 	done

@@ -113,14 +113,14 @@ declare -ga dev2channel=( "2" "2" "2" "2" )
 # Resolve device name to array index (zero subshells)
 dev2idx() {
 	local -n _dev2idx_out="$1"
-	local target="${2:-}"
+	local _ad2_target="${2:-}"
 
-	if [[ -n "$target" && -v dev_idx[$target] ]]; then
-		_dev2idx_out=${dev_idx[$target]}
+	if [[ -n "$_ad2_target" && -v dev_idx[$_ad2_target] ]]; then
+		_dev2idx_out=${dev_idx[$_ad2_target]}
 		return 0
 	fi
 
-	msg_error "audio/audio dev2idx(): Audio hardware device" "'$target'" "not found; valid names: ${dev_names[*]}"
+	msg_error "audio/audio dev2idx(): Audio hardware device" "'$_ad2_target'" "not found; valid names: ${dev_names[*]}"
 	return 2
 }
 
@@ -269,23 +269,23 @@ set_led() { return 0; }
 # Returns: 0 = changed/init (apply audio/MIDI action), 1 = unchanged (no-op), 2 = bad input.
 _step_toggle_state() {
 	local -n _step_toggle_state_out="$1"
-	local action="$2" state_file="$3" default_val="$4" label="$5"
-	local prev=0
+	local _asts_action="$2" _asts_file="$3" _asts_def="$4" _asts_label="$5"
+	local _asts_prev=0
 
-	shm_state_get _step_toggle_state_out "$state_file" "$default_val" || return 2
-	prev="$_step_toggle_state_out"
+	shm_state_get _step_toggle_state_out "$_asts_file" "$_asts_def" || return 2
+	_asts_prev="$_step_toggle_state_out"
 
-	case "$action" in
+	case "$_asts_action" in
 		on|1)   _step_toggle_state_out=1 ;;
 		off|0)  _step_toggle_state_out=0 ;;
 		toggle) _step_toggle_state_out=$(( 1 - _step_toggle_state_out )) ;;
-		init)   prev=-1 ;;
+		init)   _asts_prev=-1 ;;
 		*)      return 2 ;;
 	esac
-	(( _step_toggle_state_out == prev )) && return 1
+	(( _step_toggle_state_out == _asts_prev )) && return 1
 
-	shm_state_set "$state_file" "$_step_toggle_state_out"
-	printf '%s - %s - %s\n' "$label" "$action" "$_step_toggle_state_out"
+	shm_state_set "$_asts_file" "$_step_toggle_state_out"
+	printf '%s - %s - %s\n' "$_asts_label" "$_asts_action" "$_step_toggle_state_out"
 	return 0
 }
 

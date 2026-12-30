@@ -288,16 +288,16 @@ ctrl_fp_set_led_note() {
 # @exitcode 0 Always succeeds.
 ctrl_fp_norm_to_fader_hex() {
 	local -n _ctrl_fp_out_hex="$1"
-	local norm="$2"
-	(( norm < 0 )) && norm=0
-	(( norm > 1000000 )) && norm=1000000
+	local _fpn_norm="$2"
+	(( _fpn_norm < 0 )) && _fpn_norm=0
+	(( _fpn_norm > 1000000 )) && _fpn_norm=1000000
 
-	local val10=$(( (norm + 500) / 1000 ))
-	(( val10 > 1000 )) && val10=1000
+	local _fpn_val10=$(( (_fpn_norm + 500) / 1000 ))
+	(( _fpn_val10 > 1000 )) && _fpn_val10=1000
 
-	local msb=$(( (val10 >> 7) & 0x07 ))
-	local lsb=$(( val10 & 0x7F ))
-	printf -v _ctrl_fp_out_hex "B0 00 %02X B0 20 %02X" "$msb" "$lsb"
+	local _fpn_msb=$(( (_fpn_val10 >> 7) & 0x07 ))
+	local _fpn_lsb=$(( _fpn_val10 & 0x7F ))
+	printf -v _ctrl_fp_out_hex "B0 00 %02X B0 20 %02X" "$_fpn_msb" "$_fpn_lsb"
 }
 
 # @description Render upper-layer state feedback onto `<dev_id>` (moves motor fader when untouched, or toggles button LEDs).
