@@ -194,7 +194,9 @@ _zudio_resolve_cfg_files() {
 	_types="$(libsh locate ../etc/fob-types.yml 2>/dev/null || printf '%s' "$LIBSH_HOME/etc/fob-types.yml")"
 	_defaults="$(libsh locate ../etc/fob-defaults.yml 2>/dev/null || printf '%s' "$LIBSH_HOME/etc/fob-defaults.yml")"
 	_audio_zudio_resolve_cfg_files_out=("$_types" "$_defaults")
-	[[ -r "$_user_cfg" ]] && _audio_zudio_resolve_cfg_files_out+=("$_user_cfg")
+	if [[ -r "$_user_cfg" ]]; then
+		_audio_zudio_resolve_cfg_files_out+=("$_user_cfg")
+	fi
 }
 
 _zudio_ensure_cfg() {

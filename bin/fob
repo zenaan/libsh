@@ -636,7 +636,9 @@ _fob_resolve_cfg_files() {
 	_types="$(libsh locate ../etc/fob-types.yml 2>/dev/null || printf '%s' "$LIBSH_HOME/etc/fob-types.yml")"
 	_defaults="$(libsh locate ../etc/fob-defaults.yml 2>/dev/null || printf '%s' "$LIBSH_HOME/etc/fob-defaults.yml")"
 	_fob_cfg_files_out=("$_types" "$_defaults")
-	[[ -r "$_user_cfg" ]] && _fob_cfg_files_out+=("$_user_cfg")
+	if [[ -r "$_user_cfg" ]]; then
+		_fob_cfg_files_out+=("$_user_cfg")
+	fi
 }
 
 _fob_load_config() {
