@@ -75,3 +75,9 @@ A concise reference of non-negotiable conventions, Bash traps, and architectural
 * **System Suspend/Resume Delay Inhibitor (`lib/sys/power.bash`):** Use `power_watch_start` and `power_suspend_ack` instead of inline `gdbus`/`systemd-inhibit` boilerplate. Keep a single persistent `gdbus monitor` across sleep cycles (restarting it on sleep causes missed `PrepareForSleep (false,)` resume signals) and redirect `systemd-inhibit` stdout to `EVENT_MUX_WFD` (`systemd` >=254 closes FDs `>= 3` across `exec`).
 * **LIFO Teardown Stack (`lib/core/trap.bash`):** Register module cleanup functions via `trap_on_exit` rather than overwriting `trap ... EXIT` directly, and never clear `trap - EXIT INT TERM` inside individual cleanup callbacks.
 
+---
+
+## 9. Module Directory Metadata & Version Checks (`lib/<module>/.module.sh`)
+
+* **Every Module Directory Requires `.module.sh`:** Every module directory under `lib/` (including nested sub-modules such as `lib/audio/ctrl/` and `lib/audio/host/`) must contain a `.module.sh` metadata file declaring `# @file <module>/.module.sh`, `# @version X.Y.Z`, `# @brief`, `# @description`, and matching `[[ -v <MODULE>_VERSION ]] || readonly <MODULE>_VERSION="X.Y.Z"`.
+* **Automated Enforcement (`bin/check-libsh`):** `check_versions` in `bin/check-libsh` must verify that every directory under `lib/` containing `.bash`/`.sh` files (excluding `.git` and `old`) ships a `.module.sh` file so `libsh status <mod>` and `libsh doc <mod>` always resolve module metadata.

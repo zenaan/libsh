@@ -11,6 +11,15 @@ PASS_COUNT=0
 FAIL_COUNT=0
 : "${VERBOSE:=0}"
 
+PASS_COUNT=0
+FAIL_COUNT=0
+: "${VERBOSE:=0}"
+
+if (( ! ${_LIBSH_FAST_TEST:-0} )); then
+	set -E
+	trap 'builtin printf "  [ABORT]: %s:%d exited with status %d\n" "${BASH_SOURCE[0]}" "$LINENO" "$?" >&2' ERR
+fi
+
 # Parse standard test suite flags (-v|--verbose, -h|--help)
 test_parse_args() {
 	while (( $# > 0 )); do

@@ -1295,11 +1295,14 @@ assert_eq "34f. libsh min-version exits 1 when module version is older than requ
 # Test 35: `bin/check-libsh versions` enforces required & matching version metadata
 # ---------------------------------------------------------------------------
 mkdir -p "$SANDBOX/ver_proj/lib/core" "$SANDBOX/ver_proj/lib/audio" "$SANDBOX/ver_proj/lib/vcs" "$SANDBOX/ver_proj/bin"
-cp "$PROJECT_ROOT/libsh.bash"          "$SANDBOX/ver_proj/"
+cp "$PROJECT_ROOT/libsh.bash"            "$SANDBOX/ver_proj/"
 cp "$PROJECT_ROOT/bin/check-libsh"       "$SANDBOX/ver_proj/bin/"
 cp "$PROJECT_ROOT/lib/core/msg.bash"     "$SANDBOX/ver_proj/lib/core/"
 cp "$PROJECT_ROOT/lib/core/trap.bash"    "$SANDBOX/ver_proj/lib/core/"
 cp "$PROJECT_ROOT/lib/vcs/ignore.bash"   "$SANDBOX/ver_proj/lib/vcs/"
+cp "$PROJECT_ROOT/lib/audio/.module.sh"  "$SANDBOX/ver_proj/lib/audio/.module.sh"
+cp "$PROJECT_ROOT/lib/core/.module.sh"   "$SANDBOX/ver_proj/lib/core/.module.sh"
+cp "$PROJECT_ROOT/lib/vcs/.module.sh"    "$SANDBOX/ver_proj/lib/vcs/.module.sh"
 
 cat > "$SANDBOX/ver_proj/lib/core/.module.sh" <<'EOF'
 # @file core/.module.sh
@@ -1369,6 +1372,12 @@ missing_mod_out="$(cd "$SANDBOX/ver_proj" && env -u LIBSH_DIRTY "$SANDBOX/ver_pr
 assert_eq "35d-1. check-libsh versions exits 1 when .module.sh lacks version metadata" "1" "$rc"
 assert_contains "35d-2. check-libsh versions reports missing version in .module.sh" \
 	"Missing version in lib/audio/.module.sh:" "$missing_mod_out"
+
+rm -f -- "$SANDBOX/ver_proj/lib/audio/.module.sh"
+bad_mod_rc=0
+bad_mod_out="$(cd "$SANDBOX/ver_proj" && env -u LIBSH_DIRTY "$SANDBOX/ver_proj/bin/check-libsh" versions 2>&1)" || bad_mod_rc=$?
+assert_eq "35d. check-libsh versions fails when a module directory lacks .module.sh" "1" "$bad_mod_rc"
+assert_contains "35e. check-libsh versions reports missing module metadata path" "Missing module metadata in lib/audio/:" "$bad_mod_out"
 
 # ---------------------------------------------------------------------------
 # Test 36: TTY & core/msg-aware colorized output in doc, search, and status

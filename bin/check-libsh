@@ -317,6 +317,7 @@ check_libsh_env_version() {
 #     at least one version (# @version or <TARGET>_VERSION).
 #   - Any file (including private _* helpers, assets, and bin/* scripts) that declares
 #     both # @version and <TARGET>_VERSION MUST have matching values.
+#   - Every module MUST have a .module.bash and/or a .module.sh file.
 check_versions() {
 	local root_dir="${1:-$LIBSH_HOME}"
 
@@ -393,6 +394,23 @@ check_versions() {
 			(( errors += 1 ))
 		fi
 	done
+
+	if [[ -d "$root_dir/lib" ]]; then
+		local -a mod_dirs=()
+		local mdir="" mrel=""
+		mapfile -d '' -t mod_dirs < <(
+			command find "$root_dir/lib" -mindepth 1 \
+				\( -name '.git' -o -name 'old' \) -prune -o \
+				-type d ! -name '.*' -print0 | LC_ALL=C command sort -z | vcs_filter_ignored "$LIBSH_HOME" "$root_dir"
+		)
+		for mdir in "${mod_dirs[@]}"; do
+			mrel="${mdir#"$root_dir"/}"
+			if [[ ! -r "$mdir/.module.sh" && ! -r "$mdir/.module.bash" ]]; then
+				msg_error "Missing module metadata in ${mrel}/:" "expected .module.sh (or .module.bash)"
+				(( errors += 1 ))
+			fi
+		done
+	fi
 
 	if (( errors > 0 )); then
 		msg_fatal "Version consistency check failed:" "$errors error(s) detected"
