@@ -92,6 +92,8 @@ mkdir -p -- "$STATE_DIR"
 chmod 700 -- "$STATE_DIR"
 
 FOB_CMD_FIFO="${FOB_CMD_FIFO:-${STATE_DIR}/cmd.fifo}"
+FOB_POWER_ACK_FIFO="${FOB_POWER_ACK_FIFO:-${STATE_DIR}/power.ack}"
+
 FOB_LOCK_FILE="${FOB_LOCK_FILE:-${STATE_DIR}/fob.lock}"
 FOB_STATE_FILE="${FOB_STATE_FILE:-${STATE_DIR}/state.env}"
 FOB_COMPILED_CFG="${FOB_COMPILED_CFG:-${STATE_DIR}/config.compiled.bash}"
@@ -279,7 +281,6 @@ SURFACE_TIMER_FN="_fob_schedule_timer"
 _FOB_CLEANING=0
 _cleanup_fob() {
 	(( _FOB_CLEANING++ )) && return 0
-	trap - EXIT INT TERM
 
 	_fob_flush_state 1 2>/dev/null || true
 	if [[ "${CFG_SETTINGS[persist_across_reboots]:-0}" == "1" && -r "$FOB_STATE_FILE" ]]; then
@@ -308,7 +309,7 @@ _cleanup_fob() {
 
 	[[ -n "${mux_wfd:-}" ]] && { exec {mux_wfd}>&- 2>/dev/null || true; mux_wfd=""; }
 	[[ -n "${mux_fd:-}" ]] && { exec {mux_fd}<&- 2>/dev/null || true; mux_fd=""; }
-	rm -f -- "$FOB_CMD_FIFO" "$FOB_OUT_FIFO" "$FADER_TOUCH_LOCK"
+	rm -f -- "$FOB_CMD_FIFO" "$FOB_POWER_ACK_FIFO" "$FADER_TOUCH_LOCK"
 	return 0
 }
 
@@ -674,7 +675,7 @@ _fob_load_config() {
 }
 
 _fob_feeder_tick() {
-	trap 'exit 0' TERM INT
+	trap 'kill $(jobs -p) 2>/dev/null || true; exit 0' TERM INT
 	local interval="$1" out_fd="$2"
 	while sleep "$interval"; do
 		printf 'TICK check\n' >&"$out_fd"
@@ -682,7 +683,7 @@ _fob_feeder_tick() {
 }
 
 _fob_feeder_cmd() {
-	trap 'exit 0' TERM INT
+	trap 'kill $(jobs -p) 2>/dev/null || true; exit 0' TERM INT
 	local out_fd="$1" fifo="$2" line=""
 	while true; do
 		while IFS= read -r line; do
@@ -692,7 +693,7 @@ _fob_feeder_cmd() {
 }
 
 _fob_feeder_cfg() {
-	trap 'exit 0' TERM INT
+	trap 'kill $(jobs -p) 2>/dev/null || true; exit 0' TERM INT
 	local out_fd="$1"
 	shift
 	local _err="" _ev="" _changed=""
@@ -727,7 +728,7 @@ _fob_feeder_cfg() {
 }
 
 _fob_feeder_host() {
-	trap 'exit 0' TERM INT
+	trap 'kill $(jobs -p) 2>/dev/null || true; exit 0' TERM INT
 	local out_fd="$1" port="$2" line=""
 	while IFS= read -r line; do
 		printf 'HOST %s\n' "$line" >&"$out_fd"
@@ -735,7 +736,7 @@ _fob_feeder_host() {
 }
 
 _fob_feeder_ctrl() {
-	trap 'exit 0' TERM INT
+	trap 'kill $(jobs -p) 2>/dev/null || true; exit 0' TERM INT
 	local out_fd="$1" ctrl_name="$2" was_connected=0 port_addr="" line=""
 	while true; do
 		port_addr="$(aseqdump -l 2>/dev/null | awk -v name="$ctrl_name" '$0 ~ name {print $1; exit}')"
@@ -765,13 +766,41 @@ _fob_feeder_ctrl() {
 	done
 }
 
+# Verify the inhibitor is active anytime fob is running with systemd-inhibit --list—you'll see fob listed under WHO with WHAT=sleep and MODE=delay
 _fob_feeder_power() {
-	trap 'exit 0' TERM INT
-	local out_fd="$1" line=""
+	local out_fd="$1" ack_fifo="$2"
+	local inhibit_pid=""
+	trap 'kill "${inhibit_pid:-}" $(jobs -p) 2>/dev/null || true; exit 0' TERM INT
+
+	_arm_inhibit() {
+		if [[ -z "${inhibit_pid:-}" ]] || ! kill -0 "$inhibit_pid" 2>/dev/null; then
+			#local who="${who:-${APP_NAME:-libsh}:power}"
+			local who="fob:power"
+			systemd-inhibit --what=sleep --who="$who" \
+				--why="Turn off control surface LEDs before sleep" \
+				--mode=delay \
+				timeout 10 cat "$ack_fifo" </dev/null >/dev/null 2>&1 &
+			inhibit_pid=$!
+		fi
+	}
+
+	_arm_inhibit
+
+	local line=""
 	while IFS= read -r line; do
 		case "$line" in
-			*"PrepareForSleep (true,)"*)  printf 'POWER SUSPEND\n' >&"$out_fd" ;;
-			*"PrepareForSleep (false,)"*) printf 'POWER RESUME\n' >&"$out_fd" ;;
+			*"PrepareForSleep (true,)"*)
+				printf 'POWER SUSPEND\n' >&"$out_fd"
+				# Wait briefly for inhibitor child to exit once main() writes to $ack_fifo
+				if [[ -n "${inhibit_pid:-}" ]]; then
+					wait "$inhibit_pid" 2>/dev/null || true
+					inhibit_pid=""
+				fi
+				;;
+			*"PrepareForSleep (false,)"*)
+				printf 'POWER RESUME\n' >&"$out_fd"
+				_arm_inhibit
+				;;
 		esac
 	done < <(exec gdbus monitor --system --dest org.freedesktop.login1 --object-path /org/freedesktop/login1 2>/dev/null)
 }
@@ -788,7 +817,7 @@ _start_tick_feeder() {
 	local out_fd="$1"
 	(
 		exec {lock_fd}<&-
-		bash -c '_fob_feeder_tick "$@"' "fob:tick" "$CARLA_HEALTH_INTERVAL" "$out_fd"
+		exec bash -c '_fob_feeder_tick "$@"' "fob:tick" "$CARLA_HEALTH_INTERVAL" "$out_fd"
 	) 2>/dev/null &
 	tick_feeder_pid=$!
 }
@@ -798,7 +827,7 @@ _start_cmd_feeder() {
 	local out_fd="$1"
 	(
 		exec {lock_fd}<&-
-		bash -c '_fob_feeder_cmd "$@"' "fob:cmd" "$out_fd" "$FOB_CMD_FIFO"
+		exec bash -c '_fob_feeder_cmd "$@"' "fob:cmd" "$out_fd" "$FOB_CMD_FIFO"
 	) 2>/dev/null &
 	cmd_feeder_pid=$!
 }
@@ -825,7 +854,7 @@ _start_cfg_feeder() {
 	done
 	(
 		exec {lock_fd}<&-
-		bash -c '_fob_feeder_cfg "$@"' "fob:cfg" "$out_fd" "${_watch_dirs[@]}"
+		exec bash -c '_fob_feeder_cfg "$@"' "fob:cfg" "$out_fd" "${_watch_dirs[@]}"
 	) 2>/dev/null &
 	cfg_feeder_pid=$!
 }
@@ -835,7 +864,7 @@ _start_host_feeder() {
 	local out_fd="$1"
 	(
 		exec {lock_fd}<&-
-		bash -c '_fob_feeder_host "$@"' "fob:host" "$out_fd" "$LISTENER_PORT"
+		exec bash -c '_fob_feeder_host "$@"' "fob:host" "$out_fd" "$LISTENER_PORT"
 	) 2>/dev/null &
 	host_feeder_pid=$!
 }
@@ -845,21 +874,21 @@ _start_ctrl_feeder() {
 	local out_fd="$1"
 	(
 		exec {lock_fd}<&-
-		bash -c '_fob_feeder_ctrl "$@"' "fob:ctrl" "$out_fd" "$CTRL_PORT"
+		exec bash -c '_fob_feeder_ctrl "$@"' "fob:ctrl" "$out_fd" "$CTRL_PORT"
 	) 2>/dev/null &
 	ctrl_feeder_pid=$!
 }
 
 # OS suspend/resume events feeder
 _start_power_feeder() {
-	local out_fd="$1"
-	if ! command -v gdbus >/dev/null 2>&1; then
-		(( ${DEBUG:-0} > 0 )) && msg_debug "Power monitor disabled:" "'gdbus' not found"
+	local out_fd="$1" ack_fifo="$2"
+	if ! command -v gdbus >/dev/null 2>&1 || ! command -v systemd-inhibit >/dev/null 2>&1; then
+		(( ${DEBUG:-0} > 0 )) && msg_debug "Power monitor disabled:" "'gdbus' or 'systemd-inhibit' not found"
 		return 0
 	fi
 	(
 		exec {lock_fd}<&-
-		bash -c '_fob_feeder_power "$@"' "fob:power" "$out_fd"
+		exec bash -c '_fob_feeder_power "$@"' "fob:power" "$out_fd" "$ack_fifo"
 	) 2>/dev/null &
 	power_feeder_pid=$!
 }
@@ -1035,14 +1064,19 @@ main() {
 	exec {mux_wfd}>"$mux_fifo"
 	rm -f -- "$mux_fifo"
 
+	rm -f -- "$FOB_CMD_FIFO"; mkfifo -m 600 -- "$FOB_CMD_FIFO"
+	rm -f -- "$FOB_POWER_ACK_FIFO"; mkfifo -m 600 -- "$FOB_POWER_ACK_FIFO"
+
 	pkill -f "oscdump.*${LISTENER_PORT}" 2>/dev/null || true
 	_start_host_feeder "$mux_wfd"
 	sleep 0.2
 	_sync_carla_links
-	_start_ctrl_feeder "$mux_wfd"
+
 	_start_tick_feeder "$mux_wfd"
 	_start_cmd_feeder "$mux_wfd"
 	_start_cfg_feeder "$mux_wfd"
+	_start_ctrl_feeder "$mux_wfd"
+	_start_power_feeder "$mux_wfd" "$FOB_POWER_ACK_FIFO"
 
 	msg_info "HOST bridge listening on" "$LISTENER_URL" "(Carla: $CARLA_HOST_URL, CMD: $FOB_CMD_FIFO)"
 
@@ -1068,11 +1102,14 @@ main() {
 				;;
 			POWER)
 				if [[ "$payload" == "SUSPEND" ]]; then
-					msg_info "System suspending:" "putting control surfaces to sleep"
+					msg_info "System suspending:" "turning off control surface LEDs"
 					ctrl_fp_suspend "fp1"
+					if [[ -p "$FOB_POWER_ACK_FIFO" ]]; then
+						printf 'OK\n' > "$FOB_POWER_ACK_FIFO" 2>/dev/null || true
+					fi
 				elif [[ "$payload" == "RESUME" ]]; then
 					msg_info "System resumed:" "waking control surfaces"
-					sleep 0.5
+					sleep 0.6
 					if ctrl_fp_resume "fp1"; then
 						_fob_sync_surfaces
 					fi

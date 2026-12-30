@@ -29,9 +29,17 @@ _trap_run_exit() {
 }
 
 # @description Install unified `EXIT`, `INT`, and `TERM` traps once (called automatically by `trap_on_exit`).
+# Subshell safe: In Bash, subshells inherit _TRAP_INSTALLED=1 while resetting
+# signal traps to default. Checking trap -p EXIT ensures trap_on_exit works
+# inside subshells too.
+#
+# > Note: `trap_init` resets `_TRAP_EXIT_STACK=()`, which prevents a subshell from accidentally running parent cleanup callbacks when a subshell re-installs `trap_init`.
 # @exitcode 0 Always succeeds.
 trap_init() {
-	(( _TRAP_INSTALLED )) && return 0
+	if (( _TRAP_INSTALLED )) && [[ -n "$(trap -p EXIT)" ]]; then
+		return 0
+	fi
+	_TRAP_EXIT_STACK=()
 	trap _trap_run_exit EXIT
 	trap 'exit 130' INT
 	trap 'exit 143' TERM

@@ -1237,6 +1237,11 @@ code, and forwards `INT` (130) and `TERM` (143) signals through the stack.
 #### trap_init
 
 Install unified `EXIT`, `INT`, and `TERM` traps once (called automatically by `trap_on_exit`).
+Subshell safe: In Bash, subshells inherit _TRAP_INSTALLED=1 while resetting
+signal traps to default. Checking trap -p EXIT ensures trap_on_exit works
+inside subshells too.
+
+> Note: `trap_init` resets `_TRAP_EXIT_STACK=()`, which prevents a subshell from accidentally running parent cleanup callbacks when a subshell re-installs `trap_init`.
 
 ##### Exit codes
 

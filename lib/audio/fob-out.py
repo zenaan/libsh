@@ -20,6 +20,7 @@ def _set_pdeathsig(parent_pid, sig=signal.SIGTERM):
             pass
 
 _set_pdeathsig(os.getppid())
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
 
 asound = ctypes.CDLL("libasound.so.2")
 
