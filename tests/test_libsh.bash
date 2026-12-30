@@ -660,6 +660,7 @@ EOF
 chmod +x "$SANDBOX/proj/bin/multi_import_tool"
 
 if command -v shellcheck >/dev/null 2>&1; then
+	rm -f -- "$SANDBOX/proj/lib/alpha.bash" "$SANDBOX/proj/lib/beta.bash"
 	sc_rc=0
 	sc_out="$(unset CDPATH; builtin cd -P "$SANDBOX/proj" && LIBSH_HOME="$SANDBOX/proj" LIBSH_PATH="$SANDBOX/proj/lib" "$PROJECT_ROOT/bin/shellcheck" bin/multi_import_tool 2>&1)" || sc_rc=$?
 	assert_eq "21c. bin/shellcheck passes with 0 warnings on multi-argument 'libsh source a b' imports${sc_out:+ ($sc_out)}" "0" "$sc_rc"
