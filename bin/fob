@@ -75,7 +75,7 @@ unset _self
 #   || . "/usr/share/libsh/libsh.bash" 2>/dev/null \
 #   || exit 1
 
-libsh source core/msg core/trap core/event core/yaml
+libsh source core/msg core/trap core/lock core/event core/yaml
 libsh source sys/power
 libsh source audio/faderport audio/host/carla_osc audio/surface
 
@@ -112,7 +112,6 @@ fader_touched=0
 # Multiplexed inbound stream FD, outbound worker FD, and background PIDs
 out_wfd=""
 out_worker_pid=""
-lock_fd=""
 
 declare -gA STATE=()
 declare -gA ACTIVE_SHADOW=()
@@ -784,7 +783,7 @@ _start_out_worker() {
 	local worker_py=""
 	worker_py="$(libsh locate audio/fob-out.py)" || msg_fatal "Missing outbound worker script:" "audio/fob-out.py"
 	(
-		exec {lock_fd}<&- # close lock_fd, so only fob PID holds the flock
+		[[ -n "${LIBSH_LOCK_FD:-}" ]] && exec {LIBSH_LOCK_FD}<&- # close lock, so only fob PID holds it
 		exec python3 -u "$worker_py" "fob:out" <&"$in_fd"
 	) &
 	out_worker_pid=$!
@@ -894,26 +893,7 @@ main() {
 		command -v "$cmd" >/dev/null 2>&1 || msg_fatal "Missing required dependency:" "$cmd"
 	done
 
-	# Open lock file descriptor first
-	exec {lock_fd}>"$FOB_LOCK_FILE" || msg_fatal "Cannot open lock file:" "$FOB_LOCK_FILE"
-
-	# If --replace was requested and another instance holds the lock, ask it to quit cleanly
-	if (( opt_replace )) && ! flock -n "$lock_fd"; then
-		if [[ -p "$FOB_CMD_FIFO" ]]; then
-			printf 'quit\n' > "$FOB_CMD_FIFO" 2>/dev/null || true
-		fi
-		local _wait=0
-		while (( _wait < 40 )) && ! flock -n "$lock_fd"; do
-			sleep 0.05
-			(( ++_wait ))
-		done
-	fi
-
-	# Now enforce single-instance exclusive lock
-	if ! flock -n "$lock_fd"; then
-		msg_fatal "Another instance of $APP_NAME is already running" "(lock: $FOB_LOCK_FILE)"
-	fi
-
+	lock_acquire "$FOB_LOCK_FILE" "$opt_replace" "$FOB_CMD_FIFO" "quit"
 	trap_on_exit _cleanup_fob
 
 	# Load & compile 3-tier YAML config synchronously on startup (fatal if invalid)

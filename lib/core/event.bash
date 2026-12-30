@@ -104,6 +104,9 @@ event_spawn_feeder() {
 	printf -v cmd_str '%q "$@"' "$fn"
 
 	(
+		if [[ -n "${LIBSH_LOCK_FD:-}" ]]; then
+			exec {LIBSH_LOCK_FD}<&-
+		fi
 		if [[ -n "${lock_fd:-}" ]]; then
 			exec {lock_fd}<&-
 		fi
@@ -143,6 +146,9 @@ event_timer() {
 	local sec="${1:-}" token="${2:-}"
 	[[ -n "${EVENT_MUX_WFD:-}" && -n "$sec" && -n "$token" ]] || return 0
 	(
+		if [[ -n "${LIBSH_LOCK_FD:-}" ]]; then
+			exec {LIBSH_LOCK_FD}<&-
+		fi
 		if [[ -n "${lock_fd:-}" ]]; then
 			exec {lock_fd}<&-
 		fi

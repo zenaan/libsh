@@ -116,6 +116,9 @@ power_watch_start() {
 	trap_on_exit power_watch_stop
 
 	(
+		if [[ -n "${LIBSH_LOCK_FD:-}" ]]; then
+			exec {LIBSH_LOCK_FD}<&-
+		fi
 		if [[ -n "${lock_fd:-}" ]]; then
 			exec {lock_fd}<&-
 		fi

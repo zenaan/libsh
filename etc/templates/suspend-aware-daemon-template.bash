@@ -37,7 +37,7 @@ else
 fi
 unset _self
 
-libsh source core/msg core/trap core/event sys/power
+libsh source core/msg core/trap core/lock core/event sys/power
 
 readonly APP_NAME="${0##*/}"
 readonly APP_VERSION="0.1.0"
@@ -46,11 +46,9 @@ STATE_DIR="${XDG_RUNTIME_DIR:-/dev/shm}/${USER}-${APP_NAME}"
 mkdir -p -- "$STATE_DIR"
 chmod 700 -- "$STATE_DIR"
 
-LOCK_FILE="${STATE_DIR}/${APP_NAME}.lock"
 CMD_FIFO="${STATE_DIR}/cmd.fifo"
 TICK_INTERVAL="${TICK_INTERVAL:-5}"
 
-lock_fd=""
 _CLEANED=0
 
 # --- Cleanup callback (registered via trap_on_exit; runs in LIFO order) ---
@@ -155,22 +153,7 @@ main() {
 			;;
 	esac
 
-	# Single-instance lock (with optional --replace handoff)
-	exec {lock_fd}>"$LOCK_FILE" || msg_fatal "Cannot open lock file:" "$LOCK_FILE"
-	if (( opt_replace )) && ! flock -n "$lock_fd"; then
-		if [[ -p "$CMD_FIFO" ]]; then
-			printf 'quit\n' > "$CMD_FIFO" 2>/dev/null || true
-		fi
-		local wait_i=0
-		while (( wait_i < 40 )) && ! flock -n "$lock_fd"; do
-			sleep 0.05
-			(( ++wait_i ))
-		done
-	fi
-	if ! flock -n "$lock_fd"; then
-		msg_fatal "Another instance of $APP_NAME is already running" "(lock: $LOCK_FILE)"
-	fi
-
+	lock_acquire "$FOB_LOCK_FILE" "$opt_replace" "$FOB_CMD_FIFO" "quit"
 	trap_on_exit _daemon_cleanup
 
 	# Open multiplexed event stream & spawn feeders

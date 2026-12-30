@@ -21,6 +21,7 @@ SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
     * [lib/audio/surface.bash](#libaudiosurfacebash) — Surface button interaction state machine, multi-button chords, and layer router.
   * **[lib/core/](#libcoremodulesh)** — Core runtime primitives for messaging, traps, and configuration loading.
     * [lib/core/event.bash](#libcoreeventbash) — Zero-polling multiplexed event loop and background feeder manager.
+    * [lib/core/lock.bash](#libcorelockbash) — Single-instance advisory file locking (`flock`) with optional `--replace` handoff.
     * [lib/core/msg.bash](#libcoremsgbash) — Stream-aware, theme-adaptive structured message output.
     * [lib/core/trap.bash](#libcoretrapbash) — Composable LIFO EXIT cleanup stack with INT/TERM signal forwarding.
     * [lib/core/yaml.bash](#libcoreyamlbash) — Layered YAML-to-Bash compiler and mtime-cached config loader.
@@ -1128,6 +1129,81 @@ done
 
 * **0**: Event read successfully.
 * **1**: EOF or `EVENT_MUX_RFD` closed.
+
+---
+
+<a id="libcorelockbash"></a>
+
+## lib/core/lock.bash
+
+Single-instance advisory file locking (`flock`) with optional `--replace` handoff.
+
+### Overview
+
+Provides non-blocking single-instance locking (`lock_acquire`) with optional
+graceful replacement of an existing running instance via a control FIFO or PID
+signal, automatic LIFO cleanup via `core/trap` (`lock_release`), and child-process
+descriptor hygiene (`lock_close_inherited`).
+
+### Index
+
+* [lock_close_inherited](#lock-close-inherited)
+* [lock_release](#lock-release)
+* [lock_acquire](#lock-acquire)
+
+<a id="lock-close-inherited"></a>
+
+#### lock_close_inherited
+
+Close any inherited lock file descriptor inside a forked child or subshell.
+
+##### Exit codes
+
+* **0**: Always succeeds.
+
+<a id="lock-release"></a>
+
+#### lock_release
+
+Release the active advisory lock and close `LIBSH_LOCK_FD`.
+
+##### Exit codes
+
+* **0**: Always succeeds.
+
+<a id="lock-acquire"></a>
+
+#### lock_acquire
+
+Acquire an exclusive non-blocking single-instance lock on `<lock_file>`.
+When `replace=1` and `<lock_file>` is already held, optionally sends `<quit_cmd>`
+to `<cmd_fifo>` (or `SIGTERM` to the recorded holder PID) and waits up to
+`<wait_steps> * 0.05s` for the previous instance to release the lock.
+Writes the current PID (`$$`) into `<lock_file>` once acquired and registers
+`lock_release` via `trap_on_exit`.
+
+##### Example
+
+```bash
+lock_acquire "$FOB_LOCK_FILE" "$opt_replace" "$FOB_CMD_FIFO" "quit"
+```
+
+##### Arguments
+
+* **$1** (string): Path to the lock file.
+* **$2** (int): Set to `1` to request graceful replacement of an existing instance (default `0`).
+* **$3** (string): Optional control FIFO path to send `<quit_cmd>` to when `replace=1`.
+* **$4** (string): Command string written to `<cmd_fifo>` on replace (default `"quit"`).
+* **$5** (int): Maximum `0.05s` polling iterations to wait for handoff (default `40`, i.e. 2.0s).
+
+##### Exit codes
+
+* **0**: Exclusive lock acquired and PID written.
+* **1**: Missing `<lock_file>` argument.
+
+##### Output on stderr
+
+* Fatal diagnostic if `<lock_file>` cannot be opened or is already locked.
 
 ---
 
