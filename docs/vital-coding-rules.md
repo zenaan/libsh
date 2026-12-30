@@ -69,6 +69,8 @@ A concise reference of non-negotiable conventions, Bash traps, and architectural
 * **Multi-Target Chaining & Empty-Arg Introspection:**
   * Subcommands that inspect categories (`list`, `tree`) should support an explicit `all` keyword as well as multiple chained targets in one invocation (e.g., `zudio ls curves surfaces`).
   * Action subcommands invoked with **no target/value arguments** (e.g., `zudio shadow_cycle`, `zudio volume`, `zudio pan`) should display current values, valid ranges/sets, and available options rather than failing with a bare syntax error.
+* **No Generic `core/args` Option Parser Library:** LibSH intentionally does **not** ship a declarative CLI option-parsing framework (`core/args`). In GNU Bash, a self-contained `while (( $# > 0 )); do case "$1" in ...` loop is ~25–35 lines, completely transparent, and handles domain-specific edge cases (such as `--` sub-tool forwarding in `bin/shellcheck` / `bin/check-libsh`, optional unit arguments in `bin/zudio`, and single-letter short-flag conventions) without DSL indirection or framework bloat. Complex multi-layered configuration belongs in `core/yaml` rather than complex CLI flag parsers.
+
 ---
 
 ## 8. Kernel-Scheduled Event Loops, Feeders & Suspend/Resume (`core/event`, `sys/power`, `core/trap`)

@@ -370,10 +370,20 @@ __libsh_check_complete() {
 
 __libsh_gen_docs_complete() {
 	local cur="${COMP_WORDS[COMP_CWORD]}"
+	local prev=""
+	(( COMP_CWORD > 0 )) && prev="${COMP_WORDS[COMP_CWORD - 1]}"
+	if [[ "$prev" == "bump" ]]; then
+		local -a targets=(libsh libsh-env fob zudio shellcheck gen-docs-libsh check-libsh)
+		local -a found=()
+		builtin mapfile -t found < <(__libsh_collect_candidates 0 1 0 1)
+		targets+=("${found[@]}")
+		builtin mapfile -t COMPREPLY < <(builtin compgen -W "${targets[*]}" -- "$cur")
+		return 0
+	fi
 	if [[ "$cur" == -* ]]; then
 		builtin mapfile -t COMPREPLY < <(builtin compgen -W "-c --check --staged -V --version -h --help" -- "$cur")
 	else
-		builtin mapfile -t COMPREPLY < <(builtin compgen -W "check help" -- "$cur")
+		builtin mapfile -t COMPREPLY < <(builtin compgen -W "bump check version help" -- "$cur")
 	fi
 }
 

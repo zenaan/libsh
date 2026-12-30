@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 # @file bin/gen-docs-libsh
-# @version 0.1.0
+# @version 0.2.0
 # @brief Generates SPDX-licensed Markdown API and CLI reference docs using `shdoc`.
 # @description
 #   Scans `libsh.bash`, all `.bash`/`.sh` libraries under `lib/`, and executable scripts
@@ -38,10 +38,10 @@ _self="${BASH_SOURCE[0]}"
 [[ "$_self" != */* ]] && _self="./$_self"
 . "${_self%/*}/../libsh.bash" && unset _self
 
-libsh source core/msg core/trap vcs/ignore
+libsh source core/msg core/trap core/semver vcs/ignore
 
 readonly APP_NAME="${0##*/}"
-readonly GEN_DOCS_VERSION="0.1.0"
+readonly GEN_DOCS_VERSION="0.2.0"
 readonly REPO_ROOT="${LIBSH_HOME}"
 
 _DOCS_TMP_DIR=""
@@ -53,8 +53,17 @@ _cleanup_docs_tmp() {
 
 check_only=0
 staged=0
+bump_mode=0
+bump_comp=""
+bump_ver=""
 while (( $# > 0 )); do
 	case "$1" in
+		bump)
+			bump_mode=1
+			bump_comp="${2:-}"
+			bump_ver="${3:-}"
+			shift 3 2>/dev/null || msg_usage "Usage:" "$APP_NAME bump <component> <X.Y.Z>"
+			;;
 		check|-c|--check)
 			check_only=1
 			shift
@@ -338,6 +347,131 @@ render_readme_with_versions() {
 	' "$src_root/README.md"
 }
 
+_replace_version_in_file() {
+	local file="$1" var_name="$2" new_ver="$3"
+	[[ -w "$file" ]] || msg_fatal "File is not writable:" "$file"
+	local tmp_f=""
+	tmp_f="$(mktemp "${TMPDIR:-/tmp}/libsh-bump.XXXXXX")"
+	awk -v var="$var_name" -v ver="$new_ver" '
+		/^# @version / {
+			print "# @version " ver
+			next
+		}
+		$0 ~ "^[[:space:]]*(readonly[[:space:]]+|export[[:space:]]+)?" var "=\"" {
+			sub(var "=\"[^\"]*\"", var "=\"" ver "\"")
+			print
+			next
+		}
+		{ print }
+	' "$file" > "$tmp_f"
+	chmod --reference="$file" "$tmp_f"
+	mv -- "$tmp_f" "$file"
+}
+
+bump_component_version() {
+	local comp="${1:-}" new_ver="${2:-}"
+	[[ -n "$comp" && -n "$new_ver" ]] || msg_usage "Usage:" "$APP_NAME bump <libsh|libsh-env|fob|zudio|shellcheck|gen-docs-libsh|check-libsh|lib/...> <X.Y.Z>"
+	semver_is_valid "$new_ver" || msg_fatal "Invalid semantic version:" "'$new_ver' (expected X.Y.Z)"
+	new_ver="${new_ver#v}"
+
+	local target_file="" var_name="" test_file="" test_var="" tag_prefix=""
+	case "$comp" in
+		libsh)
+			target_file="$REPO_ROOT/libsh.bash"
+			var_name="LIBSH_VERSION"
+			test_file="$REPO_ROOT/tests/test_libsh.bash"
+			test_var="EXPECTED_LIBSH_VERSION"
+			tag_prefix="v"
+			;;
+		libsh-env)
+			target_file="$REPO_ROOT/bin/libsh-env"
+			var_name="LIBSH_ENV_VERSION"
+			test_file="$REPO_ROOT/tests/test_libsh-core-cli.bash"
+			test_var="EXPECTED_LIBSH_ENV_VERSION"
+			tag_prefix="libsh-env-v"
+			;;
+		fob)
+			target_file="$REPO_ROOT/bin/fob"
+			var_name="FOB_VERSION"
+			tag_prefix="fob-v"
+			;;
+		zudio)
+			target_file="$REPO_ROOT/bin/zudio"
+			var_name="ZUDIO_VERSION"
+			tag_prefix="zudio-v"
+			;;
+		shellcheck)
+			target_file="$REPO_ROOT/bin/shellcheck"
+			var_name="SHELLCHECK_WRAPPER_VERSION"
+			test_file="$REPO_ROOT/tests/test_libsh-core-cli.bash"
+			test_var="EXPECTED_SHELLCHECK_WRAPPER_VERSION"
+			tag_prefix="shellcheck-v"
+			;;
+		gen-docs-libsh|gen-docs)
+			target_file="$REPO_ROOT/bin/gen-docs-libsh"
+			var_name="GEN_DOCS_VERSION"
+			test_file="$REPO_ROOT/tests/test_libsh-core-cli.bash"
+			test_var="EXPECTED_GEN_DOCS_VERSION"
+			tag_prefix="gen-docs-libsh-v"
+			;;
+		check-libsh)
+			target_file="$REPO_ROOT/bin/check-libsh"
+			var_name="CHECK_LIBSH_VERSION"
+			test_file="$REPO_ROOT/tests/test_libsh-core-cli.bash"
+			test_var="EXPECTED_CHECK_LIBSH_VERSION"
+			tag_prefix="check-libsh-v"
+			;;
+		*)
+			local cand="${comp#lib/}"
+			if [[ -f "$REPO_ROOT/lib/${cand}" ]]; then
+				# Explicit file under lib/ (e.g. lib/core/foo.sh, core/foo.sh, lib/core/.module.sh)
+				target_file="$REPO_ROOT/lib/${cand}"
+			elif [[ "$comp" == */ ]]; then
+				# Explicit module directory (e.g. core/, lib/core/)
+				cand="${cand%/}"
+				if [[ -f "$REPO_ROOT/lib/${cand}/.module.bash" ]]; then
+					target_file="$REPO_ROOT/lib/${cand}/.module.bash"
+				elif [[ -f "$REPO_ROOT/lib/${cand}/.module.sh" ]]; then
+					target_file="$REPO_ROOT/lib/${cand}/.module.sh"
+				else
+					msg_fatal "Unknown module directory:" "'$comp'"
+				fi
+			elif [[ -f "$REPO_ROOT/lib/${cand}.bash" ]]; then
+				target_file="$REPO_ROOT/lib/${cand}.bash"
+			elif [[ -f "$REPO_ROOT/lib/${cand}.sh" ]]; then
+				target_file="$REPO_ROOT/lib/${cand}.sh"
+			elif [[ -f "$REPO_ROOT/lib/${cand}/.module.bash" ]]; then
+				target_file="$REPO_ROOT/lib/${cand}/.module.bash"
+			elif [[ -f "$REPO_ROOT/lib/${cand}/.module.sh" ]]; then
+				target_file="$REPO_ROOT/lib/${cand}/.module.sh"
+			else
+				msg_fatal "Unknown bump target:" "'$comp'"
+			fi
+			var_name="$(sed -n 's/^[[:space:]]*\(readonly[[:space:]]\+\|export[[:space:]]\+\)*\([A-Z][A-Z0-9_]*_VERSION\)=.*/\2/p' "$target_file" | head -n1)"
+			[[ -n "$var_name" ]] || msg_fatal "No *_VERSION constant found in:" "$target_file"
+			;;
+	esac
+
+	local old_ver=""
+	old_ver="$(_extract_var_version "$target_file" "$var_name")"
+	if [[ -n "$old_ver" ]] && semver_lt "$new_ver" "$old_ver"; then
+		msg_fatal "Refusing version downgrade for $comp:" "$old_ver -> $new_ver"
+	fi
+
+	_replace_version_in_file "$target_file" "$var_name" "$new_ver"
+	if [[ -n "$test_file" && -n "$test_var" && -w "$test_file" ]]; then
+		_replace_version_in_file "$test_file" "$test_var" "$new_ver"
+	fi
+	if [[ "$comp" == "libsh-env" && -w "$REPO_ROOT/tests/test_libsh-env.bash" ]]; then
+		_replace_version_in_file "$REPO_ROOT/tests/test_libsh-env.bash" "EXPECTED_LIBSH_ENV_VERSION" "$new_ver"
+	fi
+
+	msg_info "Bumped $comp version:" "${old_ver:-unset} -> $new_ver"
+	if [[ -n "$tag_prefix" ]]; then
+		msg_info "Next steps:" "git commit -am \"chore(release): bump $comp to v${new_ver}\" && git tag -a ${tag_prefix}${new_ver} -m \"Release $comp ${new_ver}\""
+	fi
+}
+
 trap_on_exit _cleanup_docs_tmp
 
 src_root="$REPO_ROOT"
@@ -347,6 +481,11 @@ if (( staged )); then
 		msg_fatal "Failed to export staged Git index" "into $_INDEX_TMP_DIR"
 	fi
 	src_root="$_INDEX_TMP_DIR"
+fi
+
+if (( bump_mode )); then
+	(( staged || check_only )) && msg_fatal "Cannot combine 'bump' with --staged or --check" ""
+	bump_component_version "$bump_comp" "$bump_ver"
 fi
 
 if (( check_only )); then
