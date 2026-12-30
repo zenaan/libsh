@@ -355,7 +355,7 @@ test_zudio_cli() {
 	[[ -x "$zudio_bin" ]] || return 0
 
 	local out1="" out2="" out3="" rc=0
-	out1="$(XDG_RUNTIME_DIR="$TMP_SANDBOX" "$zudio_bin" ls -v curves surfaces)"
+	out1="$(XDG_RUNTIME_DIR="$TMP_SANDBOX" "$zudio_bin" ls -v curves surfaces)" 2>&1
 	out2="$(XDG_RUNTIME_DIR="$TMP_SANDBOX" "$zudio_bin" -v ls curves surfaces)"
 	out3="$(XDG_RUNTIME_DIR="$TMP_SANDBOX" "$zudio_bin" ls curves surfaces -v)"
 	assert_eq "zudio: flag after subcommand matches flag before subcommand" "$out1" "$out2"

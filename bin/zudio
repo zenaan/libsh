@@ -202,6 +202,7 @@ _zudio_ensure_cfg() {
 	chmod 700 -- "$STATE_DIR"
 	local -a _files=()
 	_zudio_resolve_cfg_files _files
+	mkdir -p -- "${FOB_COMPILED_CFG%/*}"
 	yaml_load "$FOB_COMPILED_CFG" "${_files[@]}"
 }
 

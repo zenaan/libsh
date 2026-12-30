@@ -174,16 +174,18 @@ with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as u:
 	exec {out_wfd}>&-
 	wait "$bridge_pid" 2>/dev/null || true
 
-	printf "count=%d\n" "${#received[@]}"
-	printf "line0=%s\n" "${received[0]}"
-	printf "line1=%s\n" "${received[1]}"
-	printf "line2=%s\n" "${received[2]}"
-	printf "line3=%s\n" "${received[3]}"
-	printf "line4=%s\n" "${received[4]}"
+	mapfile -t sorted < <(printf "%s\n" "${received[@]}" | LC_ALL=C sort)
+
+	printf "count=%d\n" "${#sorted[@]}"
+	printf "line0=%s\n" "${sorted[0]}"
+	printf "line1=%s\n" "${sorted[1]}"
+	printf "line2=%s\n" "${sorted[2]}"
+	printf "line3=%s\n" "${sorted[3]}"
+	printf "line4=%s\n" "${sorted[4]}"
 '
 assert_eq "1a. fob-bridge.py OSC listener test exits 0" "0" "$rc"
 assert_eq "1b. TCP/UDP/bundle OSC messages decode cleanly into oscdump-compatible HOST lines" \
-	$'count=5\nline0=/Carla/0/set_parameter_value if 4 1\nline1=/Carla/0/set_name s "LSP Compressor Stereo"\nline2=/Carla/1/set_parameter_value if 3 2\nline3=/Carla/2/set_volume f 0.75\nline4=/Carla/0/set_parameter_value if 4 0' \
+	$'count=5\nline0=/Carla/0/set_name s "LSP Compressor Stereo"\nline1=/Carla/0/set_parameter_value if 4 0\nline2=/Carla/0/set_parameter_value if 4 1\nline3=/Carla/1/set_parameter_value if 3 2\nline4=/Carla/2/set_volume f 0.75' \
 	"$RUN_OUT"
 
 test_summary

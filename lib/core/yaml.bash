@@ -38,6 +38,10 @@ yaml_lint() {
 # @arg $@ string One or more YAML file paths (merged left-to-right).
 yaml_compile() {
 	local out_file="${1:-}"
+	local out_dir="${out_file%/*}"
+	if [[ "$out_file" == */* && -n "$out_dir" && ! -d "$out_dir" ]]; then
+		mkdir -p -- "$out_dir"
+	fi
 	shift || true
 	[[ -n "$out_file" && $# -gt 0 ]] || msg_fatal "Usage:" "yaml_compile <out.bash> <file.yml>..."
 	_yaml_ensure_compiler
