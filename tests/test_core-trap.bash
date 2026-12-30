@@ -86,13 +86,11 @@ assert_eq "4a. SIGTERM exits with 143" "143" "$rc"
 assert_eq "4b. SIGTERM runs the EXIT cleanup stack" "term-cleaned" "$RUN_OUT"
 
 # ---------------------------------------------------------------------------
-# Test 5: SIGINT triggers EXIT stack and exits with 130
+# Test 5: SIGINT triggers EXIT stack and exits with 130 (even in background CI jobs where SIGINT starts as SIG_IGN)
 # ---------------------------------------------------------------------------
-run_trap '
-	on_int_cleanup() { printf "int-cleaned\n"; }
-	trap_on_exit on_int_cleanup
-	kill -INT "$$"
-'
+rc=0
+RUN_OUT="$(python3 -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])' \
+	bash -c 'set -euo pipefail; . "'"$SANDBOX"'/proj/libsh.bash"; libsh source core/trap; on_int_cleanup() { printf "int-cleaned\n"; }; trap_on_exit on_int_cleanup; kill -INT "$$"' 2>&1)" || rc=$?
 assert_eq "5a. SIGINT exits with 130" "130" "$rc"
 assert_eq "5b. SIGINT runs the EXIT cleanup stack" "int-cleaned" "$RUN_OUT"
 

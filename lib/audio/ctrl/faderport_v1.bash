@@ -132,6 +132,7 @@ ctrl_fp_keepalive_usb_out() {
 	local dev_id="$1"
 	local port="${_fp_port[$dev_id]:-}"
 	[[ -n "$port" ]] || return 0
+	command -v pw-link >/dev/null 2>&1 || return 0
 
 	local line="" ctrl_in=""
 	while IFS= read -r line; do
