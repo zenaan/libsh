@@ -27,6 +27,7 @@ Before committing or pushing changes, run `./bin/check-libsh` from the repositor
 * **Static lint only:** `./bin/check-libsh lint` (or `./bin/check-libsh lint bin/fob lib/core/msg.bash`)
 * **SPDX license audit only:** `./bin/check-libsh reuse`
 * **Version consistency audit only:** `./bin/check-libsh versions` (verifies every module `.module.sh` and public library declares `# @version` / `<TARGET>_VERSION` and that all dual declarations match)
+* **Version consistency audit only:** `./bin/check-libsh versions` (verifies every module directory under `lib/` ships `.module.bash` and/or `.module.sh` metadata, validates `# @version` / `<TARGET>_VERSION` semver syntax via `core/semver`, and enforces matching dual declarations)
 
 > **Note:** Both `bin/check-libsh` and `bin/gen-docs-libsh` automatically filter candidate paths through `lib/vcs/ignore.bash` (`vcs_filter_ignored`), so editor swap files (`*.swp`), backups (`*~`), and `.gitignore`d artifacts are never scanned.
 

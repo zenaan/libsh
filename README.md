@@ -30,7 +30,7 @@ Motivated by yearnings for "at least half decent" Bash module support, and the i
 * **POSIX `.sh` support:** Defaults to `.bash` module load and falls back cleanly to `.sh`.
 * **Hostile-shell & interactive REPL hardened:** Verified against custom interactive `cd()` wrappers, `CDPATH` collisions, active aliases (`expand_aliases`), custom `IFS`/`shopt` settings, and live `bash -i` PTY sessions (`tests/test_interactive.bash`).
 * **Super-DRY, zero-polling event multiplexing, locking & suspend/resume (`core/event`, `sys/power`, `core/lock`):** Build ultra-low-CPU background daemons in pure Bash without `read -t` polling loops — `core/event` multiplexes tagged streams (`TICK`, `TIMER`, `CMD`, custom feeders) over an anonymous kernel-scheduled FIFO with clean `ps` labels and automatic LIFO teardown, `sys/power` hooks into `org.freedesktop.login1` (`PrepareForSleep`) with a `systemd-inhibit --mode=delay` lock and `power_suspend_ack` handoff so hardware/state quiesces cleanly before sleep and restores immediately on wake (see [`etc/templates/suspend-aware-daemon-template.bash`](etc/templates/suspend-aware-daemon-template.bash)), and `core/lock` provides single-instance `flock` locking with `--replace` handoff.
-* **Pure-Bash version predicates & Git describe helpers (`core/semver`, `vcs/git`):** Compare dotted version strings (`semver_lt`, `semver_ge`, `semver_cmp`) and format clean `+<commits>-g<sha>[-dirty]` suffixes (`vcs_git_describe_suffix`) across scripts and tools.
+* **Pure-Bash path helpers, version predicates & Git describe utilities (`fs/path`, `core/semver`, `vcs/git`):** Canonicalize paths safely across symlinks, `..` segments, `CDPATH`, and leading `-*` names (`path_resolve`, `path_walk_up`, `path_is_within`), compare dotted version strings (`semver_lt`, `semver_ge`, `semver_cmp`), and format clean `+<commits>-g<sha>[-dirty]` suffixes (`vcs_git_describe_suffix`).
 * **GPLv3 / LGPLv3 / MIT triple licensed:** Our intention is clear, our conscience knows good from evil, and we choose to do good, and not evil.
 
 ---
@@ -270,7 +270,7 @@ msg_info "Starting cool encoder" "v1.0"
 ---
 
 ### 5. Bundled Repo & FHS Prefix Apps (`bin/`)
-For executables shipped inside LibSH (`{libsh_dir/}bin/<app>`) or installed into an FHS prefix (`<prefix>/bin/<app>` + `<prefix>/share/libsh`), resolve `libsh.bash` relative to `${BASH_SOURCE[0]}` (see [`etc/templates/app-script-template.bash`](etc/templates/app-script-template.bash) for a complete starter template):
+For executables shipped inside LibSH (`{libsh_dir/}bin/<app>`) or installed into an FHS prefix (`<prefix>/bin/<app>` + `<prefix>/share/libsh`), resolve `libsh.bash` relative to `${BASH_SOURCE[0]}` (see [`etc/templates/app-script-template.bash`](etc/templates/app-script-template.bash) for a standard CLI starter, or [`etc/templates/suspend-aware-daemon-template.bash`](etc/templates/suspend-aware-daemon-template.bash) for a zero-polling, suspend-aware background daemon template):
 
 ```bash
 #!/usr/bin/env bash
