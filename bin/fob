@@ -781,7 +781,7 @@ _start_cfg_feeder() {
 _start_out_worker() {
 	local in_fd="$1"
 	local worker_py=""
-	worker_py="$(libsh locate audio/fob-out.py)" || msg_fatal "Missing outbound worker script:" "audio/fob-out.py"
+	worker_py="$(libsh locate audio/fob-bridge.py)" || msg_fatal "Missing outbound worker script:" "audio/fob-bridge.py"
 	(
 		[[ -n "${LIBSH_LOCK_FD:-}" ]] && exec {LIBSH_LOCK_FD}<&- # close lock, so only fob PID holds it
 		exec python3 -u "$worker_py" "fob:out" <&"$in_fd"

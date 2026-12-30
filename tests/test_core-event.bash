@@ -84,8 +84,8 @@ assert_eq "1b. Custom feeder, tick, and one-shot timer all deliver expected even
 # shellcheck disable=SC2016
 run_event '
 	_sleeper_feeder() {
-		trap "exit 0" TERM INT
-		sleep 30
+		trap "kill \$(jobs -p) 2>/dev/null || true; exit 0" TERM INT
+		read -r _ < <(exec sleep 30) || true
 	}
 	export -f _sleeper_feeder
 

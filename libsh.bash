@@ -2783,7 +2783,7 @@ _libsh_help() {
 			"TERMINOLOGY" \
 			"  library   A single .bash or .sh file (e.g. core/msg)." \
 			"  module    A directory of libraries (e.g. core, audio)." \
-			"  asset     Any file or directory in LIBSH_PATH (e.g. audio/fob-out.py)." \
+			"  asset     Any file or directory in LIBSH_PATH (e.g. audio/fob-bridge.py)." \
 			"" \
 			"SUBCOMMANDS"
 		local cmd=""
@@ -2982,7 +2982,7 @@ _libsh_version() {
 #   . /path/to/libsh.bash
 #   , . core/msg core/trap shm/state
 #   , . -r audio
-#   worker_py="$(libsh locate audio/fob-out.py)"
+#   worker_py="$(libsh locate audio/fob-bridge.py)"
 #   , search -r -d
 #   , doc core/msg
 #   , info core/msg --full

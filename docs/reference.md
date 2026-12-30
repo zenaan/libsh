@@ -96,7 +96,7 @@ up to `--`). Also exposed via the zero-friction `,` alias for `libsh` and `.` al
 . /path/to/libsh.bash
 , . core/msg core/trap shm/state
 , . -r audio
-worker_py="$(libsh locate audio/fob-out.py)"
+worker_py="$(libsh locate audio/fob-bridge.py)"
 , search -r -d
 , doc core/msg
 , info core/msg --full
@@ -184,7 +184,7 @@ to persistent udev/sysfs hardware IDs (`usb-PreSonus_FaderPort-00`).
 - `_start_cfg_feeder` runs `inotifywait` and compiles/validates YAML in the
 background, atomically swapping `config.compiled.tmp` -> `config.compiled.bash`
 and emitting `CFG RELOAD` (or `CFG ERROR <reason>` without dropping state).
-- Outbound MIDI/OSC writes dispatch through persistent `lib/audio/fob-out.py`
+- Outbound MIDI/OSC writes dispatch through persistent `lib/audio/fob-bridge.py`
 (`AUDIO_MIDI_SEND_FN` / `AUDIO_OSC_SEND_FN`) with zero per-event forks.
 
 4. **Desktop Portability & `fob` / `zudio` Lifecycle:**
@@ -355,7 +355,7 @@ receives the Native Mode wake-up sequence (`91 00 64` + SysEx `F0 00 01 06 02 01
 - Under PipeWire, `Midi-Bridge:FaderPort MIDI 1 (playback)` leaves the underlying `snd-usb-audio`
 USB-MIDI OUT URB stream closed (silently dropping outbound ALSA sequencer traffic) until at
 least one PipeWire MIDI capture port is linked to it.
-- PipeWire's `Midi-Bridge` ignores ALSA ports tagged `PORT_TYPE_APPLICATION`, so `fob-out.py`
+- PipeWire's `Midi-Bridge` ignores ALSA ports tagged `PORT_TYPE_APPLICATION`, so `fob-bridge.py`
 exposes a silent `PORT_TYPE_MIDI_GENERIC` port (`fob-keepalive`) whose link keeps the USB-MIDI
 OUT endpoint open continuously without leaked Carla CCs or kernel modprobe tweaks.
 - Note: holding `Stop` ~2s -> `Output` enters Ableton LIVE/MCU mode (different note numbers);

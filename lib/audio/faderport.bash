@@ -80,7 +80,7 @@ ctrl_init() {
 	ctrl_fp_init "fp1"
 }
 
-# Flush stale ALSA sequencer subscriptions in fob-out.py after USB disconnect
+# Flush stale ALSA sequencer subscriptions in fob-bridge.py after USB disconnect
 ctrl_reset_midi_out() {
 	ctrl_fp_reset "fp1"
 }

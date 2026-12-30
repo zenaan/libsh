@@ -44,7 +44,7 @@
 #      - `_start_cfg_feeder` runs `inotifywait` and compiles/validates YAML in the
 #        background, atomically swapping `config.compiled.tmp` -> `config.compiled.bash`
 #        and emitting `CFG RELOAD` (or `CFG ERROR <reason>` without dropping state).
-#      - Outbound MIDI/OSC writes dispatch through persistent `lib/audio/fob-out.py`
+#      - Outbound MIDI/OSC writes dispatch through persistent `lib/audio/fob-bridge.py`
 #        (`AUDIO_MIDI_SEND_FN` / `AUDIO_OSC_SEND_FN`) with zero per-event forks.
 #
 #   4. **Desktop Portability & `fob` / `zudio` Lifecycle:**

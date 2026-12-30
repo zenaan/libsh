@@ -169,9 +169,9 @@ msg_warn "Cache miss" "falling back to upstream"
 
 # Locate/resolve a bundled asset, module or library path across LIBSH_PATH
 # (flat by default, -r recursive, -f fuzzy, -E regex)
-, locate audio/fob-out.py         # simple exact path within in LIBSH_PATH
-, locate -r -f fob-out.py         # -r recurse, -f fuzzy substring
-, locate -r -f -i FOB-OUT         # ... and -i ignore case
+, locate audio/fob-bridge.py         # simple exact path within in LIBSH_PATH
+, locate -r -f fob-bridge.py         # -r recurse, -f fuzzy substring
+, locate -r -f -i FOB-BRIDGE         # ... and -i ignore case
 , locate -r -E '^audio/.*\.py$'   # -E POSIX extended regular expression
 
 # Inspect loaded libraries (flat by default, -r recursive, or filtered by module prefix)

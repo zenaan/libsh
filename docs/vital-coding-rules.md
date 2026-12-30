@@ -21,7 +21,7 @@ A concise reference of non-negotiable conventions, Bash traps, and architectural
 
 ## 2. Zero-Subshell Hot Paths & `set -euo pipefail` Safety
 
-* **Zero Forks in Event Loops:** Never spawn `date`, `awk`, `sed`, `grep`, `aseqsend`, or `oscsend` inside real-time fader/MIDI/OSC paths. Populate caller variables via `local -n` and dispatch outbound MIDI/OSC through `AUDIO_MIDI_SEND_FN` / `AUDIO_OSC_SEND_FN` (`lib/audio/fob-out.py`).
+* **Zero Forks in Event Loops:** Never spawn `date`, `awk`, `sed`, `grep`, `aseqsend`, or `oscsend` inside real-time fader/MIDI/OSC paths. Populate caller variables via `local -n` and dispatch outbound MIDI/OSC through `AUDIO_MIDI_SEND_FN` / `AUDIO_OSC_SEND_FN` (`lib/audio/fob-bridge.py`).
 * **`set -e` Guarding in Conditionals:** Under `set -euo pipefail`, a `case` arm or function whose final statement is a short-circuit `(( cond )) && cmd` exits `1` when `cond` is false and aborts the script. Always use explicit `if (( cond )); then ... fi` blocks for conditional actions.
 * **ShellCheck Clean:** All scripts must pass `shellcheck` with zero warnings (e.g., separate `mkdir -p -- "$dir"` from `chmod 700 -- "$dir"` to avoid SC2174; quote prefix variables in parameter expansions `${var#"${prefix}"}` to avoid SC2295). LibSH provides `bin/shellcheck`, a drop in shellcheck wrapper supporting LibSH `libsh source mod/lib ...` library load commands.
 
@@ -75,6 +75,7 @@ A concise reference of non-negotiable conventions, Bash traps, and architectural
 * **Zero-Polling Multiplexed Event Loop (`lib/core/event.bash`):** Long-lived daemons must avoid `read -t` polling loops. Open an anonymous FIFO via `event_mux_open`, spawn background feeders via `event_spawn_feeder` (passing `EVENT_MUX_WFD` as `$1` and closing inherited `${lock_fd}` descriptors), and block in the kernel via `while event_read tag payload; do ... done`.
 * **Honest `ps` Process Labels & Clean Signal Teardown:** Launch feeders with `exec bash -c '<fn> "$@"' "<app>:<role>" "$EVENT_MUX_WFD" ...` so `ps` shows the exact function, role ID, and arguments without extra wrapper subshells. Always trap `TERM` and `INT` inside feeders and reap child pipelines (`kill $(jobs -p) 2>/dev/null || true; exit 0`).
 * **FIFO Feeder EOF Guard:** Any feeder reading from a named FIFO (`CMD` queue) must guard its outer loop (`while [[ -p "$fifo" ]]; do ... < "$fifo" || sleep 0.1; done`) so unlinking or transient open errors never trigger a 100% CPU spin loop.
+* **Interruptible sleeps:** Feeder workers must never run bare foreground `sleep N` — always `exec sleep N` or `read -r _ < <(exec ...)` — so SIGTERM interrupts them immediately on `event_mux_close`.
 * **System Suspend/Resume Delay Inhibitor (`lib/sys/power.bash`):** Use `power_watch_start` and `power_suspend_ack` instead of inline `gdbus`/`systemd-inhibit` boilerplate. Keep a single persistent `gdbus monitor` across sleep cycles (restarting it on sleep causes missed `PrepareForSleep (false,)` resume signals) and redirect `systemd-inhibit` stdout to `EVENT_MUX_WFD` (`systemd` >=254 closes FDs `>= 3` across `exec`).
 * **LIFO Teardown Stack (`lib/core/trap.bash`):** Register module cleanup functions via `trap_on_exit` rather than overwriting `trap ... EXIT` directly, and never clear `trap - EXIT INT TERM` inside individual cleanup callbacks.
 

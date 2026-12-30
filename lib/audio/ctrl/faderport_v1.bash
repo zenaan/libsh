@@ -120,7 +120,7 @@ ctrl_fp_bind_port() {
 #   - Under PipeWire, `Midi-Bridge:FaderPort MIDI 1 (playback)` leaves the underlying `snd-usb-audio`
 #     USB-MIDI OUT URB stream closed (silently dropping outbound ALSA sequencer traffic) until at
 #     least one PipeWire MIDI capture port is linked to it.
-#   - PipeWire's `Midi-Bridge` ignores ALSA ports tagged `PORT_TYPE_APPLICATION`, so `fob-out.py`
+#   - PipeWire's `Midi-Bridge` ignores ALSA ports tagged `PORT_TYPE_APPLICATION`, so `fob-bridge.py`
 #     exposes a silent `PORT_TYPE_MIDI_GENERIC` port (`fob-keepalive`) whose link keeps the USB-MIDI
 #     OUT endpoint open continuously without leaked Carla CCs or kernel modprobe tweaks.
 #   - Note: holding `Stop` ~2s -> `Output` enters Ableton LIVE/MCU mode (different note numbers);

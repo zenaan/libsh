@@ -104,9 +104,9 @@ ext_hello() { printf 'hello-from-ext'; }
 EOF
 
 # Create non-shell assets and an override copy to test `libsh locate` and `--rel`
-printf '# base python worker\n' > "$SANDBOX/proj/lib/audio/fob-out.py"
+printf '# base python worker\n' > "$SANDBOX/proj/lib/audio/fob-bridge.py"
 mkdir -p "$SANDBOX/ext_lib/audio"
-printf '# override python worker\n' > "$SANDBOX/ext_lib/audio/fob-out.py"
+printf '# override python worker\n' > "$SANDBOX/ext_lib/audio/fob-bridge.py"
 printf 'raw-manifest-data\n' > "$SANDBOX/proj/lib/core/manifest"
 printf '{"sibling":true}\n' > "$SANDBOX/proj/lib/audio/_settings.json"
 
@@ -182,7 +182,7 @@ fi
 
 if [[ -n "${TEST_LOCATE:-}" ]]; then
 	, source audio/asset-caller
-	printf 'LOC_PY=%s\n' "$(libsh locate audio/fob-out.py)"
+	printf 'LOC_PY=%s\n' "$(libsh locate audio/fob-bridge.py)"
 	printf 'LOC_RAW=%s\n' "$(libsh locate core/manifest)"
 	printf 'LOC_SH=%s\n' "$(libsh locate core/posix-only)"
 	printf 'LOC_REL_JSON=%s\n' "$(locate_rel_json)"
@@ -423,7 +423,7 @@ assert_contains "15. Hierarchical guard variables set independently" "GUARDS=1,1
 # Test 16: Asset, module and library path resolution via `libsh locate` (LIBSH_PATH precedence, extensions, --rel, missing)
 # ---------------------------------------------------------------------------
 out="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" TEST_LOCATE=1 "$SANDBOX/proj/bin/app.bash" 2>&1)" || true
-assert_contains "16a. libsh locate respects LIBSH_PATH override order" "LOC_PY=$SANDBOX/ext_lib/audio/fob-out.py" "$out"
+assert_contains "16a. libsh locate respects LIBSH_PATH override order" "LOC_PY=$SANDBOX/ext_lib/audio/fob-bridge.py" "$out"
 assert_contains "16b. libsh locate resolves extensionless raw assets" "LOC_RAW=$SANDBOX/proj/lib/core/manifest" "$out"
 assert_contains "16c. libsh locate falls back to .sh for extensionless libraries" "LOC_SH=$SANDBOX/proj/lib/core/posix-only.sh" "$out"
 assert_contains "16d. libsh locate --rel resolves sibling asset" "LOC_REL_JSON=$SANDBOX/proj/lib/audio/_settings.json" "$out"
@@ -431,23 +431,23 @@ assert_contains "16e. libsh locate --rel resolves sibling library" "LOC_REL_LIB=
 assert_contains "16f. libsh locate returns non-zero on missing asset" "LOC_MISSING=failed-cleanly" "$out"
 
 # Test 16g-16k: `libsh locate -f|--fuzzy` and `-i|--ignore-case`
-out_fzy_one="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , locate -r -f fob-out.py')"
+out_fzy_one="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , locate -r -f fob-bridge.py')"
 assert_eq "16g. libsh locate -r -f finds asset by basename and respects LIBSH_PATH shadow precedence" \
-	"$SANDBOX/ext_lib/audio/fob-out.py" "$out_fzy_one"
+	"$SANDBOX/ext_lib/audio/fob-bridge.py" "$out_fzy_one"
 
 out_fzy_multi="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , locate -r --fuzzy utils')"
 assert_contains "16h-1. libsh locate -r --fuzzy returns matching audio/utils.bash" "$SANDBOX/proj/lib/audio/utils.bash" "$out_fzy_multi"
 assert_contains "16h-2. libsh locate -r --fuzzy returns matching core/utils.bash" "$SANDBOX/proj/lib/core/utils.bash" "$out_fzy_multi"
 
 rc=0
-bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , locate -f FOB-OUT' >/dev/null 2>&1 || rc=$?
+bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , locate -f FOB-BRIDGE' >/dev/null 2>&1 || rc=$?
 assert_eq "16i. libsh locate -f is case-sensitive by default (exits 2 on case mismatch)" "2" "$rc"
 
-out_fzy_icase="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , locate -r -f -i FOB-OUT')"
-assert_eq "16j. libsh locate -r -f -i matches case-insensitively" "$SANDBOX/ext_lib/audio/fob-out.py" "$out_fzy_icase"
+out_fzy_icase="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , locate -r -f -i FOB-BRIDGE')"
+assert_eq "16j. libsh locate -r -f -i matches case-insensitively" "$SANDBOX/ext_lib/audio/fob-bridge.py" "$out_fzy_icase"
 
 rc=0
-bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , locate --rel -f fob-out.py' >/dev/null 2>&1 || rc=$?
+bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , locate --rel -f fob-bridge.py' >/dev/null 2>&1 || rc=$?
 assert_eq "16k. libsh locate rejects combining --rel and -f|--fuzzy with code 1" "1" "$rc"
 
 # Test 16l: `libsh locate -0|--null` emits NUL-terminated paths for mapfile -d ""
@@ -466,7 +466,7 @@ assert_eq "16m. libsh locate -f matches top-level module directories in flat mod
 # Test 16n-16p: `libsh locate -E|--regex`
 out_loc_re="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , locate -r -E "^audio/.*\.py$"')"
 assert_eq "16n. libsh locate -r -E matches POSIX extended regular expressions" \
-	"$SANDBOX/ext_lib/audio/fob-out.py" "$out_loc_re"
+	"$SANDBOX/ext_lib/audio/fob-bridge.py" "$out_loc_re"
 
 out_loc_re_icase="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '
 	. "'"$SANDBOX"'/proj/libsh.bash"
@@ -477,7 +477,7 @@ out_loc_re_icase="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '
 	printf "%s|leaked=%s\n" "$res" "$leaked"
 ')"
 assert_eq "16o. libsh locate -r -E -i matches case-insensitively without leaking nocasematch" \
-	"$SANDBOX/ext_lib/audio/fob-out.py|leaked=no" "$out_loc_re_icase"
+	"$SANDBOX/ext_lib/audio/fob-bridge.py|leaked=no" "$out_loc_re_icase"
 
 rc=0
 bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , locate -E "["' >/dev/null 2>&1 || rc=$?
@@ -781,7 +781,7 @@ out_pos="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '
 	printf "SRC=%s|%s\n" "$(core_util)" "$(eq_preset)"
 
 	# 2. locate: trailing -f -i
-	printf "LOC=%s\n" "$(, locate FOB-OUT -f -i -r)"
+	printf "LOC=%s\n" "$(, locate FOB-BRIDGE -f -i -r)"
 
 	# 3. list: trailing -r after subcommand & prefix
 	ls_out="$(, ls loaded media -r)"
@@ -797,7 +797,7 @@ out_pos="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '
 	printf "INST=ok\n"
 ' 2>&1)"
 assert_contains "26a. source accepts trailing -o and -r flags" "SRC=ext-override-util|eq:lowpass" "$out_pos"
-assert_contains "26b. locate accepts trailing -f -i flags" "LOC=$SANDBOX/ext_lib/audio/fob-out.py" "$out_pos"
+assert_contains "26b. locate accepts trailing -f -i flags" "LOC=$SANDBOX/ext_lib/audio/fob-bridge.py" "$out_pos"
 assert_contains "26c. list accepts trailing -r flag after subcommand and prefix" "LS=ok" "$out_pos"
 assert_contains "26d. version accepts trailing --min flag" "VER=ok" "$out_pos"
 assert_contains "26e. install and uninstall accept trailing flags" "INST=ok" "$out_pos"
@@ -806,16 +806,16 @@ assert_contains "26e. install and uninstall accept trailing flags" "INST=ok" "$o
 # Test 27: `libsh locate` and `libsh locate -f` are flat by default and recurse only with `-r|--recurse`
 # ---------------------------------------------------------------------------
 rc=0
-bash -c 'LIBSH_PATH="'"$SANDBOX"'/proj/lib"; . "'"$SANDBOX"'/proj/libsh.bash"; , locate -f fob-out.py' >/dev/null 2>&1 || rc=$?
+bash -c 'LIBSH_PATH="'"$SANDBOX"'/proj/lib"; . "'"$SANDBOX"'/proj/libsh.bash"; , locate -f fob-bridge.py' >/dev/null 2>&1 || rc=$?
 assert_eq "27a. libsh locate -f is flat by default (omits subdirectory files without -r)" "2" "$rc"
 
 rc=0
-bash -c 'LIBSH_PATH="'"$SANDBOX"'/proj/lib"; . "'"$SANDBOX"'/proj/libsh.bash"; , locate fob-out.py' >/dev/null 2>&1 || rc=$?
+bash -c 'LIBSH_PATH="'"$SANDBOX"'/proj/lib"; . "'"$SANDBOX"'/proj/libsh.bash"; , locate fob-bridge.py' >/dev/null 2>&1 || rc=$?
 assert_eq "27b. libsh locate is flat by default (omits subdirectory files without -r)" "2" "$rc"
 
-out_loc_rec="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , locate fob-out.py -r')"
+out_loc_rec="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , locate fob-bridge.py -r')"
 assert_eq "27c. libsh locate <basename> -r resolves nested asset respecting LIBSH_PATH order" \
-	"$SANDBOX/ext_lib/audio/fob-out.py" "$out_loc_rec"
+	"$SANDBOX/ext_lib/audio/fob-bridge.py" "$out_loc_rec"
 
 out_loc_deep="$(LIBSH_PATH="$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; , locate dsp/eq -r')"
 assert_eq "27d. libsh locate <subpath> -r resolves nested library with extension inference" \
@@ -1016,8 +1016,8 @@ bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh search -E "["' >/dev/null 2>&1 
 assert_eq "29p. libsh search -E exits with code 1 on invalid regex syntax" "1" "$rc"
 
 # Test 29q-29r: `libsh search -A|--assets` and `-f|--fuzzy`
-out_srch_assets="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh search fob-out.py -r -A -d')"
-assert_contains "29q. libsh search -r -A discovers non-shell assets" "audio/fob-out.py" "$out_srch_assets"
+out_srch_assets="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh search fob-bridge.py -r -A -d')"
+assert_contains "29q. libsh search -r -A discovers non-shell assets" "audio/fob-bridge.py" "$out_srch_assets"
 
 out_srch_fuzzy="$(LIBSH_PATH="$SANDBOX/ext_lib:$SANDBOX/proj/lib" bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh search -f -r documented')"
 assert_contains "29r. libsh search -f|--fuzzy works as an accepted alias" "core/documented.bash" "$out_srch_fuzzy"

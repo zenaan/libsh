@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
-# @file lib/audio/fob-out.py
+# @file lib/audio/fob-bridge.py
 # @version 0.1.0
 # @brief Persistent ALSA sequencer MIDI and Carla OSC outbound worker for fob.
 
@@ -68,7 +68,7 @@ asound.snd_midi_event_encode.restype = ctypes.c_long
 seq = ctypes.c_void_p()
 if asound.snd_seq_open(ctypes.byref(seq), b"default", SND_SEQ_OPEN_OUTPUT, 0) < 0:
     sys.exit(1)
-asound.snd_seq_set_client_name(seq, b"fob-out")
+asound.snd_seq_set_client_name(seq, b"fob-bridge")
 my_client = asound.snd_seq_client_id(seq)
 my_port = asound.snd_seq_create_simple_port(
     seq, b"out",
