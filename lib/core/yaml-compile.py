@@ -403,7 +403,8 @@ def main():
             sys.exit(1)
         if doc is not None:
             merged = deep_merge(merged, doc)
-            if idx < len(args.files) - 1 or len(args.files) == 1:
+            is_user_override = len(args.files) >= 3 and idx == len(args.files) - 1
+            if not is_user_override:
                 base_merged = deep_merge(base_merged, doc)
 
     normalize_yaml_11(merged)
