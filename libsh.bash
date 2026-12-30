@@ -1277,12 +1277,6 @@ _libsh_install() {
 		: "${env_version:=unknown}"
 	fi
 
-	local env_version="unknown"
-	if [[ -r "${LIBSH_HOME}/bin/libsh-env" ]]; then
-		env_version="$(command sed -n 's/^LIBSH_ENV_VERSION="\([^"]*\)"/\1/p' "${LIBSH_HOME}/bin/libsh-env" | command head -n1)"
-		: "${env_version:=unknown}"
-	fi
-
 	local disk_libsh_version="$LIBSH_VERSION"
 	if [[ -r "${LIBSH_HOME}/libsh.bash" ]]; then
 		local parsed_ver=""
