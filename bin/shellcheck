@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 # @file bin/shellcheck
+# @version 0.1.0
 # @brief LibSH-aware ShellCheck wrapper with zero-boilerplate transitive import resolution.
 # @description
 #   Wraps the system `shellcheck` binary so developers, editors (VS Code, Neovim,
@@ -20,6 +21,7 @@
 #   PATH="$LIBSH_HOME/bin:$PATH" shellcheck -f json1 -
 #
 # @option -K | --keep-shadow-dir Retain the generated (source/import lines rewritten) shadow directory on exit and print its path.
+# @option --wrapper-version The LibSH `shellcheck` wrapper version option: Because bin/shellcheck --version must continue forwarding --version directly to /usr/bin/shellcheck (for editors, CI, and scripts checking the underlying shellcheck binary), `bin/shellcheck` uses `--wrapper-version` to not conflict.
 # @arg $@ any Standard arguments and target files forwarded directly to `shellcheck`.
 #
 # @stdout Standard ShellCheck diagnostics (or JSON/GCC output when `-f` is passed).
@@ -27,6 +29,8 @@
 # @exitcode 0 ShellCheck passed with zero warnings.
 # @exitcode 1 ShellCheck reported warnings or errors.
 # @exitcode 127 Real `shellcheck` binary could not be found in `PATH`.
+
+SHELLCHECK_WRAPPER_VERSION="0.1.0"
 
 set -euo pipefail
 
@@ -74,6 +78,10 @@ while (( $# > 0 )); do
 		targets+=("$1")
 	else
 		case "$1" in
+			--wrapper-version)
+				printf '%s\n' "$SHELLCHECK_WRAPPER_VERSION"
+				exit 0
+				;;
 			--shadow-dir)
 				shadow_dir="${2:-}"
 				shift
@@ -122,8 +130,9 @@ done
 if (( ${#targets[@]} == 0 && ! keep_shadow )); then
 	if (( ! quiet_info )); then
 		{
-			printf 'LibSH ShellCheck wrapper options (parsed before forwarding to %s):\n' "$REAL_SC"
+			printf 'LibSH ShellCheck wrapper v%s (wrapping %s):\n' "$SHELLCHECK_WRAPPER_VERSION" "$REAL_SC"
 			printf '  -K, --keep-shadow-dir   Retain the flattened shadow directory in TMPDIR and print its path\n'
+			printf '  --wrapper-version       Print the LibSH ShellCheck wrapper version and exit\n'
 			printf '  LIBSH_PATH              Colon-separated module search path (current: %s)\n\n' "$LIBSH_PATH"
 		} >&2
 	fi

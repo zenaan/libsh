@@ -103,6 +103,15 @@ LibSH maintains **two independent annotated tag streams** so the core loader and
    git push origin main --follow-tags
    ```
 
+### Tagging a `shellcheck` Release (`shellcheck-vX.Y.Z`)
+1. Bump `SHELLCHECK_WRAPPER_VERSION="X.Y.Z"` in `bin/shellcheck` (for editors, CI, and scripts checking the current LibSH shellcheck wrapper version) and `EXPECTED_SHELLCHECK_WRAPPER_VERSION="X.Y.Z"` in `tests/test_libsh-core-cli.bash`.
+2. Regenerate CLI docs (`./bin/gen-docs-libsh`) and verify `./bin/check-libsh --staged --strict`.
+3. Tag the final commit of the release/housekeeping series and push:
+   ```bash
+   git tag -a shellcheck-vX.Y.Z -m "shellcheck X.Y.Z"
+   git push origin main --follow-tags
+   ```
+
 ## 5. Commit Message Convention (Conventional Commits)
 
 LibSH follows the [Conventional Commits](https://conventionalcommits.org) specification:

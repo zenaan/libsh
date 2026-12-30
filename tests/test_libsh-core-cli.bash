@@ -17,6 +17,8 @@ unset _SELF _TESTS_DIR
 
 test_parse_args "$@"
 
+EXPECTED_SHELLCHECK_WRAPPER_VERSION="0.1.0"
+
 printf 'Running Test Core CLI test suite...\n'
 
 # ---------------------------------------------------------------------------
@@ -162,6 +164,17 @@ if [[ -r "$LIBSH_HOME/etc/libsh.bash-completions" ]]; then
 	__libsh_complete
 	comp_man="${COMPREPLY[*]}"
 	assert_contains "6j. libsh man completion includes status" "status" "$comp_man"
+fi
+
+# ---------------------------------------------------------------------------
+# Test 7: `bin/shellcheck` wrapper version (`--wrapper-version` and `libsh version`)
+# ---------------------------------------------------------------------------
+if command -v shellcheck >/dev/null 2>&1 && [[ -x "$LIBSH_HOME/bin/shellcheck" ]]; then
+	sc_wrap_ver="$("$LIBSH_HOME/bin/shellcheck" --wrapper-version)"
+	assert_eq "7a. bin/shellcheck --wrapper-version reports ${EXPECTED_SHELLCHECK_WRAPPER_VERSION}" "${EXPECTED_SHELLCHECK_WRAPPER_VERSION}" "$sc_wrap_ver"
+
+	sc_libsh_ver="$(libsh version "./bin/shellcheck")"
+	assert_eq "7b. libsh version ./bin/shellcheck matches wrapper version" "$sc_wrap_ver" "$sc_libsh_ver"
 fi
 
 # ---------------------------------------------------------------------------
