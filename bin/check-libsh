@@ -79,7 +79,7 @@ unset _self
 (( LIBSH_JOBS = LIBSH_JOBS < 1 ? 1 : LIBSH_JOBS ))
 export LIBSH_JOBS
 
-libsh source core/msg core/trap fs/path vcs/ignore
+libsh source core/msg core/trap core/semver fs/path vcs/ignore
 
 msg_info "LIBSH_HOME=$LIBSH_HOME LIBSH_PATH=$LIBSH_PATH"
 
@@ -303,11 +303,15 @@ check_libsh_env_version() {
 	cur_ver="$(sed -n 's/^LIBSH_ENV_VERSION="\([^"]*\)"/\1/p' "$root_dir/bin/libsh-env" | head -n1)"
 	ver_line="$(sed -n '/^LIBSH_ENV_VERSION="/{=;q}' "$root_dir/bin/libsh-env")"
 
-	if [[ -n "$base_ver" && "$base_ver" == "$cur_ver" ]]; then
-		msg_warn "bin/libsh-env modified without bumping LIBSH_ENV_VERSION" "(still $cur_ver; in-place self-upgrade will not trigger)"
-		if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
-			printf '::warning file=bin/libsh-env%s::bin/libsh-env was modified without bumping LIBSH_ENV_VERSION (still %s)\n' \
-				"${ver_line:+,line=$ver_line}" "$cur_ver"
+	if [[ -n "$base_ver" && -n "$cur_ver" ]]; then
+		if semver_eq "$base_ver" "$cur_ver"; then
+			msg_warn "bin/libsh-env modified without bumping LIBSH_ENV_VERSION" "(still $cur_ver; in-place self-upgrade will not trigger)"
+			if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+				printf '::warning file=bin/libsh-env%s::bin/libsh-env was modified without bumping LIBSH_ENV_VERSION (still %s)\n' \
+					"${ver_line:+,line=$ver_line}" "$cur_ver"
+			fi
+		elif semver_lt "$cur_ver" "$base_ver"; then
+			msg_warn "bin/libsh-env version decreased" "($base_ver -> $cur_ver)"
 		fi
 	fi
 }
@@ -390,8 +394,19 @@ check_versions() {
 			msg_error "Missing version in ${rel}:" "expected # @version and/or <TARGET>_VERSION"
 			(( errors += 1 ))
 		elif [[ -n "$shdoc_ver" && -n "$var_ver" && "$shdoc_ver" != "$var_ver" ]]; then
-			msg_error "Version mismatch in ${rel}:" "# @version ${shdoc_ver} != ${var_name}=${var_ver}"
-			(( errors += 1 ))
+			if (( required_version )) && [[ -z "$shdoc_ver" && -z "$var_ver" ]]; then
+				msg_error "Missing version in ${rel}:" "expected # @version and/or <TARGET>_VERSION"
+				(( errors += 1 ))
+			elif [[ -n "$shdoc_ver" && -n "$var_ver" && "$shdoc_ver" != "$var_ver" ]]; then
+				msg_error "Version mismatch in ${rel}:" "# @version ${shdoc_ver} != ${var_name}=${var_ver}"
+				(( errors += 1 ))
+			elif [[ -n "$shdoc_ver" ]] && ! semver_is_valid "$shdoc_ver"; then
+				msg_error "Invalid # @version in ${rel}:" "'${shdoc_ver}' (expected dotted semver)"
+				(( errors += 1 ))
+			elif [[ -n "$var_ver" ]] && ! semver_is_valid "$var_ver"; then
+				msg_error "Invalid ${var_name} in ${rel}:" "'${var_ver}' (expected dotted semver)"
+				(( errors += 1 ))
+			fi
 		fi
 	done
 
