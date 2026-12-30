@@ -2,10 +2,17 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 # @file lib/audio/fob-bridge.py
-# @version 0.1.0
-# @brief Persistent ALSA sequencer MIDI and Carla OSC outbound worker for fob.
+# @version 0.2.0
+# @brief Persistent ALSA sequencer MIDI and bidirectional Carla OSC bridge worker for fob.
+# @description Zero-CPU select() OSC TCP/UDP listener design.
+#
+# `oscdump` idles at ~0.8% cpu, keeping laptop fans running and preventing lower power usage.
+#
+# - Multiplex sys.stdin outbound commands and inbound osc.tcp/osc.udp sockets via select.select()
+# - Decode OSC messages and #bundle frames into oscdump-compatible HOST lines on --mux-fd
+# - Preserve full backward compatibility when invoked without --listen/--mux-fd (interim)
 
-import ctypes, os, signal, socket, struct, sys, time
+import ctypes, os, select, signal, socket, struct, sys, time
 from urllib.parse import urlparse
 
 # Ensure kernel sends SIGTERM to this worker if the parent bin/fob process dies
@@ -189,22 +196,261 @@ def send_osc(url, path, types, arg):
     except OSError:
         pass
 
-try:
-    for raw_line in sys.stdin:
-        line = raw_line.rstrip("\n")
-        if not line:
-            continue
-        if line == "QUIT":
-            asound.snd_seq_sync_output_queue(seq)
-            break
-        if line == "RESET":
-            clear_subscriptions()
-            continue
-        parts = line.split("\t")
-        kind = parts[0]
-        if kind == "MIDI" and len(parts) >= 3:
-            send_midi_bytes(parts[1], parts[2])
-        elif kind == "OSC" and len(parts) >= 3:
-            send_osc(parts[1], parts[2], parts[3] if len(parts) > 3 else "", parts[4] if len(parts) > 4 else "")
-except KeyboardInterrupt:
-    pass
+def _osc_read_str(buf, offset):
+    end = buf.find(b"\x00", offset)
+    if end < 0:
+        return None, len(buf)
+    s = buf[offset:end].decode("utf-8", "replace")
+    next_off = (end + 4) & ~3
+    return s, next_off
+
+def decode_osc_packet(pkt, out_lines):
+    if not pkt:
+        return
+    if pkt.startswith(b"#bundle\x00"):
+        # 8-byte "#bundle\0" + 8-byte timetag = 16-byte header
+        off = 16
+        n = len(pkt)
+        while off + 4 <= n:
+            elem_len = struct.unpack(">I", pkt[off:off + 4])[0]
+            off += 4
+            if elem_len <= 0 or off + elem_len > n:
+                break
+            decode_osc_packet(pkt[off:off + elem_len], out_lines)
+            off += elem_len
+        return
+
+    path, off = _osc_read_str(pkt, 0)
+    if not path or not path.startswith("/"):
+        return
+    tags, off = _osc_read_str(pkt, off)
+    if tags is None:
+        out_lines.append(path)
+        return
+    if tags.startswith(","):
+        tags = tags[1:]
+
+    args_fmt = []
+    n = len(pkt)
+    for t in tags:
+        if t == "i":
+            if off + 4 > n:
+                break
+            val = struct.unpack(">i", pkt[off:off + 4])[0]
+            off += 4
+            args_fmt.append(str(val))
+        elif t == "f":
+            if off + 4 > n:
+                break
+            val = struct.unpack(">f", pkt[off:off + 4])[0]
+            off += 4
+            args_fmt.append(f"{val:g}")
+        elif t == "d":
+            if off + 8 > n:
+                break
+            val = struct.unpack(">d", pkt[off:off + 8])[0]
+            off += 8
+            args_fmt.append(f"{val:g}")
+        elif t == "h":
+            if off + 8 > n:
+                break
+            val = struct.unpack(">q", pkt[off:off + 8])[0]
+            off += 8
+            args_fmt.append(str(val))
+        elif t == "s" or t == "S":
+            sval, off = _osc_read_str(pkt, off)
+            if sval is None:
+                break
+            escaped = sval.replace("\\", "\\\\").replace('"', '\\"')
+            args_fmt.append(f'"{escaped}"')
+        elif t == "T":
+            args_fmt.append("#T")
+        elif t == "F":
+            args_fmt.append("#F")
+        elif t == "N":
+            args_fmt.append("Nil")
+        elif t == "I":
+            args_fmt.append("Inf")
+        elif t == "b":
+            if off + 4 > n:
+                break
+            blen = struct.unpack(">I", pkt[off:off + 4])[0]
+            off += 4 + ((blen + 3) & ~3)
+            args_fmt.append(f"[{blen}B]")
+
+    if tags:
+        if args_fmt:
+            out_lines.append(f"{path} {tags} {' '.join(args_fmt)}")
+        else:
+            out_lines.append(f"{path} {tags}")
+    else:
+        out_lines.append(path)
+
+def emit_host_lines(mux_fd, lines):
+    if mux_fd is None or not lines:
+        return
+    payload = "".join(f"HOST {ln}\n" for ln in lines).encode("utf-8")
+    try:
+        os.write(mux_fd, payload)
+    except OSError:
+        pass
+
+def handle_stdin_line(line):
+    if not line:
+        return False
+    if line == "QUIT":
+        asound.snd_seq_sync_output_queue(seq)
+        return True
+    if line == "RESET":
+        clear_subscriptions()
+        return False
+    parts = line.split("\t")
+    kind = parts[0]
+    if kind == "MIDI" and len(parts) >= 3:
+        send_midi_bytes(parts[1], parts[2])
+    elif kind == "OSC" and len(parts) >= 3:
+        send_osc(parts[1], parts[2], parts[3] if len(parts) > 3 else "", parts[4] if len(parts) > 4 else "")
+    return False
+
+def parse_args(argv):
+    listen_port = None
+    mux_fd = None
+    i = 0
+    while i < len(argv):
+        arg = argv[i]
+        if arg == "--listen" and i + 1 < len(argv):
+            val = argv[i + 1]
+            if ":" in val:
+                val = val.rstrip("/").rsplit(":", 1)[-1]
+            listen_port = int(val)
+            i += 2
+        elif arg == "--mux-fd" and i + 1 < len(argv):
+            mux_fd = int(argv[i + 1])
+            i += 2
+        else:
+            i += 1
+    return listen_port, mux_fd
+
+def main():
+    listen_port, mux_fd = parse_args(sys.argv[1:])
+
+    tcp_srv = None
+    udp_srv = None
+    if listen_port is not None and listen_port > 0:
+        tcp_srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        tcp_srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        tcp_srv.bind(("0.0.0.0", listen_port))
+        tcp_srv.listen(8)
+        tcp_srv.setblocking(False)
+
+        udp_srv = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        udp_srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        udp_srv.bind(("0.0.0.0", listen_port))
+        udp_srv.setblocking(False)
+
+    stdin_fd = sys.stdin.fileno()
+    os.set_blocking(stdin_fd, False)
+    stdin_buf = b""
+    tcp_clients = {}  # sock -> bytearray buffer
+
+    try:
+        while True:
+            rlist = [stdin_fd]
+            if tcp_srv is not None:
+                rlist.append(tcp_srv)
+            if udp_srv is not None:
+                rlist.append(udp_srv)
+            rlist.extend(tcp_clients.keys())
+
+            try:
+                readable, _, _ = select.select(rlist, [], [])
+            except InterruptedError:
+                continue
+
+            for r in readable:
+                if r == stdin_fd:
+                    try:
+                        chunk = os.read(stdin_fd, 4096)
+                    except BlockingIOError:
+                        continue
+                    except OSError:
+                        return
+                    if not chunk:
+                        # EOF on stdin -> drain remaining buffered line and exit
+                        if stdin_buf:
+                            handle_stdin_line(stdin_buf.decode("utf-8", "replace").rstrip("\r\n"))
+                        return
+                    stdin_buf += chunk
+                    while b"\n" in stdin_buf:
+                        raw_ln, stdin_buf = stdin_buf.split(b"\n", 1)
+                        if handle_stdin_line(raw_ln.decode("utf-8", "replace").rstrip("\r")):
+                            return
+
+                elif r is tcp_srv:
+                    try:
+                        conn, _ = tcp_srv.accept()
+                        conn.setblocking(False)
+                        tcp_clients[conn] = bytearray()
+                    except OSError:
+                        pass
+
+                elif r is udp_srv:
+                    try:
+                        pkt, _ = udp_srv.recvfrom(65535)
+                        lines = []
+                        decode_osc_packet(pkt, lines)
+                        emit_host_lines(mux_fd, lines)
+                    except OSError:
+                        pass
+
+                else:
+                    # Accepted OSC-over-TCP client stream (length-prefixed >I frames)
+                    buf = tcp_clients.get(r)
+                    if buf is None:
+                        continue
+                    try:
+                        data = r.recv(8192)
+                    except BlockingIOError:
+                        continue
+                    except OSError:
+                        data = b""
+                    if not data:
+                        tcp_clients.pop(r, None)
+                        try:
+                            r.close()
+                        except OSError:
+                            pass
+                        continue
+                    buf.extend(data)
+                    lines = []
+                    while len(buf) >= 4:
+                        frame_len = struct.unpack(">I", buf[:4])[0]
+                        if frame_len == 0:
+                            del buf[:4]
+                            continue
+                        if frame_len > 1048576:
+                            # Sanity guard against corrupt framing
+                            buf.clear()
+                            break
+                        if len(buf) < 4 + frame_len:
+                            break
+                        pkt = bytes(buf[4:4 + frame_len])
+                        del buf[:4 + frame_len]
+                        decode_osc_packet(pkt, lines)
+                    emit_host_lines(mux_fd, lines)
+
+    except KeyboardInterrupt:
+        pass
+    finally:
+        for c in list(tcp_clients.keys()):
+            try:
+                c.close()
+            except OSError:
+                pass
+        if tcp_srv is not None:
+            tcp_srv.close()
+        if udp_srv is not None:
+            udp_srv.close()
+
+if __name__ == "__main__":
+    main()
