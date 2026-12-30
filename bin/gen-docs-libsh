@@ -276,6 +276,51 @@ render_cli_reference() {
 	)
 }
 
+_extract_var_version() {
+	local file="$1" var_name="$2"
+	[[ -r "$file" ]] || return 1
+	sed -n "s/^[[:space:]]*\\(readonly[[:space:]]\\+\\|export[[:space:]]\\+\\)*${var_name}=\"\\([^\"]*\\)\"/\\2/p" "$file" | head -n1
+}
+
+render_readme_versions() {
+	local src_root="$1"
+	local v_libsh="" v_env="" v_fob="" v_zudio="" v_sc=""
+	v_libsh="$(_extract_var_version "$src_root/libsh.bash" "LIBSH_VERSION")"
+	v_env="$(_extract_var_version "$src_root/bin/libsh-env" "LIBSH_ENV_VERSION")"
+	v_fob="$(_extract_var_version "$src_root/bin/fob" "FOB_VERSION")"
+	v_zudio="$(_extract_var_version "$src_root/bin/zudio" "ZUDIO_VERSION")"
+	v_sc="$(_extract_var_version "$src_root/bin/shellcheck" "SHELLCHECK_WRAPPER_VERSION")"
+
+	local out="<sub>*Latest:*"
+	[[ -n "$v_libsh" ]] && out+=" <kbd><em>LibSH v${v_libsh}</em></kbd>"
+	[[ -n "$v_env" ]]   && out+=" <kbd><em>libsh-env v${v_env}</em></kbd>"
+	[[ -n "$v_fob" ]]   && out+=" <kbd><em>fob v${v_fob}</em></kbd>"
+	[[ -n "$v_zudio" ]] && out+=" <kbd><em>zudio v${v_zudio}</em></kbd>"
+	[[ -n "$v_sc" ]]    && out+=" <kbd><em>shellcheck v${v_sc}</em></kbd>"
+	out+="</sub>"
+	printf '%s\n' "$out"
+}
+
+render_readme_with_versions() {
+	local src_root="$1"
+	local banner=""
+	banner="$(render_readme_versions "$src_root")"
+	awk -v banner="$banner" '
+		/^<!-- LIBSH-VERSIONS:START -->$/ {
+			print
+			printf "%s\n", banner
+			skip = 1
+			next
+		}
+		/^<!-- LIBSH-VERSIONS:END -->$/ {
+			skip = 0
+			print
+			next
+		}
+		!skip { print }
+	' "$src_root/README.md"
+}
+
 trap_on_exit _cleanup_docs_tmp
 
 src_root="$REPO_ROOT"
@@ -292,6 +337,7 @@ if (( check_only )); then
 
 	render_lib_reference "$src_root" > "$_DOCS_TMP_DIR/reference.md"
 	render_cli_reference "$src_root" > "$_DOCS_TMP_DIR/cli-apps.md"
+	render_readme_with_versions "$src_root" > "$_DOCS_TMP_DIR/README.md"
 
 	stale=0
 	if ! cmp -s -- "$_DOCS_TMP_DIR/reference.md" "$src_root/docs/reference.md"; then
@@ -302,10 +348,21 @@ if (( check_only )); then
 		msg_error "docs/cli-apps.md is out of date" "(run $APP_NAME${staged:+ [--staged]})"
 		stale=1
 	fi
+	if ! cmp -s -- "$_DOCS_TMP_DIR/README.md" "$src_root/README.md"; then
+		msg_error "README.md version table is out of date" "(run $APP_NAME${staged:+ [--staged]})"
+		stale=1
+	fi
 	exit "$stale"
 fi
 
 mkdir -p "$REPO_ROOT/docs"
 render_lib_reference "$src_root" > "$REPO_ROOT/docs/reference.md"
 render_cli_reference "$src_root" > "$REPO_ROOT/docs/cli-apps.md"
-msg_info "Generated documentation" "docs/reference.md and docs/cli-apps.md${staged:+ (from staged index)}"
+if [[ -r "$src_root/README.md" ]]; then
+	_DOCS_TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/libsh-docs.XXXXXX")"
+	render_readme_with_versions "$src_root" > "$_DOCS_TMP_DIR/README.md"
+	if ! cmp -s -- "$_DOCS_TMP_DIR/README.md" "$REPO_ROOT/README.md"; then
+		cp -- "$_DOCS_TMP_DIR/README.md" "$REPO_ROOT/README.md"
+	fi
+fi
+msg_info "Generated documentation" "docs/reference.md, docs/cli-apps.md, and README.md versions${staged:+ (from staged index)}"
