@@ -20,6 +20,7 @@ SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
     * [lib/audio/scale.bash](#libaudioscalebash) — Zero-subshell fixed-point curve scaling between canonical micro-units (0..1000000) and host/controller domains.
     * [lib/audio/surface.bash](#libaudiosurfacebash) — Surface button interaction state machine, multi-button chords, and layer router.
   * **[lib/core/](#libcoremodulesh)** — Core runtime primitives for messaging, traps, and configuration loading.
+    * [lib/core/event.bash](#libcoreeventbash) — Zero-polling multiplexed event loop and background feeder manager.
     * [lib/core/msg.bash](#libcoremsgbash) — Stream-aware, theme-adaptive structured message output.
     * [lib/core/trap.bash](#libcoretrapbash) — Composable LIFO EXIT cleanup stack with INT/TERM signal forwarding.
     * [lib/core/yaml.bash](#libcoreyamlbash) — Layered YAML-to-Bash compiler and mtime-cached config loader.
@@ -977,6 +978,156 @@ Core runtime primitives for messaging, traps, and configuration loading.
 
 Universal foundational libraries for structured diagnostic output (`core/msg`),
 LIFO exit and signal trap chaining (`core/trap`), and layered YAML configuration (`core/yaml`).
+
+---
+
+<a id="libcoreeventbash"></a>
+
+## lib/core/event.bash
+
+Zero-polling multiplexed event loop and background feeder manager.
+
+### Overview
+
+Provides an anonymous kernel-scheduled FIFO multiplexer (`EVENT_MUX_RFD` /
+`EVENT_MUX_WFD`), background feeder lifecycle helpers (`event_spawn_feeder`),
+periodic tick generators (`event_spawn_tick`), and one-shot delayed timers
+(`event_timer`), with automatic LIFO teardown via `core/trap`.
+
+### Index
+
+* [event_mux_close](#event-mux-close)
+* [event_mux_open](#event-mux-open)
+* [event_spawn_feeder](#event-spawn-feeder)
+* [event_spawn_tick](#event-spawn-tick)
+* [event_timer](#event-timer)
+* [event_read](#event-read)
+
+<a id="event-mux-close"></a>
+
+#### event_mux_close
+
+Stop all registered event feeders and close the multiplexed event stream FDs.
+
+##### Exit codes
+
+* **0**: Always succeeds.
+
+<a id="event-mux-open"></a>
+
+#### event_mux_open
+
+Open an anonymous kernel-scheduled FIFO pair (`EVENT_MUX_RFD` and `EVENT_MUX_WFD`).
+Automatically registers `event_mux_close` on `trap_on_exit`.
+
+##### Example
+
+```bash
+event_mux_open
+while event_read tag payload; do ...; done
+```
+
+##### Arguments
+
+* **$1** (string): Optional runtime directory override (defaults to `${XDG_RUNTIME_DIR:-/dev/shm}`).
+
+##### Exit codes
+
+* **0**: Multiplexed pipe opened and registered for cleanup.
+* **1**: Failed to create or open the anonymous FIFO.
+
+<a id="event-spawn-feeder"></a>
+
+#### event_spawn_feeder
+
+Spawn an exported shell function as a tracked background feeder writing to `EVENT_MUX_WFD`.
+Closes `${lock_fd}` in the child if present so single-instance flock descriptors are never inherited.
+
+##### Example
+
+```bash
+export -f _my_feeder
+event_spawn_feeder "myapp:host" _my_feeder "$LISTENER_PORT"
+```
+
+##### Arguments
+
+* **$1** (string): Process label shown in `ps` (`$0` of the spawned `bash -c` worker, e.g. `fob:host`).
+* **$2** (string): Exported shell function name to execute; receives `$EVENT_MUX_WFD` as `$1`, followed by remaining args.
+* **...** (any): Additional arguments forwarded to `<fn>`.
+
+##### Exit codes
+
+* **0**: Feeder started and PID recorded.
+* **1**: `EVENT_MUX_WFD` not open or missing function name.
+
+<a id="event-spawn-tick"></a>
+
+#### event_spawn_tick
+
+Start a low-frequency periodic timer feeder emitting `<tag> <payload>` lines.
+
+##### Example
+
+```bash
+event_spawn_tick "fob:tick" 2 "TICK" "check"
+```
+
+##### Arguments
+
+* **$1** (string): Process label shown in `ps` (e.g. `fob:tick`).
+* **$2** (string): Sleep interval in seconds (integer or float, e.g. `2` or `0.5`).
+* **$3** (string): Event tag (defaults to `TICK`).
+* **$4** (string): Event payload (defaults to `check`).
+
+##### Exit codes
+
+* **0**: Tick feeder started.
+
+<a id="event-timer"></a>
+
+#### event_timer
+
+Schedule a one-shot non-blocking timer emitting `TIMER <token>` onto `EVENT_MUX_WFD`.
+
+##### Example
+
+```bash
+event_timer 0.35 "fp1:btn_shift:hold"
+```
+
+##### Arguments
+
+* **$1** (string): Delay in seconds (integer or float).
+* **$2** (string): Opaque timer token returned as `$payload` when `tag == TIMER`.
+
+##### Exit codes
+
+* **0**: Timer scheduled.
+
+<a id="event-read"></a>
+
+#### event_read
+
+Read the next `<tag> <payload>` event from `EVENT_MUX_RFD` (blocks in kernel with 0% CPU).
+
+##### Example
+
+```bash
+while event_read tag payload; do
+    case "$tag" in ... esac
+done
+```
+
+##### Arguments
+
+* **$1** (string): Name of caller variable (`local -n`) to receive the event tag.
+* **$2** (string): Name of caller variable (`local -n`) to receive the remainder of the line as payload.
+
+##### Exit codes
+
+* **0**: Event read successfully.
+* **1**: EOF or `EVENT_MUX_RFD` closed.
 
 ---
 

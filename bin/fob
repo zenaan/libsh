@@ -75,7 +75,7 @@ unset _self
 #   || . "/usr/share/libsh/libsh.bash" 2>/dev/null \
 #   || exit 1
 
-libsh source core/msg core/trap core/yaml
+libsh source core/msg core/trap core/event core/yaml
 libsh source sys/power
 libsh source audio/faderport audio/host/carla_osc audio/surface
 
@@ -93,6 +93,8 @@ STATE_DIR="${XDG_RUNTIME_DIR:-/dev/shm}/${USER}-fob"
 mkdir -p -- "$STATE_DIR"
 chmod 700 -- "$STATE_DIR"
 
+SURFACE_TIMER_FN="event_timer"
+
 FOB_CMD_FIFO="${FOB_CMD_FIFO:-${STATE_DIR}/cmd.fifo}"
 
 FOB_LOCK_FILE="${FOB_LOCK_FILE:-${STATE_DIR}/fob.lock}"
@@ -108,14 +110,8 @@ carla_connected=-1
 fader_touched=0
 
 # Multiplexed inbound stream FD, outbound worker FD, and background PIDs
-mux_fd=""
 out_wfd=""
 out_worker_pid=""
-host_feeder_pid=""
-ctrl_feeder_pid=""
-tick_feeder_pid=""
-cmd_feeder_pid=""
-cfg_feeder_pid=""
 lock_fd=""
 
 declare -gA STATE=()
@@ -267,17 +263,6 @@ _fob_apply_param() {
 	fi
 }
 
-_fob_schedule_timer() {
-	local _sec="$1" _token="$2"
-	[[ -n "${mux_wfd:-}" ]] || return 0
-	(
-		exec {lock_fd}<&-
-		sleep "$_sec" && printf 'TIMER %s\n' "$_token" >&"$mux_wfd"
-	) 2>/dev/null &
-}
-
-SURFACE_TIMER_FN="_fob_schedule_timer"
-
 _FOB_CLEANING=0
 _cleanup_fob() {
 	(( _FOB_CLEANING++ )) && return 0
@@ -287,15 +272,6 @@ _cleanup_fob() {
 		mkdir -p -- "${FOB_PERSIST_FILE%/*}" 2>/dev/null || true
 		cp -f -- "$FOB_STATE_FILE" "$FOB_PERSIST_FILE" 2>/dev/null || true
 	fi
-
-	local pid=""
-	for pid in "${cfg_feeder_pid:-}" "${cmd_feeder_pid:-}" "${tick_feeder_pid:-}" "${ctrl_feeder_pid:-}" "${host_feeder_pid:-}"; do
-		if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
-			disown "$pid" 2>/dev/null || true
-			pkill -TERM -P "$pid" 2>/dev/null || true
-			kill -TERM "$pid" 2>/dev/null || true
-		fi
-	done
 
 	if [[ -n "${out_wfd:-}" ]]; then
 		{ printf 'QUIT\n' >&"$out_wfd"; } 2>/dev/null || true
@@ -307,8 +283,6 @@ _cleanup_fob() {
 		wait "$out_worker_pid" 2>/dev/null || true
 	fi
 
-	[[ -n "${mux_wfd:-}" ]] && { exec {mux_wfd}>&- 2>/dev/null || true; mux_wfd=""; }
-	[[ -n "${mux_fd:-}" ]] && { exec {mux_fd}<&- 2>/dev/null || true; mux_fd=""; }
 	rm -f -- "$FOB_CMD_FIFO" "$FADER_TOUCH_LOCK"
 	return 0
 }
@@ -773,31 +747,10 @@ export -f _fob_feeder_tick _fob_feeder_cmd _fob_feeder_cfg _fob_feeder_host _fob
 export -f _fob_resolve_cfg_files
 export FOB_COMPILED_CFG LIBSH_HOME LIBSH_PATH
 
-# Low-frequency health timer TICK event generator for Carla connect/disconnect detection
-_start_tick_feeder() {
-	local out_fd="$1"
-	(
-		exec {lock_fd}<&-
-		exec bash -c '_fob_feeder_tick "$@"' "fob:tick" "$CARLA_HEALTH_INTERVAL" "$out_fd"
-	) 2>/dev/null &
-	tick_feeder_pid=$!
-}
-
-# Event-driven CLI command event stream listener (from zudio) - $FOB_CMD_FIFO
-_start_cmd_feeder() {
-	local out_fd="$1"
-	(
-		exec {lock_fd}<&-
-		exec bash -c '_fob_feeder_cmd "$@"' "fob:cmd" "$out_fd" "$FOB_CMD_FIFO"
-	) 2>/dev/null &
-	cmd_feeder_pid=$!
-}
-
 # Run inotifywait -m (persistent monitor mode) on the resolved real paths of
 # all active config files (and ~/.config/fob/) in a single continuous kernel
 # watch so it never exits and re-arms between saves of any config file.
 _start_cfg_feeder() {
-	local out_fd="$1"
 	if ! command -v inotifywait >/dev/null 2>&1; then
 		msg_warn "Config hot-reload disabled:" "'inotifywait' not found (install inotify-tools)"
 		return 0
@@ -813,31 +766,7 @@ _start_cfg_feeder() {
 		_dir="${_real%/*}/"
 		[[ " ${_watch_dirs[*]} " == *" $_dir "* ]] || _watch_dirs+=("$_dir")
 	done
-	(
-		exec {lock_fd}<&-
-		exec bash -c '_fob_feeder_cfg "$@"' "fob:cfg" "$out_fd" "${_watch_dirs[@]}"
-	) 2>/dev/null &
-	cfg_feeder_pid=$!
-}
-
-# Host/rack/plugin (carla) events feeder
-_start_host_feeder() {
-	local out_fd="$1"
-	(
-		exec {lock_fd}<&-
-		exec bash -c '_fob_feeder_host "$@"' "fob:host" "$out_fd" "$LISTENER_PORT"
-	) 2>/dev/null &
-	host_feeder_pid=$!
-}
-
-# Controller surface events feeder
-_start_ctrl_feeder() {
-	local out_fd="$1"
-	(
-		exec {lock_fd}<&-
-		exec bash -c '_fob_feeder_ctrl "$@"' "fob:ctrl" "$out_fd" "$CTRL_PORT"
-	) 2>/dev/null &
-	ctrl_feeder_pid=$!
+	event_spawn_feeder "${APP_NAME}:cfg" _fob_feeder_cfg "${_watch_dirs[@]}"
 }
 
 # Outbound Worker: Persistent ALSA-sequencer events + OSC socket events sender, eliminating per-event process-spawn jitter (~2–15 ms -> ~0.15 ms)
@@ -851,14 +780,6 @@ _start_out_worker() {
 	) &
 	out_worker_pid=$!
 }
-
-
-# Feeders block in kernel with 0% CPU until an event (MIDI, OSC, CTRL etc)
-# arrives or USB unplugs etc.
-# To handle FaderPort Soft-Reboot Port unsubscribed: When Port
-# unsubscribed comes from the FaderPort's own client ID ($port_id),
-# aseqdump must break and reconnect even if FaderPort is still
-# visible in aseqdump -l
 
 # Sync physical surface faders and LEDs from canonical STATE without writing to host
 _fob_sync_surfaces() {
@@ -1003,32 +924,36 @@ main() {
 	_start_out_worker "$out_rfd"
 	exec {out_rfd}<&-
 
-	# Create anonymous pipe for inbound event mux (read end = $mux_fd, write end = $mux_wfd)
-	local mux_fifo="" mux_wfd=""
-	mux_fifo="$(mktemp -u "${XDG_RUNTIME_DIR:-/dev/shm}/${APP_NAME}.mux.XXXXXX.fifo")"
-	mkfifo "$mux_fifo"
-	exec {mux_fd}<>"$mux_fifo"
-	exec {mux_wfd}>"$mux_fifo"
-	rm -f -- "$mux_fifo"
+	event_mux_open || msg_fatal "Failed to open event multiplexer" ""
 
-	rm -f -- "$FOB_CMD_FIFO"; mkfifo -m 600 -- "$FOB_CMD_FIFO"
+# Feeders block in kernel with 0% CPU until an event (MIDI, OSC, CTRL etc)
+# arrives or USB unplugs etc.
+# To handle FaderPort Soft-Reboot Port unsubscribed: When Port
+# unsubscribed comes from the FaderPort's own client ID ($port_id),
+# aseqdump must break and reconnect even if FaderPort is still
+# visible in aseqdump -l
+
+# fob:tick  Low-frequency health timer TICK event generator for Carla connect/disconnect detection
+# fob:cmd   Event-driven CLI command event stream listener (from zudio) - $FOB_CMD_FIFO
+# fob:host  Host/rack/plugin (carla) events feeder
+# fob:ctrl  Controller surface events feeder
 
 	pkill -f "oscdump.*${LISTENER_PORT}" 2>/dev/null || true
-	_start_host_feeder "$mux_wfd"
+	event_spawn_feeder "${APP_NAME}:host" _fob_feeder_host "$LISTENER_PORT"
 	sleep 0.2
 	_sync_carla_links
 
-	_start_tick_feeder "$mux_wfd"
-	_start_cmd_feeder "$mux_wfd"
-	_start_cfg_feeder "$mux_wfd"
-	_start_ctrl_feeder "$mux_wfd"
-	power_watch_start "$mux_wfd" "${APP_NAME}:power" "Turn off control surface LEDs before sleep"
+	event_spawn_tick   "${APP_NAME}:tick" "$CARLA_HEALTH_INTERVAL" "TICK" "check"
+	event_spawn_feeder "${APP_NAME}:cmd"  _fob_feeder_cmd  "$FOB_CMD_FIFO"
+	_start_cfg_feeder
+	event_spawn_feeder "${APP_NAME}:ctrl" _fob_feeder_ctrl "$CTRL_PORT"
+	power_watch_start  "$EVENT_MUX_WFD" "${APP_NAME}:power" "Turn off control surface LEDs before sleep"
 
 	msg_info "HOST bridge listening on" "$LISTENER_URL" "(Carla: $CARLA_HOST_URL, CMD: $FOB_CMD_FIFO)"
 
 	# Main event loop: sleeps in kernel until CTRL, HOST, CMD, or TICK arrives
 	local tag="" payload=""
-	while IFS=' ' read -r tag payload <&"$mux_fd"; do
+	while event_read tag payload; do
 		case "$tag" in
 			TICK)  _sync_carla_links ;;
 			TIMER) surface_on_timer "$payload" ;;
@@ -1064,4 +989,3 @@ main() {
 }
 
 main "$@"
-
