@@ -25,6 +25,8 @@ SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
     * [lib/core/yaml.bash](#libcoreyamlbash) — Layered YAML-to-Bash compiler and mtime-cached config loader.
   * **[lib/shm/](#libshmmodulesh)** — Shared-memory and low-latency state persistence helpers.
     * [lib/shm/state.bash](#libshmstatebash) — Atomic file-backed state persistence (designed for `/dev/shm` or tmpfs).
+  * **lib/sys/**
+    * [lib/sys/power.bash](#libsyspowerbash) — System suspend/resume event monitor with systemd-logind delay inhibitor.
   * **[lib/text/](#libtextmodulesh)** — Text processing, formatting, and string utilities.
     * [lib/text/format.bash](#libtextformatbash) — Human-readable byte and text formatting helpers.
   * **[lib/vcs/](#libvcsmodulesh)** — Version control system helpers and ignore-filter utilities.
@@ -1416,6 +1418,73 @@ shm_state_set "/dev/shm/zudio.vol" "0.42"
 ##### Output on stderr
 
 * Error diagnostic on invalid arguments, or fatal message if the write fails.
+
+---
+
+<a id="libsyspowerbash"></a>
+
+## lib/sys/power.bash
+
+System suspend/resume event monitor with systemd-logind delay inhibitor.
+
+### Overview
+
+Monitors `org.freedesktop.login1` `PrepareForSleep` D-Bus signals via a
+persistent `gdbus monitor` stream while holding a `systemd-inhibit --mode=delay`
+sleep lock. Emits `POWER SUSPEND` and `POWER RESUME` lines to a multiplexed
+event file descriptor and releases the delay inhibitor cleanly when the caller
+acknowledges suspend completion via `power_suspend_ack`.
+
+### Index
+
+* [power_watch_stop](#power-watch-stop)
+* [power_watch_start](#power-watch-start)
+* [power_suspend_ack](#power-suspend-ack)
+
+<a id="power-watch-stop"></a>
+
+#### power_watch_stop
+
+Stop the background power event watcher and remove its ACK FIFO.
+
+##### Exit codes
+
+* **0**: Always succeeds.
+
+<a id="power-watch-start"></a>
+
+#### power_watch_start
+
+Start watching system suspend/resume events and emit `POWER SUSPEND` / `POWER RESUME` to `<out_fd>`.
+
+##### Example
+
+```bash
+power_watch_start "$mux_wfd" "fob:power" "Turn off control surface LEDs before sleep"
+```
+
+##### Arguments
+
+* **$1** (int): Writable file descriptor receiving `POWER SUSPEND` and `POWER RESUME` lines.
+* **$2** (string): Inhibitor `--who` label (defaults to `${APP_NAME:-libsh}:power`).
+* **$3** (string): Inhibitor `--why` description (defaults to `"Prepare daemon state before sleep"`).
+* **$4** (int): Maximum seconds to hold the sleep delay lock awaiting `power_suspend_ack` (defaults to `10`).
+* **$5** (string): Optional custom ACK FIFO path (auto-created in runtime dir if omitted).
+
+##### Exit codes
+
+* **0**: Watcher started (or cleanly skipped if `gdbus`/`systemd-inhibit` unavailable).
+* **1**: Missing `<out_fd>` argument or FIFO creation failure.
+
+<a id="power-suspend-ack"></a>
+
+#### power_suspend_ack
+
+Release the active `systemd-inhibit` sleep delay lock after completing suspend cleanup.
+
+##### Exit codes
+
+* **0**: Always succeeds.
 
 ---
 
