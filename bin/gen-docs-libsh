@@ -279,7 +279,7 @@ render_cli_reference() {
 _extract_var_version() {
 	local file="$1" var_name="$2"
 	[[ -r "$file" ]] || return 1
-	sed -n "s/^[[:space:]]*\\(readonly[[:space:]]\\+\\|export[[:space:]]\\+\\)*${var_name}=\"\\([^\"]*\\)\"/\\2/p" "$file" | head -n1
+	sed -n "s/^[[:space:]]*\(readonly[[:space:]]\+\|export[[:space:]]\+\)*${var_name}=\"\([^\"]*\)\".*/\2/p" "$file" | head -n1
 }
 
 render_readme_versions() {
@@ -306,15 +306,26 @@ render_readme_with_versions() {
 	local banner=""
 	banner="$(render_readme_versions "$src_root")"
 	awk -v banner="$banner" '
-		/^<!-- LIBSH-VERSIONS:START -->$/ {
-			print
-			printf "%s\n", banner
+		/<!-- LIBSH-VERSIONS:START -->.*<!-- LIBSH-VERSIONS:END -->/ {
+			pre = $0
+			sub(/<!-- LIBSH-VERSIONS:START -->.*/, "", pre)
+			post = $0
+			sub(/.*<!-- LIBSH-VERSIONS:END -->/, "", post)
+			printf "%s<!-- LIBSH-VERSIONS:START --> %s <!-- LIBSH-VERSIONS:END -->%s\n", pre, banner, post
+			next
+		}
+		/<!-- LIBSH-VERSIONS:START -->/ {
+			pre = $0
+			sub(/<!-- LIBSH-VERSIONS:START -->.*/, "", pre)
+			printf "%s<!-- LIBSH-VERSIONS:START --> %s ", pre, banner
 			skip = 1
 			next
 		}
-		/^<!-- LIBSH-VERSIONS:END -->$/ {
+		skip && /<!-- LIBSH-VERSIONS:END -->/ {
+			post = $0
+			sub(/.*<!-- LIBSH-VERSIONS:END -->/, "", post)
+			printf "<!-- LIBSH-VERSIONS:END -->%s\n", post
 			skip = 0
-			print
 			next
 		}
 		!skip { print }
