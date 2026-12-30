@@ -23,6 +23,7 @@ SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
     * [lib/core/event.bash](#libcoreeventbash) — Zero-polling multiplexed event loop and background feeder manager.
     * [lib/core/lock.bash](#libcorelockbash) — Single-instance advisory file locking (`flock`) with optional `--replace` handoff.
     * [lib/core/msg.bash](#libcoremsgbash) — Stream-aware, theme-adaptive structured message output.
+    * [lib/core/semver.bash](#libcoresemverbash) — Version comparison and validation helpers (`sort -V` / semver semantics).
     * [lib/core/trap.bash](#libcoretrapbash) — Composable LIFO EXIT cleanup stack with INT/TERM signal forwarding.
     * [lib/core/yaml.bash](#libcoreyamlbash) — Layered YAML-to-Bash compiler and mtime-cached config loader.
   * **[lib/shm/](#libshmmodulesh)** — Shared-memory and low-latency state persistence helpers.
@@ -32,6 +33,7 @@ SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
   * **[lib/text/](#libtextmodulesh)** — Text processing, formatting, and string utilities.
     * [lib/text/format.bash](#libtextformatbash) — Human-readable byte and text formatting helpers.
   * **[lib/vcs/](#libvcsmodulesh)** — Version control system helpers and ignore-filter utilities.
+    * [lib/vcs/git.bash](#libvcsgitbash) — Git repository root discovery and version describe suffix formatting.
     * [lib/vcs/ignore.bash](#libvcsignorebash) — Filter file path streams using active Version Control System ignore rules.
 
 ---
@@ -1445,6 +1447,153 @@ msg_text "Operation completed."
 
 ---
 
+<a id="libcoresemverbash"></a>
+
+## lib/core/semver.bash
+
+Version comparison and validation helpers (`sort -V` / semver semantics).
+
+### Overview
+
+Provides predicates (`semver_lt`, `semver_le`, `semver_gt`, `semver_ge`,
+`semver_eq`), three-way comparison (`semver_cmp`), and version format validation
+(`semver_is_valid`) for dotted version strings and pre-release tags.
+
+### Index
+
+* [semver_is_valid](#semver-is-valid)
+* [semver_eq](#semver-eq)
+* [semver_lt](#semver-lt)
+* [semver_le](#semver-le)
+* [semver_gt](#semver-gt)
+* [semver_ge](#semver-ge)
+* [semver_cmp](#semver-cmp)
+
+<a id="semver-is-valid"></a>
+
+#### semver_is_valid
+
+Return 0 if `<ver>` is a non-empty dotted version string (with optional `v` prefix or `-pre`/`+build` suffix).
+
+##### Example
+
+```bash
+semver_is_valid "0.4.11" && echo "valid"
+```
+
+##### Arguments
+
+* **$1** (string): Version string to validate.
+
+##### Exit codes
+
+* **0**: Valid version string.
+* **1**: Empty or malformed version string.
+
+<a id="semver-eq"></a>
+
+#### semver_eq
+
+Return 0 if `$1 == $2` (ignoring optional leading `v` prefix).
+
+##### Arguments
+
+* **$1** (string): First version string.
+* **$2** (string): Second version string.
+
+##### Exit codes
+
+* **0**: Versions are equal.
+* **1**: Versions differ.
+
+<a id="semver-lt"></a>
+
+#### semver_lt
+
+Return 0 if `$1 < $2` according to natural version sort (`sort -V`).
+
+##### Arguments
+
+* **$1** (string): First version string.
+* **$2** (string): Second version string.
+
+##### Exit codes
+
+* **0**: `$1` is strictly less than `$2`.
+* **1**: `$1` is greater than or equal to `$2`.
+
+<a id="semver-le"></a>
+
+#### semver_le
+
+Return 0 if `$1 <= $2`.
+
+##### Arguments
+
+* **$1** (string): First version string.
+* **$2** (string): Second version string.
+
+##### Exit codes
+
+* **0**: `$1` is less than or equal to `$2`.
+* **1**: `$1` is strictly greater than `$2`.
+
+<a id="semver-gt"></a>
+
+#### semver_gt
+
+Return 0 if `$1 > $2` according to natural version sort (`sort -V`).
+
+##### Arguments
+
+* **$1** (string): First version string.
+* **$2** (string): Second version string.
+
+##### Exit codes
+
+* **0**: `$1` is strictly greater than `$2`.
+* **1**: `$1` is less than or equal to `$2`.
+
+<a id="semver-ge"></a>
+
+#### semver_ge
+
+Return 0 if `$1 >= $2`.
+
+##### Arguments
+
+* **$1** (string): First version string.
+* **$2** (string): Second version string.
+
+##### Exit codes
+
+* **0**: `$1` is greater than or equal to `$2`.
+* **1**: `$1` is strictly less than `$2`.
+
+<a id="semver-cmp"></a>
+
+#### semver_cmp
+
+Three-way version comparison populating `<out_var>` with `-1` (`$2 < $3`), `0` (`$2 == $3`), or `1` (`$2 > $3`).
+
+##### Example
+
+```bash
+semver_cmp cmp "0.4.10" "0.4.11"   # cmp=-1
+```
+
+##### Arguments
+
+* **$1** (string): Name of caller variable (`local -n`) to receive `-1`, `0`, or `1`.
+* **$2** (string): First version string.
+* **$3** (string): Second version string.
+
+##### Exit codes
+
+* **0**: Comparison completed.
+
+---
+
 <a id="libcoretrapbash"></a>
 
 ## lib/core/trap.bash
@@ -1792,6 +1941,69 @@ Version control system helpers and ignore-filter utilities.
 ### Overview
 
 Git and VCS integration libraries such as `.gitignore` stream filtering (`vcs/ignore`).
+
+---
+
+<a id="libvcsgitbash"></a>
+
+## lib/vcs/git.bash
+
+Git repository root discovery and version describe suffix formatting.
+
+### Overview
+
+Provides Git working-tree root resolution (`vcs_git_root`) and clean
+`+<commits>-g<sha>[-dirty]` version suffix formatting (`vcs_git_describe_suffix`).
+
+### Index
+
+* [vcs_git_root](#vcs-git-root)
+* [vcs_git_describe_suffix](#vcs-git-describe-suffix)
+
+<a id="vcs-git-root"></a>
+
+#### vcs_git_root
+
+Populate `<out_var>` with the canonical top-level Git repository root containing `[dir]`.
+Hardened against inherited `GIT_DIR`/`GIT_WORK_TREE`.
+
+##### Example
+
+```bash
+vcs_git_root repo_root "$PWD"
+```
+
+##### Arguments
+
+* **$1** (string): Name of caller variable (`local -n`) to receive the repository root path.
+* **$2** (string): Directory inside the repository (defaults to `$PWD`).
+
+##### Exit codes
+
+* **0**: Repository root resolved.
+* **1**: Directory is not inside a Git work tree.
+
+<a id="vcs-git-describe-suffix"></a>
+
+#### vcs_git_describe_suffix
+
+Populate `<out_var>` with `+<commits>-g<sha>[-dirty]` (or `-dirty` / `+g<sha>[-dirty]`) for `<dir>`.
+
+##### Example
+
+```bash
+vcs_git_describe_suffix suffix "$LIBSH_HOME" "v*"
+```
+
+##### Arguments
+
+* **$1** (string): Name of caller variable (`local -n`) to receive the suffix string (empty if clean on tag or not Git).
+* **$2** (string): Directory inside the Git repository.
+* **$3** (string): Tag glob pattern passed to `git describe --match` (defaults to `*`).
+
+##### Exit codes
+
+* **0**: Always succeeds.
 
 ---
 
