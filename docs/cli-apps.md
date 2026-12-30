@@ -57,7 +57,7 @@ Connects a PreSonus FaderPort Classic V1 MIDI controller surface to a Linux
 Carla audio effects host (plugin 'rack'), bridging hardware fader, rotary knob
 and buttons with Carla host OSC callbacks and plugin parameters.
 
-Depends on **LibSH** along with external CLI utilities: `aseqdump`, `oscdump`,
+Depends on **LibSH** along with external CLI utilities: `aseqdump`,
 `pw-link`, `python3` (`libasound.so.2`), and `stdbuf`.
 
 <a id="usage"></a>
@@ -79,7 +79,7 @@ fob [ help | version ]
 | Link | Direction | Transport | Health / Reconnect Rule |
 | :--- | :--- | :--- | :--- |
 | `fob > host` | Outbound | Persistent ALSA seq (`libasound`) + `pw-link` | Checked on `TICK`; re-syncs all 5 states when Carla starts. |
-| `fob < host` | Inbound | `oscdump` TCP listener -> OSC stream | Stays open permanently; re-sends `/register` on Carla `0->1`. |
+| `fob < host` | Inbound | Persistent Python `select()` TCP/UDP listener -> `HOST` stream | Stays open permanently; re-sends `/register` on Carla `0->1`. |
 | `fob > ctrl` | Outbound | Persistent ALSA seq (`libasound`) | Kept alive by `_ctrl_keepalive_usb_out`; inits on CTRL connect. |
 | `fob < ctrl` | Inbound | `aseqdump -p "$CTRL_PORT"` -> CTRL stream | Self-healing subshell emits `CTRL CONNECTED` / `DISCONNECTED`. |
 | `zudio > fob` | Inbound | Named FIFO (`$FOB_CMD_FIFO`) -> `CMD` stream | Non-blocking command queue for zero-latency CLI control. |
@@ -93,11 +93,10 @@ background producers write tagged lines (`CTRL ...`, `HOST ...`, `CMD ...`, `TIC
 into a single anonymous FIFO pipe (`$mux_fd`), while a persistent `python3`
 outbound worker handles all ALSA MIDI and OSC socket writes with zero `fork()` overhead:
 
-* **Producer 1 (`_start_host_feeder`):** Event-driven Carla host event OSC stream listener (`stdbuf -o0 oscdump`). Blocks in the kernel until an OSC packet arrives on `LISTENER_PORT` emitting `HOST <line>`.
-* **Producer 2 (`_start_ctrl_feeder`):** Event-driven FaderPort controller ctrl event MIDI stream listener (`stdbuf -oL aseqdump`) with automatic USB hotplug recovery. Blocks in the kernel until a MIDI event arrives or the USB device disconnects, emitting `CTRL CONNECTED`, `CTRL <event>`, or `CTRL DISCONNECTED`.
-* **Producer 3 (`_start_tick_feeder`):** Low-frequency health timer TICK event generator (`sleep "$CARLA_HEALTH_INTERVAL"`) emitting `TICK check` to trigger Carla port/link health verification.
-* **Producer 4 (`_start_cmd_feeder`):** Event-driven local cli/command event stream listener on `$FOB_CMD_FIFO` (`zudio` -> `fob`), blocking in the kernel until a command arrives and emitting `CMD <line>`.
-* **Outbound Worker (`_start_out_worker`):** Persistent outbound events process (`python3` `ctypes` `libasound.so.2`) for ALSA sequencer MIDI events output and native sockets for Carla host OSC `/register` & `/unregister` events output, eliminating per-event process-spawn jitter (~2–15 ms -> ~0.15 ms).
+* **Bidirectional Bridge Worker (`_start_bridge_worker`):** Persistent `python3` (`ctypes` `libasound.so.2` + `select.select()`) worker handling outbound ALSA sequencer MIDI + Carla OSC sends **and** inbound `osc.tcp`/`osc.udp` packets on `LISTENER_PORT` (emitting `HOST <line>` into `$EVENT_MUX_WFD` with 0.0% idle CPU and zero `oscdump`/`fork()` overhead).
+* **Producer 2 (`_fob_feeder_ctrl()`):** Event-driven FaderPort controller ctrl event MIDI stream listener (`stdbuf -oL aseqdump`) with automatic USB hotplug recovery. Blocks in the kernel until a MIDI event arrives or the USB device disconnects, emitting `CTRL CONNECTED`, `CTRL <event>`, or `CTRL DISCONNECTED`.
+* **Producer 3 (`_fob_feeder_tick()`):** Low-frequency health timer TICK event generator (`sleep "$CARLA_HEALTH_INTERVAL"`) emitting `TICK check` to trigger Carla port/link health verification.
+* **Producer 4 (`_fob_feeder_cmd()`):** Event-driven local cli/command event stream listener on `$FOB_CMD_FIFO` (`zudio` -> `fob`), blocking in the kernel until a command arrives and emitting `CMD <line>`.
 
 <a id="architecture--power-efficiency-notes"></a>
 

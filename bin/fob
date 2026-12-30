@@ -9,7 +9,7 @@
 # Carla audio effects host (plugin 'rack'), bridging hardware fader, rotary knob
 # and buttons with Carla host OSC callbacks and plugin parameters.
 #
-# Depends on **LibSH** along with external CLI utilities: `aseqdump`, `oscdump`,
+# Depends on **LibSH** along with external CLI utilities: `aseqdump`,
 # `pw-link`, `python3` (`libasound.so.2`), and `stdbuf`.
 #
 # ### Usage
@@ -27,7 +27,7 @@
 # | Link | Direction | Transport | Health / Reconnect Rule |
 # | :--- | :--- | :--- | :--- |
 # | `fob > host` | Outbound | Persistent ALSA seq (`libasound`) + `pw-link` | Checked on `TICK`; re-syncs all 5 states when Carla starts. |
-# | `fob < host` | Inbound | `oscdump` TCP listener -> OSC stream | Stays open permanently; re-sends `/register` on Carla `0->1`. |
+# | `fob < host` | Inbound | Persistent Python `select()` TCP/UDP listener -> `HOST` stream | Stays open permanently; re-sends `/register` on Carla `0->1`. |
 # | `fob > ctrl` | Outbound | Persistent ALSA seq (`libasound`) | Kept alive by `_ctrl_keepalive_usb_out`; inits on CTRL connect. |
 # | `fob < ctrl` | Inbound | `aseqdump -p "$CTRL_PORT"` -> CTRL stream | Self-healing subshell emits `CTRL CONNECTED` / `DISCONNECTED`. |
 # | `zudio > fob` | Inbound | Named FIFO (`$FOB_CMD_FIFO`) -> `CMD` stream | Non-blocking command queue for zero-latency CLI control. |
@@ -39,11 +39,10 @@
 # into a single anonymous FIFO pipe (`$mux_fd`), while a persistent `python3`
 # outbound worker handles all ALSA MIDI and OSC socket writes with zero `fork()` overhead:
 #
-# * **Producer 1 (`_start_host_feeder`):** Event-driven Carla host event OSC stream listener (`stdbuf -o0 oscdump`). Blocks in the kernel until an OSC packet arrives on `LISTENER_PORT` emitting `HOST <line>`.
-# * **Producer 2 (`_start_ctrl_feeder`):** Event-driven FaderPort controller ctrl event MIDI stream listener (`stdbuf -oL aseqdump`) with automatic USB hotplug recovery. Blocks in the kernel until a MIDI event arrives or the USB device disconnects, emitting `CTRL CONNECTED`, `CTRL <event>`, or `CTRL DISCONNECTED`.
-# * **Producer 3 (`_start_tick_feeder`):** Low-frequency health timer TICK event generator (`sleep "$CARLA_HEALTH_INTERVAL"`) emitting `TICK check` to trigger Carla port/link health verification.
-# * **Producer 4 (`_start_cmd_feeder`):** Event-driven local cli/command event stream listener on `$FOB_CMD_FIFO` (`zudio` -> `fob`), blocking in the kernel until a command arrives and emitting `CMD <line>`.
-# * **Outbound Worker (`_start_out_worker`):** Persistent outbound events process (`python3` `ctypes` `libasound.so.2`) for ALSA sequencer MIDI events output and native sockets for Carla host OSC `/register` & `/unregister` events output, eliminating per-event process-spawn jitter (~2–15 ms -> ~0.15 ms).
+# * **Bidirectional Bridge Worker (`_start_bridge_worker`):** Persistent `python3` (`ctypes` `libasound.so.2` + `select.select()`) worker handling outbound ALSA sequencer MIDI + Carla OSC sends **and** inbound `osc.tcp`/`osc.udp` packets on `LISTENER_PORT` (emitting `HOST <line>` into `$EVENT_MUX_WFD` with 0.0% idle CPU and zero `oscdump`/`fork()` overhead).
+# * **Producer 2 (`_fob_feeder_ctrl()`):** Event-driven FaderPort controller ctrl event MIDI stream listener (`stdbuf -oL aseqdump`) with automatic USB hotplug recovery. Blocks in the kernel until a MIDI event arrives or the USB device disconnects, emitting `CTRL CONNECTED`, `CTRL <event>`, or `CTRL DISCONNECTED`.
+# * **Producer 3 (`_fob_feeder_tick()`):** Low-frequency health timer TICK event generator (`sleep "$CARLA_HEALTH_INTERVAL"`) emitting `TICK check` to trigger Carla port/link health verification.
+# * **Producer 4 (`_fob_feeder_cmd()`):** Event-driven local cli/command event stream listener on `$FOB_CMD_FIFO` (`zudio` -> `fob`), blocking in the kernel until a command arrives and emitting `CMD <line>`.
 #
 # ### Architecture & Power Efficiency Notes
 #
@@ -709,14 +708,6 @@ _fob_feeder_cfg() {
 	done < <(exec inotifywait -m -q --format '%w%f' -e close_write,moved_to,create "$@" 2>/dev/null)
 }
 
-_fob_feeder_host() {
-	trap 'kill $(jobs -p) 2>/dev/null || true; exit 0' TERM INT
-	local out_fd="$1" port="$2" line=""
-	while IFS= read -r line; do
-		printf 'HOST %s\n' "$line" >&"$out_fd"
-	done < <(exec stdbuf -o0 oscdump "osc.tcp://:$port" 2>/dev/null)
-}
-
 _fob_feeder_ctrl() {
 	trap 'kill $(jobs -p) 2>/dev/null || true; exit 0' TERM INT
 	local out_fd="$1" ctrl_name="$2" was_connected=0 port_addr="" line=""
@@ -749,7 +740,7 @@ _fob_feeder_ctrl() {
 }
 
 # fob feeders: tick, cmd, cfg, host, ctrl:
-export -f _fob_feeder_tick _fob_feeder_cmd _fob_feeder_cfg _fob_feeder_host _fob_feeder_ctrl
+export -f _fob_feeder_tick _fob_feeder_cmd _fob_feeder_cfg _fob_feeder_ctrl
 
 # fob power (suspend/resume) feeder:
 export -f _fob_resolve_cfg_files
@@ -777,14 +768,14 @@ _start_cfg_feeder() {
 	event_spawn_feeder "${APP_NAME}:cfg" _fob_feeder_cfg "${_watch_dirs[@]}"
 }
 
-# Outbound Worker: Persistent ALSA-sequencer events + OSC socket events sender, eliminating per-event process-spawn jitter (~2–15 ms -> ~0.15 ms)
-_start_out_worker() {
-	local in_fd="$1"
+# Host outbound + inbound (MIDI + OSC) Worker: Persistent ALSA-sequencer events + OSC socket events sender, eliminating per-event process-spawn jitter (~2–15 ms -> ~0.15 ms) and with zero-cpu wait (no poll).
+_start_bridge_worker() {
+	local in_fd="$1" mux_fd="$2" listen_port="$3"
 	local worker_py=""
-	worker_py="$(libsh locate audio/fob-bridge.py)" || msg_fatal "Missing outbound worker script:" "audio/fob-bridge.py"
+	worker_py="$(libsh locate audio/fob-bridge.py)" || msg_fatal "Missing bridge worker script:" "audio/fob-bridge.py"
 	(
-		[[ -n "${LIBSH_LOCK_FD:-}" ]] && exec {LIBSH_LOCK_FD}<&- # close lock, so only fob PID holds it
-		exec python3 -u "$worker_py" "fob:out" <&"$in_fd"
+		lock_close_inherited
+		exec python3 -u "$worker_py" "fob:bridge" --listen "$listen_port" --mux-fd "$mux_fd" <&"$in_fd"
 	) &
 	out_worker_pid=$!
 }
@@ -889,7 +880,7 @@ main() {
 	done
 
 	local cmd=""
-	for cmd in aseqdump flock oscdump pw-link python3 stdbuf; do
+	for cmd in aseqdump flock pw-link python3 stdbuf; do
 		command -v "$cmd" >/dev/null 2>&1 || msg_fatal "Missing required dependency:" "$cmd"
 	done
 
@@ -902,20 +893,32 @@ main() {
 
 	_fob_run_sync_policy
 
+	# Open multiplexed event stream first so fob-bridge.py can emit HOST events directly into $EVENT_MUX_WFD
+	event_mux_open "$STATE_DIR" || msg_fatal "Failed to open event multiplexer" ""
+
 	# Create anonymous pipe for outbound worker (read end = $out_rfd, write end = $out_wfd)
 	local out_fifo="" out_rfd=""
-	out_fifo="$(mktemp -u "${XDG_RUNTIME_DIR:-/dev/shm}/${APP_NAME}.out.XXXXXX.fifo")"
-	mkfifo "$out_fifo"
+	out_fifo="$(mktemp -u "${STATE_DIR}/${APP_NAME}.out.XXXXXX.fifo")"
+	mkfifo -m 600 -- "$out_fifo"
 	exec {out_rfd}<>"$out_fifo"
 	exec {out_wfd}>"$out_fifo"
 	rm -f -- "$out_fifo"
 
-	_start_out_worker "$out_rfd"
+	_start_bridge_worker "$out_rfd" "$EVENT_MUX_WFD" "$LISTENER_PORT"
 	exec {out_rfd}<&-
 
-	event_mux_open || msg_fatal "Failed to open event multiplexer" ""
+	rm -f -- "$FOB_CMD_FIFO"; mkfifo -m 600 -- "$FOB_CMD_FIFO"
 
-# Feeders block in kernel with 0% CPU until an event (MIDI, OSC, CTRL etc)
+	sleep 0.1
+	_sync_carla_links
+
+	event_spawn_tick   "${APP_NAME}:tick" "$CARLA_HEALTH_INTERVAL" "TICK" "check"
+	event_spawn_feeder "${APP_NAME}:cmd"  _fob_feeder_cmd  "$FOB_CMD_FIFO"
+	_start_cfg_feeder
+	event_spawn_feeder "${APP_NAME}:ctrl" _fob_feeder_ctrl "$CTRL_PORT"
+	power_watch_start  "$EVENT_MUX_WFD" "${APP_NAME}:power" "Turn off control surface LEDs before sleep"
+
+# Feeders (just above) block in kernel with 0% CPU until an event (MIDI, OSC, CTRL etc)
 # arrives or USB unplugs etc.
 # To handle FaderPort Soft-Reboot Port unsubscribed: When Port
 # unsubscribed comes from the FaderPort's own client ID ($port_id),
@@ -926,19 +929,6 @@ main() {
 # fob:cmd   Event-driven CLI command event stream listener (from zudio) - $FOB_CMD_FIFO
 # fob:host  Host/rack/plugin (carla) events feeder
 # fob:ctrl  Controller surface events feeder
-
-	pkill -f "oscdump.*${LISTENER_PORT}" 2>/dev/null || true
-	event_spawn_feeder "${APP_NAME}:host" _fob_feeder_host "$LISTENER_PORT"
-	sleep 0.2
-	_sync_carla_links
-
-	event_spawn_tick   "${APP_NAME}:tick" "$CARLA_HEALTH_INTERVAL" "TICK" "check"
-	event_spawn_feeder "${APP_NAME}:cmd"  _fob_feeder_cmd  "$FOB_CMD_FIFO"
-	_start_cfg_feeder
-	event_spawn_feeder "${APP_NAME}:ctrl" _fob_feeder_ctrl "$CTRL_PORT"
-	power_watch_start  "$EVENT_MUX_WFD" "${APP_NAME}:power" "Turn off control surface LEDs before sleep"
-
-	msg_info "HOST bridge listening on" "$LISTENER_URL" "(Carla: $CARLA_HOST_URL, CMD: $FOB_CMD_FIFO)"
 
 	# Main event loop: sleeps in kernel until CTRL, HOST, CMD, or TICK arrives
 	local tag="" payload=""
