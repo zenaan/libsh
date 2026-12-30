@@ -42,10 +42,11 @@ libsh source core/msg core/trap core/lock core/event sys/power
 readonly APP_NAME="${0##*/}"
 readonly APP_VERSION="0.1.0"
 
-STATE_DIR="${XDG_RUNTIME_DIR:-/dev/shm}/${USER}-${APP_NAME}"
+STATE_DIR="${XDG_RUNTIME_DIR:-/dev/shm}/${USER:-$(id -un)}-${APP_NAME}"
 mkdir -p -- "$STATE_DIR"
 chmod 700 -- "$STATE_DIR"
 
+LOCK_FILE="${STATE_DIR}/${APP_NAME}.lock"
 CMD_FIFO="${STATE_DIR}/cmd.fifo"
 TICK_INTERVAL="${TICK_INTERVAL:-5}"
 
@@ -153,7 +154,7 @@ main() {
 			;;
 	esac
 
-	lock_acquire "$FOB_LOCK_FILE" "$opt_replace" "$FOB_CMD_FIFO" "quit"
+	lock_acquire "$LOCK_FILE" "$opt_replace" "$CMD_FIFO" "quit"
 	trap_on_exit _daemon_cleanup
 
 	# Open multiplexed event stream & spawn feeders
