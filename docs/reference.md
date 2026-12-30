@@ -26,6 +26,8 @@ SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
     * [lib/core/semver.bash](#libcoresemverbash) — Version comparison and validation helpers (`sort -V` / semver semantics).
     * [lib/core/trap.bash](#libcoretrapbash) — Composable LIFO EXIT cleanup stack with INT/TERM signal forwarding.
     * [lib/core/yaml.bash](#libcoreyamlbash) — Layered YAML-to-Bash compiler and mtime-cached config loader.
+  * **[lib/fs/](#libfsmodulesh)** — Filesystem path canonicalization, inspection, and traversal utilities.
+    * [lib/fs/path.bash](#libfspathbash) — Zero-subshell-on-fast-path canonical path resolution and filesystem path helpers.
   * **[lib/shm/](#libshmmodulesh)** — Shared-memory and low-latency state persistence helpers.
     * [lib/shm/state.bash](#libshmstatebash) — Atomic file-backed state persistence (designed for `/dev/shm` or tmpfs).
   * **[lib/sys/](#libsysmodulesh)** — Operating system and service lifecycle integration utilities.
@@ -1710,6 +1712,223 @@ Recompiles only when any source YAML or the compiler script is newer than `$cach
 
 * **$1** (string): Cache `.bash` path (e.g., `$STATE_DIR/config.compiled.bash`).
 * **...** (string): One or more YAML file paths (merged left-to-right).
+
+---
+
+<a id="libfsmodulesh"></a>
+
+## fs/.module.sh
+
+Filesystem path canonicalization, inspection, and traversal utilities.
+
+### Overview
+
+Zero-subshell-on-fast-path helpers for canonical path resolution,
+component splitting, upward project-root discovery, and containment checks (`fs/path`).
+
+---
+
+<a id="libfspathbash"></a>
+
+## lib/fs/path.bash
+
+Zero-subshell-on-fast-path canonical path resolution and filesystem path helpers.
+
+### Overview
+
+Provides hostile-shell-safe (`CDPATH`, leading `-*`, symlinks) path canonicalization
+(`path_resolve`), pure-Bash component extraction (`path_dir`, `path_base`,
+`path_ext`, `path_stem`, `path_join`), upward marker traversal (`path_walk_up`),
+and directory containment predicates (`path_is_within`).
+
+### Index
+
+* [path_resolve](#path-resolve)
+* [path_dir](#path-dir)
+* [path_base](#path-base)
+* [path_ext](#path-ext)
+* [path_stem](#path-stem)
+* [path_join](#path-join)
+* [path_walk_up](#path-walk-up)
+* [path_is_within](#path-is-within)
+
+<a id="path-resolve"></a>
+
+#### path_resolve
+
+Populate `<out_var>` with the canonical physical path of `<path>`,
+resolving symlinks, `.`/`..` segments, and leading `-*` names safely.
+Executes with zero forks when `<path>` is already an un-symlinked canonical path.
+
+##### Example
+
+```bash
+path_resolve canon_file "./../lib/../lib/core/msg.bash"
+```
+
+##### Arguments
+
+* **$1** (string): Name of caller variable (`local -n`) to receive the canonical path.
+* **$2** (string): File or directory path to resolve.
+
+##### Exit codes
+
+* **0**: Path resolved into `<out_var>`.
+* **1**: Empty path or parent directory cannot be resolved.
+
+<a id="path-dir"></a>
+
+#### path_dir
+
+Populate `<out_var>` with the directory portion of `<path>` (pure-Bash `dirname`).
+
+##### Example
+
+```bash
+path_dir parent "/usr/local/bin/fob"   # parent="/usr/local/bin"
+```
+
+##### Arguments
+
+* **$1** (string): Name of caller variable (`local -n`) to receive the directory path.
+* **$2** (string): Input path.
+
+##### Exit codes
+
+* **0**: Always succeeds.
+
+<a id="path-base"></a>
+
+#### path_base
+
+Populate `<out_var>` with the final filename component of `<path>` (pure-Bash `basename`).
+
+##### Example
+
+```bash
+path_base name "/usr/local/bin/fob/"   # name="fob"
+```
+
+##### Arguments
+
+* **$1** (string): Name of caller variable (`local -n`) to receive the basename.
+* **$2** (string): Input path.
+
+##### Exit codes
+
+* **0**: Always succeeds.
+
+<a id="path-ext"></a>
+
+#### path_ext
+
+Populate `<out_var>` with the file extension including leading dot (e.g. `.bash`),
+or empty string for extensionless files and dotfiles (e.g. `.bashrc`, `Makefile`).
+
+##### Example
+
+```bash
+path_ext ext "lib/core/msg.bash"   # ext=".bash"
+```
+
+##### Arguments
+
+* **$1** (string): Name of caller variable (`local -n`) to receive the extension.
+* **$2** (string): Input path.
+
+##### Exit codes
+
+* **0**: Always succeeds.
+
+<a id="path-stem"></a>
+
+#### path_stem
+
+Populate `<out_var>` with the basename of `<path>` without its final extension.
+
+##### Example
+
+```bash
+path_stem stem "lib/core/msg.bash"   # stem="msg"
+```
+
+##### Arguments
+
+* **$1** (string): Name of caller variable (`local -n`) to receive the stem.
+* **$2** (string): Input path.
+
+##### Exit codes
+
+* **0**: Always succeeds.
+
+<a id="path-join"></a>
+
+#### path_join
+
+Safely join `<base>` and one or more `<segment>` arguments into `<out_var>`
+without duplicate `/` separators (resets to `<segment>` if a segment starts with `/`).
+
+##### Example
+
+```bash
+path_join full "/usr/local/" "share/libsh/" "libsh.bash"
+```
+
+##### Arguments
+
+* **$1** (string): Name of caller variable (`local -n`) to receive the joined path.
+* **$2** (string): Base path.
+* **...** (string): Additional path segments.
+
+##### Exit codes
+
+* **0**: Always succeeds.
+
+<a id="path-walk-up"></a>
+
+#### path_walk_up
+
+Walk upward from `<start_dir>` to `/` looking for `<dir>/<marker_relpath>`,
+populating `<out_var>` with the matching canonical directory.
+
+##### Example
+
+```bash
+path_walk_up proj_root "$PWD" "libsh.bash"
+```
+
+##### Arguments
+
+* **$1** (string): Name of caller variable (`local -n`) to receive the matching directory.
+* **$2** (string): Starting directory path (defaults to `$PWD`).
+* **$3** (string): Relative file or directory marker to test at each ancestor.
+
+##### Exit codes
+
+* **0**: Matching ancestor directory found and stored in `<out_var>`.
+* **1**: Marker not found before reaching `/` or invalid starting directory.
+
+<a id="path-is-within"></a>
+
+#### path_is_within
+
+Return 0 if canonical `<child_path>` resides within (or equals) canonical `<parent_dir>`.
+
+##### Example
+
+```bash
+path_is_within "$target_file" "$SANDBOX" && rm -rf -- "$target_file"
+```
+
+##### Arguments
+
+* **$1** (string): Candidate child path.
+* **$2** (string): Parent directory boundary.
+
+##### Exit codes
+
+* **0**: `<child_path>` is inside or equal to `<parent_dir>`.
+* **1**: `<child_path>` is outside `<parent_dir>` or cannot be resolved.
 
 ---
 
