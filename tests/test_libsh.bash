@@ -1383,6 +1383,25 @@ bad_mod_out="$(cd "$SANDBOX/ver_proj" && env -u LIBSH_DIRTY "$SANDBOX/ver_proj/b
 assert_eq "35d. check-libsh versions fails when a module directory lacks .module.bash" "1" "$bad_mod_rc"
 assert_contains "35e. check-libsh versions reports missing module metadata path" "Missing module metadata in lib/audio/:" "$bad_mod_out"
 
+# 35f-g. Positive + negative namerefs assertions:
+cat > "$SANDBOX/ver_proj/lib/core/bad_nameref.bash" <<'EOF'
+# @file lib/core/bad_nameref.bash
+# @version 0.1.0
+# @brief Fixture with unprefixed local inside nameref function.
+libsh guard && return 0
+[[ -v CORE_BAD_NAMEREF_VERSION ]] || readonly CORE_BAD_NAMEREF_VERSION="0.1.0"
+bad_ref_fn() {
+	local -n _out="$1"
+	local val="oops"
+	_out="$val"
+}
+EOF
+bad_nr_rc=0
+bad_nr_out="$(cd "$SANDBOX/ver_proj" && env -u LIBSH_DIRTY "$SANDBOX/ver_proj/bin/check-libsh" namerefs 2>&1)" || bad_nr_rc=$?
+assert_eq "35f. check-libsh namerefs fails on unprefixed local inside local -n function" "1" "$bad_nr_rc"
+assert_contains "35g. check-libsh namerefs reports exact file and variable name" "unprefixed local 'val'" "$bad_nr_out"
+rm -f -- "$SANDBOX/ver_proj/lib/core/bad_nameref.bash"
+
 # ---------------------------------------------------------------------------
 # Test 36: TTY & core/msg-aware colorized output in doc, search, and status
 # ---------------------------------------------------------------------------

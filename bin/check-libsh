@@ -33,11 +33,13 @@
 #   bin/check-libsh lint bin/fob
 #   bin/check-libsh docs
 #   bin/check-libsh reuse
+#   bin/check-libsh namerefs
 #
 # @option -l | --lint-only Run only `bin/shellcheck` on all scripts or specified `[target ...]`.
 # @option -d | --docs-only Run only `bin/gen-docs-libsh check`.
 # @option -t | --tests-only Run all test suites or specified `[target ...]` suites.
 # @option -r | --reuse-only Run only SPDX REUSE license verification.
+# @option -n | --namerefs-only Run only namerefs
 # @option --staged Export the Git index to a temporary directory and run checks against staged changes only.
 # @option --strict Fail if optional linters (`shellcheck`, `shdoc`, `reuse`) are not installed.
 # @option --skip-reuse Skip the SPDX REUSE compliance step during a full run.
@@ -317,6 +319,69 @@ check_tool_versions() {
 	done
 }
 
+check_namerefs() {
+	local root_dir="${1:-$LIBSH_HOME}"
+	[[ -d "$root_dir/lib" ]] || return 0
+
+	local -a files=()
+	mapfile -d '' -t files < <(
+		command find "$root_dir/lib" \
+			\( -name '.git' -o -name 'old' \) -prune -o \
+			-type f \( -name '*.bash' -o -name '*.sh' \) -print0 | LC_ALL=C command sort -z | vcs_filter_ignored "$LIBSH_HOME" "$root_dir"
+	)
+	(( ${#files[@]} == 0 )) && return 0
+
+	local violations=""
+	violations="$(awk -v root="$root_dir/" '
+		FNR == 1 {
+			fn = ""; has_n = 0; delete locals; n = 0
+			rel = FILENAME
+			if (index(rel, root) == 1) rel = substr(rel, length(root) + 1)
+		}
+		/^[a-zA-Z0-9_-]+[[:space:]]*\(\)/ {
+			fn = $1; has_n = 0; delete locals; n = 0
+		}
+		/^[[:space:]]*local[[:space:]]+-n[[:space:]]+/ {
+			has_n = 1
+			line = $0
+			sub(/^[[:space:]]*local[[:space:]]+-n[[:space:]]+/, "", line)
+			sub(/=.*/, "", line)
+			if (line !~ /^_/) {
+				locals[++n] = rel ":" FNR " (" fn "): nameref \x27" line "\x27 must start with \x27_\x27"
+			}
+		}
+		/^[[:space:]]*local[[:space:]]+/ && $0 !~ /^[[:space:]]*local[[:space:]]+-n[[:space:]]+/ {
+			line = $0
+			sub(/^[[:space:]]*local[[:space:]]+(-[a-zA-Z]+[[:space:]]+)*/, "", line)
+			sub(/[[:space:]]+#.*/, "", line)
+			cnt = split(line, parts, /[[:space:]]+/)
+			for (i = 1; i <= cnt; i++) {
+				v = parts[i]
+				sub(/=.*/, "", v)
+				if (v ~ /^[a-zA-Z][a-zA-Z0-9_]*$/) {
+					locals[++n] = rel ":" FNR " (" fn "): unprefixed local \x27" v "\x27 inside local -n function"
+				}
+			}
+		}
+		/^}/ {
+			if (has_n && n > 0) {
+				for (i = 1; i <= n; i++) print locals[i]
+			}
+			fn = ""; has_n = 0; n = 0
+		}
+	' "${files[@]}")"
+
+	if [[ -n "$violations" ]]; then
+		local vline=""
+		while IFS= read -r vline; do
+			msg_error "Nameref shadowing hazard:" "$vline"
+		done <<< "$violations"
+		msg_fatal "Nameref hygiene check failed" "(prefix all local variables with '_' inside local -n functions)"
+	fi
+
+	msg_info "Nameref hygiene passed" "(${#files[@]} library files checked)"
+}
+
 # Verify version declarations across libsh.bash, lib/ (both modules and libraries), and bin/:
 #   - Every module (.module.bash and/or .module.sh metadata file) and public library (.bash/.sh, not _*) MUST declare
 #     at least one version (`# @version ...` or `<TARGET>_VERSION=...`).
@@ -586,8 +651,13 @@ main() {
 				mode="versions"
 				shift
 				;;
+			namerefs|-n|--namerefs-only)
+				[[ -n "$mode" && "$mode" != "namerefs" ]] && msg_fatal "Conflicting modes:" "$mode and namerefs"
+				mode="namerefs"
+				shift
+				;;
 			help|-h|--help)
-				msg_usage "Usage:" "${0##*/}" "[lint|docs|test|reuse|versions] [-F|--fast] [-K|--keep-shadow-dir] [--strict] [--staged] [--skip-reuse] [-- <shellcheck-opts>...] [target ...]"
+				msg_usage "Usage:" "${0##*/}" "[lint|docs|test|reuse|namerefs|versions] [-F|--fast] [-K|--keep-shadow-dir] [--strict] [--staged] [--skip-reuse] [-- <shellcheck-opts>...] [target ...]"
 				return 0
 				;;
 
@@ -655,6 +725,10 @@ main() {
 			(( ${#targets[@]} > 0 )) && msg_fatal "Unexpected target arguments with 'reuse':" "${targets[*]}"
 			check_reuse "$strict" "$staged" "$check_root"
 			;;
+		namerefs)
+			(( ${#targets[@]} > 0 )) && msg_fatal "Unexpected target arguments with 'namerefs':" "${targets[*]}"
+			check_namerefs "$check_root"
+			;;
 		versions)
 			(( ${#targets[@]} > 0 )) && msg_fatal "Unexpected target arguments with 'versions':" "${targets[*]}"
 			check_versions "$check_root"
@@ -700,6 +774,9 @@ main() {
 
 			job_names+=("versions")
 			job_cmds+=("check_versions $(printf '%q' "$check_root") && check_tool_versions $(printf '%q' "$check_root")")
+
+			job_names+=("namerefs")
+			job_cmds+=("check_namerefs $(printf '%q' "$check_root")")
 
 			if (( ! skip_reuse )); then
 				job_names+=("reuse")
