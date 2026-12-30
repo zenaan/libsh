@@ -19,7 +19,7 @@ SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
     * [lib/audio/pw.bash](#libaudiopwbash) — Zero-subshell PipeWire & WirePlumber node, port, and metadata helpers.
     * [lib/audio/scale.bash](#libaudioscalebash) — Zero-subshell fixed-point curve scaling between canonical micro-units (0..1000000) and host/controller domains.
     * [lib/audio/surface.bash](#libaudiosurfacebash) — Surface button interaction state machine, multi-button chords, and layer router.
-  * **[lib/core/](#libcoremodulesh)** — Core runtime primitives for messaging, traps, and configuration loading.
+  * **[lib/core/](#libcoremodulesh)** — Core runtime primitives for messaging, traps, locking, events, versioning, and configuration.
     * [lib/core/event.bash](#libcoreeventbash) — Zero-polling multiplexed event loop and background feeder manager.
     * [lib/core/lock.bash](#libcorelockbash) — Single-instance advisory file locking (`flock`) with optional `--replace` handoff.
     * [lib/core/msg.bash](#libcoremsgbash) — Stream-aware, theme-adaptive structured message output.
@@ -27,7 +27,7 @@ SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
     * [lib/core/yaml.bash](#libcoreyamlbash) — Layered YAML-to-Bash compiler and mtime-cached config loader.
   * **[lib/shm/](#libshmmodulesh)** — Shared-memory and low-latency state persistence helpers.
     * [lib/shm/state.bash](#libshmstatebash) — Atomic file-backed state persistence (designed for `/dev/shm` or tmpfs).
-  * **lib/sys/**
+  * **[lib/sys/](#libsysmodulesh)** — Operating system and service lifecycle integration utilities.
     * [lib/sys/power.bash](#libsyspowerbash) — System suspend/resume event monitor with systemd-logind delay inhibitor.
   * **[lib/text/](#libtextmodulesh)** — Text processing, formatting, and string utilities.
     * [lib/text/format.bash](#libtextformatbash) — Human-readable byte and text formatting helpers.
@@ -973,12 +973,14 @@ Process a normalized control event from `ctrl_<driver>_parse`.
 
 ## core/.module.sh
 
-Core runtime primitives for messaging, traps, and configuration loading.
+Core runtime primitives for messaging, traps, locking, events, versioning, and configuration.
 
 ### Overview
 
 Universal foundational libraries for structured diagnostic output (`core/msg`),
-LIFO exit and signal trap chaining (`core/trap`), and layered YAML configuration (`core/yaml`).
+LIFO exit and signal trap chaining (`core/trap`), single-instance advisory locks (`core/lock`),
+kernel-scheduled multiplexed event loops (`core/event`), semantic version comparison (`core/semver`),
+and layered YAML configuration (`core/yaml`).
 
 ---
 
@@ -1645,6 +1647,18 @@ shm_state_set "/dev/shm/zudio.vol" "0.42"
 ##### Output on stderr
 
 * Error diagnostic on invalid arguments, or fatal message if the write fails.
+
+---
+
+<a id="libsysmodulesh"></a>
+
+## sys/.module.sh
+
+Operating system and service lifecycle integration utilities.
+
+### Overview
+
+System-level integration libraries such as systemd-logind sleep/resume monitoring (`sys/power`).
 
 ---
 
