@@ -95,4 +95,5 @@ assert_eq "2a. vcs_git_describe_suffix test exits 0" "0" "$rc"
 assert_eq "2b. vcs_git_describe_suffix formats clean tag, -dirty, and +N-g<sha> accurately" \
 	$'clean=[]\ndirty=[-dirty]\nahead=1' "$RUN_OUT"
 
+# ---------------------------------------------------------------------------
 test_summary

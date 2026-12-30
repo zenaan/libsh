@@ -115,4 +115,5 @@ assert_eq "2e. Template exits cleanly (status 0) on quit" "0" "$rc"
 [[ ! -e "$cmd_fifo" ]] && fifo_gone=1 || fifo_gone=0
 assert_eq "2f. Template removes cmd.fifo on exit" "1" "$fifo_gone"
 
+# ---------------------------------------------------------------------------
 test_summary

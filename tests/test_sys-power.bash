@@ -97,4 +97,5 @@ assert_eq "1. Suspend and resume signals flow cleanly and power_watch_stop remov
 run_power 'power_watch_start ""'
 assert_eq "2. power_watch_start rejects empty out_fd" "1" "$rc"
 
+# ---------------------------------------------------------------------------
 test_summary

@@ -122,4 +122,5 @@ assert_eq "3a. path_walk_up and path_is_within test exits 0" "0" "$rc"
 assert_eq "3b. path_walk_up finds ancestor marker and path_is_within enforces directory boundaries" \
 	$'walk_ok=1\nwalk_miss=1\nwithin_ok=1\nwithin_prefix_guard=1' "$RUN_OUT"
 
+# ---------------------------------------------------------------------------
 test_summary

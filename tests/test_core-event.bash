@@ -111,4 +111,5 @@ assert_eq "2a. event_mux_close terminates feeders and clears FDs" $'alive=1\nali
 run_event 'event_spawn_feeder "test:fail" true'
 assert_eq "3. event_spawn_feeder returns 1 when EVENT_MUX_WFD is closed" "1" "$rc"
 
+# ---------------------------------------------------------------------------
 test_summary

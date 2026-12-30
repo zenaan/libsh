@@ -115,4 +115,5 @@ run_trap '
 '
 assert_eq "7. Subshell runs only its own trap_on_exit stack, not parent stack" $'sub-ran\nafter-sub\nparent-ran' "$RUN_OUT"
 
+# ---------------------------------------------------------------------------
 test_summary

@@ -188,4 +188,5 @@ assert_eq "1b. TCP/UDP/bundle OSC messages decode cleanly into oscdump-compatibl
 	$'count=5\nline0=/Carla/0/set_name s "LSP Compressor Stereo"\nline1=/Carla/0/set_parameter_value if 4 0\nline2=/Carla/0/set_parameter_value if 4 1\nline3=/Carla/1/set_parameter_value if 3 2\nline4=/Carla/2/set_volume f 0.75' \
 	"$RUN_OUT"
 
+# ---------------------------------------------------------------------------
 test_summary

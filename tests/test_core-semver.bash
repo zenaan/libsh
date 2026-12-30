@@ -84,4 +84,5 @@ run_semver '
 assert_eq "3a. semver_cmp exits 0" "0" "$rc"
 assert_eq "3b. semver_cmp returns -1, 0, and 1 via nameref" "-1,0,1" "$RUN_OUT"
 
+# ---------------------------------------------------------------------------
 test_summary

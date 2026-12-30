@@ -156,4 +156,5 @@ assert_eq "4. lock_close_inherited closes FD in child while parent retains exclu
 run_lock 'lock_acquire ""'
 assert_eq "5. lock_acquire rejects empty lock_file" "1" "$rc"
 
+# ---------------------------------------------------------------------------
 test_summary
