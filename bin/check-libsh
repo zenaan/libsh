@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 # @file bin/check-libsh
+# @version 0.1.0
 # @brief Unified test, documentation, ShellCheck, and SPDX REUSE compliance runner for LibSH.
 # @description
 #   Runs the LibSH verification pipeline across four stages:
@@ -60,6 +61,8 @@ if [[ "${LIBSH_DIRTY:-0}" == "1" ]]; then
 fi
 
 set -euo pipefail
+
+readonly CHECK_LIBSH_VERSION="0.1.0"
 
 # Bootstrap libsh relative to this executable (supports symlinks and $PATH)
 unset LIBSH_HOME LIBSH_PATH  # this script applies only to its own repo
@@ -655,6 +658,10 @@ main() {
 				[[ -n "$mode" && "$mode" != "namerefs" ]] && msg_fatal "Conflicting modes:" "$mode and namerefs"
 				mode="namerefs"
 				shift
+				;;
+			version|-V|--version)
+				printf '%s\n' "$CHECK_LIBSH_VERSION"
+				return 0
 				;;
 			help|-h|--help)
 				msg_usage "Usage:" "${0##*/}" "[lint|docs|test|reuse|namerefs|versions] [-F|--fast] [-K|--keep-shadow-dir] [--strict] [--staged] [--skip-reuse] [-- <shellcheck-opts>...] [target ...]"

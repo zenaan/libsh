@@ -19,6 +19,8 @@ test_parse_args "$@"
 
 EXPECTED_SHELLCHECK_WRAPPER_VERSION="0.1.0"
 EXPECTED_GEN_DOCS_VERSION="0.1.0"
+EXPECTED_CHECK_LIBSH_VERSION="0.1.0"
+EXPECTED_LIBSH_ENV_VERSION="0.6.11"
 
 printf 'Running Test Core CLI test suite...\n'
 
@@ -168,7 +170,7 @@ if [[ -r "$LIBSH_HOME/etc/libsh.bash-completions" ]]; then
 fi
 
 # ---------------------------------------------------------------------------
-# Test 7: `bin/shellcheck` wrapper version (`--wrapper-version` and `libsh version`)
+# Test 7: `bin/shellcheck`, `bin/gen-docs-libsh`, `bin/check-libsh` and `bin/libsh-env` version reporting
 # ---------------------------------------------------------------------------
 if command -v shellcheck >/dev/null 2>&1 && [[ -x "$LIBSH_HOME/bin/shellcheck" ]]; then
 	sc_wrap_ver="$("$LIBSH_HOME/bin/shellcheck" --wrapper-version)"
@@ -178,17 +180,28 @@ if command -v shellcheck >/dev/null 2>&1 && [[ -x "$LIBSH_HOME/bin/shellcheck" ]
 	assert_eq "7b. libsh version ./bin/shellcheck matches wrapper version" "$sc_wrap_ver" "$sc_libsh_ver"
 fi
 
-# ---------------------------------------------------------------------------
-# Test 8: `bin/gen-docs-libsh` version reporting (`version`, `-V`, `--version`, `libsh version`)
-# ---------------------------------------------------------------------------
 if [[ -x "$LIBSH_HOME/bin/gen-docs-libsh" ]]; then
 	gd_ver="$("$LIBSH_HOME/bin/gen-docs-libsh" --version)"
-	assert_eq "8a. bin/gen-docs-libsh --version reports ${EXPECTED_GEN_DOCS_VERSION}" "${EXPECTED_GEN_DOCS_VERSION}" "$gd_ver"
-	assert_eq "8b. bin/gen-docs-libsh version matches --version" "$gd_ver" "$("$LIBSH_HOME/bin/gen-docs-libsh" version)"
-	assert_eq "8c. bin/gen-docs-libsh -V matches --version" "$gd_ver" "$("$LIBSH_HOME/bin/gen-docs-libsh" -V)"
-	assert_eq "8d. libsh version ./bin/gen-docs-libsh matches" "$gd_ver" "$(libsh version "./bin/gen-docs-libsh")"
+	assert_eq "7c. bin/gen-docs-libsh --version reports ${EXPECTED_GEN_DOCS_VERSION}" "${EXPECTED_GEN_DOCS_VERSION}" "$gd_ver"
+	assert_eq "7d. bin/gen-docs-libsh version matches --version" "$gd_ver" "$("$LIBSH_HOME/bin/gen-docs-libsh" version)"
+	assert_eq "7e. bin/gen-docs-libsh -V matches --version" "$gd_ver" "$("$LIBSH_HOME/bin/gen-docs-libsh" -V)"
+	assert_eq "7f. libsh version ./bin/gen-docs-libsh matches" "$gd_ver" "$(libsh version "./bin/gen-docs-libsh")"
+fi
+
+if [[ -x "$LIBSH_HOME/bin/check-libsh" ]]; then
+	chk_ver="$("$LIBSH_HOME/bin/check-libsh" --version)"
+	assert_eq "7g. bin/check-libsh --version reports ${EXPECTED_CHECK_LIBSH_VERSION}" "${EXPECTED_CHECK_LIBSH_VERSION}" "$chk_ver"
+	assert_eq "7h. bin/check-libsh version matches --version" "$chk_ver" "$("$LIBSH_HOME/bin/check-libsh" version)"
+	assert_eq "7i. bin/check-libsh -V matches --version" "$chk_ver" "$("$LIBSH_HOME/bin/check-libsh" -V)"
+	assert_eq "7j. libsh version ./bin/check-libsh matches" "$chk_ver" "$(libsh version "./bin/check-libsh")"
+fi
+
+if [[ -r "$LIBSH_HOME/bin/libsh-env" ]]; then
+	env_ver="$(bash -c '. "'"$LIBSH_HOME"'/bin/libsh-env" && libsh-env --version')"
+	assert_eq "7k. bin/libsh-env --version reports ${EXPECTED_LIBSH_ENV_VERSION}" "${EXPECTED_LIBSH_ENV_VERSION}" "$env_ver"
+	assert_eq "7l. bin/libsh-env version matches --version" "$env_ver" "$("$LIBSH_HOME/bin/libsh-env" version)"
+	assert_eq "7m. libsh-env --version matches libsh version ./bin/libsh-env" "$(libsh version "./bin/libsh-env")" "$env_ver"
 fi
 
 # ---------------------------------------------------------------------------
 test_summary
-
