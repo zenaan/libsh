@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 # @file bin/fob
+# @version 0.4.0
 # @brief Unified PreSonus FaderPort Classic V1 (ctrl/CTRL/from_ctrl) to Carla Audio Plugin Host (host/HOST/from_host) bidirectional event based bridge daemon `bin/fob`, and see also the bonus Zudio Commander (cmd/CMD/from_cmd/) CLI command script `bin/zudio`.
 # @description
 # Connects a PreSonus FaderPort Classic V1 MIDI controller surface to a Linux
@@ -81,7 +82,7 @@ libsh source audio/faderport audio/host/carla_osc audio/surface
 msg_info "LIBSH_HOME=$LIBSH_HOME LIBSH_PATH=$LIBSH_PATH"
 
 readonly APP_NAME="${0##*/}"
-readonly FOB_VERSION="0.3.0"
+readonly FOB_VERSION="0.4.0"
 
 CARLA_HOST_URL="${CARLA_HOST_URL:-osc.tcp://127.0.0.1:22752}"
 LISTENER_PORT="${LISTENER_PORT:-9752}"
