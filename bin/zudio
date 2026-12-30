@@ -36,7 +36,7 @@ readonly APP_NAME="${0##*/}"
 readonly ZUDIO_VERSION="0.3.0"
 readonly DISCOVERABILITY_QUOTE="Opacity is the enemy of discoverability, self-help and efficiency."
 
-STATE_DIR="${XDG_RUNTIME_DIR:-/dev/shm}/${USER}-fob"
+STATE_DIR="${XDG_RUNTIME_DIR:-/dev/shm}/${USER:-$(id -un)}-fob"
 FOB_CMD_FIFO="${FOB_CMD_FIFO:-${STATE_DIR}/cmd.fifo}"
 FOB_LOCK_FILE="${FOB_LOCK_FILE:-${STATE_DIR}/fob.lock}"
 FOB_STATE_FILE="${FOB_STATE_FILE:-${STATE_DIR}/state.env}"
