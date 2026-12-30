@@ -76,7 +76,7 @@ unset _self
 #   || exit 1
 
 libsh source core/msg core/trap core/lock core/event core/yaml
-libsh source sys/power
+libsh source fs/path sys/power
 libsh source audio/faderport audio/host/carla_osc audio/surface
 
 msg_info "LIBSH_HOME=$LIBSH_HOME LIBSH_PATH=$LIBSH_PATH"
@@ -764,8 +764,9 @@ _start_cfg_feeder() {
 	local _f="" _real="" _dir=""
 	for _f in "${_files[@]}"; do
 		[[ -e "$_f" ]] || continue
-		_real="$(readlink -f -- "$_f" 2>/dev/null || printf '%s' "$_f")"
-		_dir="${_real%/*}/"
+		path_resolve _real "$_f" || _real="$_f"
+		path_dir _dir "$_real"
+		_dir="${_dir%/}/"
 		[[ " ${_watch_dirs[*]} " == *" $_dir "* ]] || _watch_dirs+=("$_dir")
 	done
 	event_spawn_feeder "${APP_NAME}:cfg" _fob_feeder_cfg "${_watch_dirs[@]}"

@@ -30,7 +30,7 @@ else
 fi
 unset _self
 
-libsh source core/msg core/yaml audio/scale
+libsh source core/msg core/yaml fs/path audio/scale
 
 readonly APP_NAME="${0##*/}"
 readonly ZUDIO_VERSION="0.3.0"

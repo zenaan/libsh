@@ -1295,15 +1295,17 @@ assert_eq "34f. libsh min-version exits 1 when module version is older than requ
 # ---------------------------------------------------------------------------
 # Test 35: `bin/check-libsh versions` enforces required & matching version metadata
 # ---------------------------------------------------------------------------
-mkdir -p "$SANDBOX/ver_proj/lib/core" "$SANDBOX/ver_proj/lib/audio" "$SANDBOX/ver_proj/lib/vcs" "$SANDBOX/ver_proj/bin"
+mkdir -p "$SANDBOX/ver_proj/lib/core" "$SANDBOX/ver_proj/lib/audio" "$SANDBOX/ver_proj/lib/vcs" "$SANDBOX/ver_proj/lib/fs/" "$SANDBOX/ver_proj/bin"
 cp "$PROJECT_ROOT/libsh.bash"            "$SANDBOX/ver_proj/"
 cp "$PROJECT_ROOT/bin/check-libsh"       "$SANDBOX/ver_proj/bin/"
 cp "$PROJECT_ROOT/lib/core/msg.bash"     "$SANDBOX/ver_proj/lib/core/"
 cp "$PROJECT_ROOT/lib/core/trap.bash"    "$SANDBOX/ver_proj/lib/core/"
 cp "$PROJECT_ROOT/lib/vcs/ignore.bash"   "$SANDBOX/ver_proj/lib/vcs/"
+cp "$PROJECT_ROOT/lib/fs/path.bash"      "$SANDBOX/ver_proj/lib/fs/"
 cp "$PROJECT_ROOT/lib/audio/.module.sh"  "$SANDBOX/ver_proj/lib/audio/.module.sh"
 cp "$PROJECT_ROOT/lib/core/.module.sh"   "$SANDBOX/ver_proj/lib/core/.module.sh"
 cp "$PROJECT_ROOT/lib/vcs/.module.sh"    "$SANDBOX/ver_proj/lib/vcs/.module.sh"
+cp "$PROJECT_ROOT/lib/fs/.module.sh"     "$SANDBOX/ver_proj/lib/fs/.module.sh"
 
 cat > "$SANDBOX/ver_proj/lib/core/.module.sh" <<'EOF'
 # @file core/.module.sh

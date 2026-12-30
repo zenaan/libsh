@@ -79,7 +79,7 @@ unset _self
 (( LIBSH_JOBS = LIBSH_JOBS < 1 ? 1 : LIBSH_JOBS ))
 export LIBSH_JOBS
 
-libsh source core/msg core/trap vcs/ignore
+libsh source core/msg core/trap fs/path vcs/ignore
 
 msg_info "LIBSH_HOME=$LIBSH_HOME LIBSH_PATH=$LIBSH_PATH"
 
@@ -93,9 +93,9 @@ run_tests() {
 		local raw="" resolved="" missing=0
 		for raw in "$@"; do
 			if [[ -f "$raw" ]]; then
-				resolved="$(command readlink -f -- "$raw")"
+				path_resolve resolved "$raw"
 			elif [[ -f "$tests_dir/$raw" ]]; then
-				resolved="$(command readlink -f -- "$tests_dir/$raw")"
+				path_resolve resolved "$tests_dir/$raw"
 			else
 				msg_error "Test suite not found:" "$raw"
 				missing=1
@@ -237,7 +237,7 @@ check_docs() {
 #  - LICENSES/ and REUSE.toml: Exporting tracked LICENSES/ and REUSE.toml ensures reuse lint-file resolves custom license texts and REUSE.toml annotations cleanly without touching your working tree.
 check_reuse() {
 	local strict="${1:-0}" staged="${2:-0}" root_dir="${3:-$LIBSH_HOME}"
-	[[ "$root_dir" == -* ]] && root_dir="./$root_dir"
+	path_resolve root_dir "$root_dir"
 
 	if ! command -v reuse >/dev/null 2>&1; then
 		if (( strict )); then
@@ -257,7 +257,7 @@ check_reuse() {
 
 		msg_info "Checking SPDX license headers on" "${#staged_files[@]} staged file(s)..."
 		local reuse_out=""
-		if reuse_out="$(unset CDPATH; builtin cd -P "$root_dir" && reuse lint-file "${staged_files[@]}" 2>&1)"; then
+		if reuse_out="$(unset CDPATH; path_resolve root_dir "$root_dir"; builtin cd "$root_dir" && reuse lint-file "${staged_files[@]}" 2>&1)"; then
 			msg_info "REUSE check passed" "(staged files compliant)"
 		else
 			printf '%s\n' "$reuse_out" >&2
@@ -266,7 +266,7 @@ check_reuse() {
 	else
 		msg_info "Checking SPDX license headers" "(reuse lint)..."
 		local reuse_out=""
-		if reuse_out="$(unset CDPATH; builtin cd -P "$root_dir" && reuse lint 2>&1)"; then
+		if reuse_out="$(unset CDPATH; path_resolve root_dir "$root_dir"; builtin cd "$root_dir" && reuse lint 2>&1)"; then
 			msg_info "REUSE check passed" "(all files compliant)"
 		else
 			printf '%s\n' "$reuse_out" >&2
