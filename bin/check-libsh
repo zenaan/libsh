@@ -316,12 +316,12 @@ check_libsh_env_version() {
 	fi
 }
 
-# Verify version declarations across libsh.bash, lib/, and bin/:
-#   - Every module (.module.sh) and public library (.bash/.sh, not _*) MUST declare
-#     at least one version (# @version or <TARGET>_VERSION).
+# Verify version declarations across libsh.bash, lib/ (both modules and libraries), and bin/:
+#   - Every module (.module.bash and/or .module.sh metadata file) and public library (.bash/.sh, not _*) MUST declare
+#     at least one version (`# @version ...` or `<TARGET>_VERSION=...`).
 #   - Any file (including private _* helpers, assets, and bin/* scripts) that declares
 #     both # @version and <TARGET>_VERSION MUST have matching values.
-#   - Every module MUST have a .module.bash and/or a .module.sh file.
+#   - Every module MUST have a .module.bash and/or a .module.sh metadata file.
 check_versions() {
 	local root_dir="${1:-$LIBSH_HOME}"
 
@@ -340,7 +340,7 @@ check_versions() {
 			command find "${scan_dirs[@]}" \
 				\( -name '.git' -o -name 'old' \) -prune -o \
 				-type f \
-				\( ! -name '.*' -o -name '.module.sh' \) \
+				\( ! -name '.*' -o -name '.module.bash' -o -name '.module.sh' \) \
 				-print0 | LC_ALL=C command sort -z | vcs_filter_ignored "$LIBSH_HOME" "$root_dir"
 		)
 		files+=("${found[@]}")
@@ -360,7 +360,7 @@ check_versions() {
 		if [[ "$rel" == "libsh.bash" ]]; then
 			required_version=1
 		elif [[ "$rel" == lib/* ]]; then
-			if [[ "$base" == ".module.sh" ]]; then
+			if [[ "$base" == ".module.bash" || "$base" == ".module.sh" ]]; then
 				required_version=1
 			elif [[ "$base" != _* && ( "$base" == *.bash || "$base" == *.sh ) ]]; then
 				required_version=1
@@ -421,7 +421,7 @@ check_versions() {
 		for mdir in "${mod_dirs[@]}"; do
 			mrel="${mdir#"$root_dir"/}"
 			if [[ ! -r "$mdir/.module.sh" && ! -r "$mdir/.module.bash" ]]; then
-				msg_error "Missing module metadata in ${mrel}/:" "expected .module.sh (or .module.bash)"
+				msg_error "Missing module metadata in ${mrel}/:" "expected .module.bash and/or .module.sh"
 				(( errors += 1 ))
 			fi
 		done

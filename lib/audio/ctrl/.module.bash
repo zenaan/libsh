@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
-# @file audio/ctrl/.module.sh
+# @file audio/ctrl/.module.bash
 # @version 0.1.0
 # @brief Hardware-agnostic MIDI/OSC control surface drivers/ driver contract.
 # @description

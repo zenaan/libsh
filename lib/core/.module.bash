@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
-# @file core/.module.sh
+# @file core/.module.bash
 # @version 0.1.0
 # @brief Core runtime primitives for messaging, traps, locking, events, versioning, and configuration.
 # @description Universal foundational libraries for structured diagnostic output (`core/msg`),

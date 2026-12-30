@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
-# @file audio/host/.module.sh
+# @file audio/host/.module.bash
 # @version 0.1.0
 # @brief Audio plugin host and system mixer adapter contract.
 # @description

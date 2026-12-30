@@ -1212,11 +1212,11 @@ assert_contains "32g. status collide/ inspects Module collide/" \
 	"Module collide/ (" "$out_col"
 
 # ---------------------------------------------------------------------------
-# Test 33: Per-module metadata (`lib/<module>/.module.sh`)
+# Test 33: Per-module metadata (`lib/<module>/.module.bash`)
 # ---------------------------------------------------------------------------
 mkdir -p "$SANDBOX/proj/lib/modmeta"
-cat > "$SANDBOX/proj/lib/modmeta/.module.sh" <<'EOF'
-# @file modmeta/.module.sh
+cat > "$SANDBOX/proj/lib/modmeta/.module.bash" <<'EOF'
+# @file modmeta/.module.bash
 # @version 0.3.0
 # @brief Module metadata test module.
 # @description Foundational test module with per-module shdoc metadata.
@@ -1238,9 +1238,9 @@ out_mod_meta="$(LIBSH_HOME="$SANDBOX/proj" bash -c '
 	libsh status modmeta/ -d
 	libsh search -d
 ')"
-assert_contains "33a. libsh source modmeta/ does not source .module.sh as a library" \
+assert_contains "33a. libsh source modmeta/ does not source .module.bash as a library" \
 	"SOURCED_FLAG=0" "$out_mod_meta"
-assert_contains "33b. libsh doc modmeta/ displays module version from .module.sh" \
+assert_contains "33b. libsh doc modmeta/ displays module version from .module.bash" \
 	"Module: modmeta/ (v0.3.0)" "$out_mod_meta"
 assert_contains "33c. libsh doc modmeta/ -v displays module @brief and @description" \
 	"Desc:   Foundational test module with per-module shdoc metadata." "$out_mod_meta"
@@ -1250,15 +1250,15 @@ assert_contains "33e. libsh search -d displays module @brief for modmeta/" \
 	"Module metadata test module." "$out_mod_meta"
 
 bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh install --prefix /opt/libsh --destdir "'"$SANDBOX"'/mod-stage" core >/dev/null'
-assert_eq "33f. libsh install installs .module.sh into share/libsh/lib/modmeta/.module.sh" "yes" \
-	"$([[ -r "$SANDBOX/mod-stage/opt/libsh/share/libsh/lib/modmeta/.module.sh" ]] && echo yes || echo no)"
+assert_eq "33f. libsh install installs .module.bash into share/libsh/lib/modmeta/.module.bash" "yes" \
+	"$([[ -r "$SANDBOX/mod-stage/opt/libsh/share/libsh/lib/modmeta/.module.bash" ]] && echo yes || echo no)"
 bash -c '. "'"$SANDBOX"'/proj/libsh.bash"; libsh uninstall --prefix /opt/libsh --destdir "'"$SANDBOX"'/mod-stage" --quiet'
 
 # ---------------------------------------------------------------------------
 # Test 34: Module-level `libsh version`, `--min`, `min-version`, and collision precedence
 # ---------------------------------------------------------------------------
-cat > "$SANDBOX/proj/lib/collide/.module.sh" <<'EOF'
-# @file collide/.module.sh
+cat > "$SANDBOX/proj/lib/collide/.module.bash" <<'EOF'
+# @file collide/.module.bash
 # @version 0.5.0
 # @brief Colliding module directory metadata.
 [[ -v COLLIDE_VERSION ]] || readonly COLLIDE_VERSION="0.5.0"
@@ -1277,14 +1277,14 @@ out_mod_ver="$(LIBSH_HOME="$SANDBOX/proj" bash -c '
 	libsh version --reqs
 	libsh status modmeta/
 ')"
-assert_contains "34a. libsh version <module> prints version from .module.sh" \
+assert_contains "34a. libsh version <module> prints version from .module.bash" \
 	"MOD_VER=0.3.0" "$out_mod_ver"
 assert_contains "34b. libsh version collide prefers collide.bash over collide/" \
 	"COL_LIB_VER=0.4.0" "$out_mod_ver"
-assert_contains "34c. libsh version collide/ resolves module collide/.module.sh" \
+assert_contains "34c. libsh version collide/ resolves module collide/.module.bash" \
 	"COL_MOD_VER=0.5.0" "$out_mod_ver"
-assert_contains "34d. libsh version --reqs records satisfied module .module.sh constraints" \
-	"$SANDBOX/proj/lib/modmeta/.module.sh >= 0.3.0" "$out_mod_ver"
+assert_contains "34d. libsh version --reqs records satisfied module .module.bash constraints" \
+	"$SANDBOX/proj/lib/modmeta/.module.bash >= 0.3.0" "$out_mod_ver"
 assert_contains "34e. libsh status <module>/ displays recorded module minimum version" \
 	"Module modmeta/ v0.3.0 (requires >= 0.3.0)" "$out_mod_ver"
 
@@ -1303,13 +1303,13 @@ cp "$PROJECT_ROOT/lib/core/trap.bash"    "$SANDBOX/ver_proj/lib/core/"
 cp "$PROJECT_ROOT/lib/core/semver.bash"  "$SANDBOX/ver_proj/lib/core/"
 cp "$PROJECT_ROOT/lib/vcs/ignore.bash"   "$SANDBOX/ver_proj/lib/vcs/"
 cp "$PROJECT_ROOT/lib/fs/path.bash"      "$SANDBOX/ver_proj/lib/fs/"
-cp "$PROJECT_ROOT/lib/audio/.module.sh"  "$SANDBOX/ver_proj/lib/audio/.module.sh"
-cp "$PROJECT_ROOT/lib/core/.module.sh"   "$SANDBOX/ver_proj/lib/core/.module.sh"
-cp "$PROJECT_ROOT/lib/vcs/.module.sh"    "$SANDBOX/ver_proj/lib/vcs/.module.sh"
-cp "$PROJECT_ROOT/lib/fs/.module.sh"     "$SANDBOX/ver_proj/lib/fs/.module.sh"
+cp "$PROJECT_ROOT/lib/audio/.module.bash"  "$SANDBOX/ver_proj/lib/audio/"
+cp "$PROJECT_ROOT/lib/core/.module.bash"   "$SANDBOX/ver_proj/lib/core/"
+cp "$PROJECT_ROOT/lib/vcs/.module.bash"    "$SANDBOX/ver_proj/lib/vcs/"
+cp "$PROJECT_ROOT/lib/fs/.module.bash"     "$SANDBOX/ver_proj/lib/fs/"
 
-cat > "$SANDBOX/ver_proj/lib/core/.module.sh" <<'EOF'
-# @file core/.module.sh
+cat > "$SANDBOX/ver_proj/lib/core/.module.bash" <<'EOF'
+# @file core/.module.bash
 # @version 0.1.0
 # @brief Core module metadata.
 [[ -v CORE_VERSION ]] || readonly CORE_VERSION="0.1.0"
@@ -1365,22 +1365,22 @@ assert_contains "35c-2. check-libsh versions reports missing version in public l
 	"Missing version in lib/core/unversioned.bash:" "$missing_lib_out"
 rm -f -- "$SANDBOX/ver_proj/lib/core/unversioned.bash"
 
-# 35d. Module .module.sh missing version metadata fails with exit code 1
-cat > "$SANDBOX/ver_proj/lib/audio/.module.sh" <<'EOF'
-# @file audio/.module.sh
+# 35d. Module .module.bash missing version metadata fails with exit code 1
+cat > "$SANDBOX/ver_proj/lib/audio/.module.bash" <<'EOF'
+# @file audio/.module.bash
 # @brief Audio module missing version metadata.
 EOF
 
 rc=0
 missing_mod_out="$(cd "$SANDBOX/ver_proj" && env -u LIBSH_DIRTY "$SANDBOX/ver_proj/bin/check-libsh" versions 2>&1)" || rc=$?
-assert_eq "35d-1. check-libsh versions exits 1 when .module.sh lacks version metadata" "1" "$rc"
-assert_contains "35d-2. check-libsh versions reports missing version in .module.sh" \
-	"Missing version in lib/audio/.module.sh:" "$missing_mod_out"
+assert_eq "35d-1. check-libsh versions exits 1 when .module.bash lacks version metadata" "1" "$rc"
+assert_contains "35d-2. check-libsh versions reports missing version in .module.bash" \
+	"Missing version in lib/audio/.module.bash:" "$missing_mod_out"
 
-rm -f -- "$SANDBOX/ver_proj/lib/audio/.module.sh"
+rm -f -- "$SANDBOX/ver_proj/lib/audio/.module.bash"
 bad_mod_rc=0
 bad_mod_out="$(cd "$SANDBOX/ver_proj" && env -u LIBSH_DIRTY "$SANDBOX/ver_proj/bin/check-libsh" versions 2>&1)" || bad_mod_rc=$?
-assert_eq "35d. check-libsh versions fails when a module directory lacks .module.sh" "1" "$bad_mod_rc"
+assert_eq "35d. check-libsh versions fails when a module directory lacks .module.bash" "1" "$bad_mod_rc"
 assert_contains "35e. check-libsh versions reports missing module metadata path" "Missing module metadata in lib/audio/:" "$bad_mod_out"
 
 # ---------------------------------------------------------------------------

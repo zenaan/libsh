@@ -859,8 +859,9 @@ _libsh_find_module_dir() {
 	return 1
 }
 
-# Resolve the winning .module.sh metadata file for a module directory across LIBSH_PATH (or single_dir).
+# Resolve the winning .module.bash (or .module.sh) metadata file for a module directory across LIBSH_PATH (or single_dir).
 # Usage: _libsh_find_module_meta <out_var> <req> [single_dir]
+# NOTE: TODO: If/when LibSH contains or supports actual POSIX libraries in LibSH modules, the .module.sh metadata file needs to be parsed **in addition** to the .module.bash file.
 _libsh_find_module_meta() {
 	local -n _lfmm_out="$1"
 	local req="${2%/}"
@@ -881,12 +882,14 @@ _libsh_find_module_meta() {
 		done
 	fi
 
-	local cdir="" meta=""
+	local cdir="" meta="" ext=""
 	for cdir in "${cand_dirs[@]}"; do
-		meta="${cdir}/.module.sh"
-		if [[ -f "$meta" && -r "$meta" ]]; then
-			_libsh_resolve_path _lfmm_out "$meta" && return 0
-		fi
+		for ext in .module.bash .module.sh; do
+			meta="${cdir}/${ext}"
+			if [[ -f "$meta" && -r "$meta" ]]; then
+				_libsh_resolve_path _lfmm_out "$meta" && return 0
+			fi
+		done
 	done
 	return 1
 }
@@ -1383,7 +1386,7 @@ _libsh_install() {
 		local mode="$1" src_dir="$2" dst_dir="$3"
 		[[ -d "$src_dir" ]] || return 0
 		local -a files=()
-		builtin mapfile -d '' -t files < <(command find "$src_dir" -type f \( ! -name '.*' -o -name '.module.sh' \) -print0 | LC_ALL=C command sort -z)
+		builtin mapfile -d '' -t files < <(command find "$src_dir" -type f \( ! -name '.*' -o -name '.module.bash' -o -name '.module.sh' \) -print0 | LC_ALL=C command sort -z)
 		local f="" rel=""
 		for f in "${files[@]}"; do
 			rel="${f#"$src_dir"/}"
@@ -1889,7 +1892,7 @@ _libsh_status() {
 	done
 }
 
-# Parse module-level (`core/.module.sh`), file-level and (when full=1) function-level shdoc annotations in pure Bash (zero forks).
+# Parse module-level (`core/.module.bash` and/or `core/.module.sh`), file-level and (when full=1) function-level shdoc annotations in pure Bash (zero forks).
 # Populates nameref or global arrays:
 #   _LIBSH_DOC_FILE:        @file value (or basename fallback)
 #   _LIBSH_DOC_VERSION:     @version either <FILE>_VERSION or <MOD>_VERSION
@@ -2922,7 +2925,7 @@ _libsh_version() {
 			local single_dir=""
 			[[ "$req" == /* || "$req" == ./* || "$req" == ../* ]] && single_dir="$mod_dir"
 			if ! _libsh_find_module_meta meta_file "${req%/}" "$single_dir"; then
-				builtin printf 'FATAL: libsh version: module "%s" has no .module.sh metadata (%s)\n' \
+				builtin printf 'FATAL: libsh version: module "%s" has no .module.bash or .module.sh metadata (%s)\n' \
 					"$req" "$mod_dir" >&2
 				return 1
 			fi

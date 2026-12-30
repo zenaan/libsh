@@ -9,32 +9,32 @@ SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 * [libsh.bash](#libshbash) — Fast zero-fork GNU Bash 5.0+ library and module loader, tracker, and installer, and asset locator.
 * **lib/**
-  * **[lib/audio/](#libaudiomodulesh)** — Unified Audio Control Bridge (`fob`, `zudio`) and PipeWire/Carla audio abstractions.
+  * **[lib/audio/](#libaudiomodulebash)** — Unified Audio Control Bridge (`fob`, `zudio`) and PipeWire/Carla audio abstractions.
     * [lib/audio/audio.bash](#libaudioaudiobash) — Carla MIDI control, PipeWire sink routing, and shared tmpfs audio state.
-    * **[lib/audio/ctrl/](#libaudioctrlmodulesh)** — Hardware-agnostic MIDI/OSC control surface drivers/ driver contract.
+    * **[lib/audio/ctrl/](#libaudioctrlmodulebash)** — Hardware-agnostic MIDI/OSC control surface drivers/ driver contract.
       * [lib/audio/ctrl/faderport_v1.bash](#libaudioctrlfaderport-v1bash) — Multi-instance PreSonus FaderPort Classic V1 hardware driver.
     * [lib/audio/faderport.bash](#libaudiofaderportbash) — PreSonus FaderPort Classic V1 hardware control, LEDs, motor fader, and PipeWire USB-MIDI keepalive.
-    * **[lib/audio/host/](#libaudiohostmodulesh)** — Audio plugin host and system mixer adapter contract.
+    * **[lib/audio/host/](#libaudiohostmodulebash)** — Audio plugin host and system mixer adapter contract.
       * [lib/audio/host/carla_osc.bash](#libaudiohostcarla-oscbash) — Multi-instance Carla OSC & MIDI-CC host adapter with generic .carxp slot resolution.
     * [lib/audio/pw.bash](#libaudiopwbash) — Zero-subshell PipeWire & WirePlumber node, port, and metadata helpers.
     * [lib/audio/scale.bash](#libaudioscalebash) — Zero-subshell fixed-point curve scaling between canonical micro-units (0..1000000) and host/controller domains.
     * [lib/audio/surface.bash](#libaudiosurfacebash) — Surface button interaction state machine, multi-button chords, and layer router.
-  * **[lib/core/](#libcoremodulesh)** — Core runtime primitives for messaging, traps, locking, events, versioning, and configuration.
+  * **[lib/core/](#libcoremodulebash)** — Core runtime primitives for messaging, traps, locking, events, versioning, and configuration.
     * [lib/core/event.bash](#libcoreeventbash) — Zero-polling multiplexed event loop and background feeder manager.
     * [lib/core/lock.bash](#libcorelockbash) — Single-instance advisory file locking (`flock`) with optional `--replace` handoff.
     * [lib/core/msg.bash](#libcoremsgbash) — Stream-aware, theme-adaptive structured message output.
     * [lib/core/semver.bash](#libcoresemverbash) — Version comparison and validation helpers (`sort -V` / semver semantics).
     * [lib/core/trap.bash](#libcoretrapbash) — Composable LIFO EXIT cleanup stack with INT/TERM signal forwarding.
     * [lib/core/yaml.bash](#libcoreyamlbash) — Layered YAML-to-Bash compiler and mtime-cached config loader.
-  * **[lib/fs/](#libfsmodulesh)** — Filesystem path canonicalization, inspection, and traversal utilities.
+  * **[lib/fs/](#libfsmodulebash)** — Filesystem path canonicalization, inspection, and traversal utilities.
     * [lib/fs/path.bash](#libfspathbash) — Zero-subshell-on-fast-path canonical path resolution and filesystem path helpers.
-  * **[lib/shm/](#libshmmodulesh)** — Shared-memory and low-latency state persistence helpers.
+  * **[lib/shm/](#libshmmodulebash)** — Shared-memory and low-latency state persistence helpers.
     * [lib/shm/state.bash](#libshmstatebash) — Atomic file-backed state persistence (designed for `/dev/shm` or tmpfs).
-  * **[lib/sys/](#libsysmodulesh)** — Operating system and service lifecycle integration utilities.
+  * **[lib/sys/](#libsysmodulebash)** — Operating system and service lifecycle integration utilities.
     * [lib/sys/power.bash](#libsyspowerbash) — System suspend/resume event monitor with systemd-logind delay inhibitor.
-  * **[lib/text/](#libtextmodulesh)** — Text processing, formatting, and string utilities.
+  * **[lib/text/](#libtextmodulebash)** — Text processing, formatting, and string utilities.
     * [lib/text/format.bash](#libtextformatbash) — Human-readable byte and text formatting helpers.
-  * **[lib/vcs/](#libvcsmodulesh)** — Version control system helpers and ignore-filter utilities.
+  * **[lib/vcs/](#libvcsmodulebash)** — Version control system helpers and ignore-filter utilities.
     * [lib/vcs/git.bash](#libvcsgitbash) — Git repository root discovery and version describe suffix formatting.
     * [lib/vcs/ignore.bash](#libvcsignorebash) — Filter file path streams using active Version Control System ignore rules.
 
@@ -137,9 +137,9 @@ worker_py="$(libsh locate audio/fob-bridge.py)"
 
 ---
 
-<a id="libaudiomodulesh"></a>
+<a id="libaudiomodulebash"></a>
 
-## audio/.module.sh
+## audio/.module.bash
 
 Unified Audio Control Bridge (`fob`, `zudio`) and PipeWire/Carla audio abstractions.
 
@@ -229,9 +229,9 @@ through a persistent worker without per-event process forks.
 
 ---
 
-<a id="libaudioctrlmodulesh"></a>
+<a id="libaudioctrlmodulebash"></a>
 
-## audio/ctrl/.module.sh
+## audio/ctrl/.module.bash
 
 Hardware-agnostic MIDI/OSC control surface drivers/ driver contract.
 
@@ -546,9 +546,9 @@ Native Mode initialization (`ctrl_init`), full 5-parameter state synchronization
 
 ---
 
-<a id="libaudiohostmodulesh"></a>
+<a id="libaudiohostmodulebash"></a>
 
-## audio/host/.module.sh
+## audio/host/.module.bash
 
 Audio plugin host and system mixer adapter contract.
 
@@ -973,9 +973,9 @@ Process a normalized control event from `ctrl_<driver>_parse`.
 
 ---
 
-<a id="libcoremodulesh"></a>
+<a id="libcoremodulebash"></a>
 
-## core/.module.sh
+## core/.module.bash
 
 Core runtime primitives for messaging, traps, locking, events, versioning, and configuration.
 
@@ -1715,9 +1715,9 @@ Recompiles only when any source YAML or the compiler script is newer than `$cach
 
 ---
 
-<a id="libfsmodulesh"></a>
+<a id="libfsmodulebash"></a>
 
-## fs/.module.sh
+## fs/.module.bash
 
 Filesystem path canonicalization, inspection, and traversal utilities.
 
@@ -1932,9 +1932,9 @@ path_is_within "$target_file" "$SANDBOX" && rm -rf -- "$target_file"
 
 ---
 
-<a id="libshmmodulesh"></a>
+<a id="libshmmodulebash"></a>
 
-## shm/.module.sh
+## shm/.module.bash
 
 Shared-memory and low-latency state persistence helpers.
 
@@ -2018,9 +2018,9 @@ shm_state_set "/dev/shm/zudio.vol" "0.42"
 
 ---
 
-<a id="libsysmodulesh"></a>
+<a id="libsysmodulebash"></a>
 
-## sys/.module.sh
+## sys/.module.bash
 
 Operating system and service lifecycle integration utilities.
 
@@ -2097,9 +2097,9 @@ Release the active `systemd-inhibit` sleep delay lock after completing suspend c
 
 ---
 
-<a id="libtextmodulesh"></a>
+<a id="libtextmodulebash"></a>
 
-## text/.module.sh
+## text/.module.bash
 
 Text processing, formatting, and string utilities.
 
@@ -2151,9 +2151,9 @@ format_bytes 1073741824  # -> 1G
 
 ---
 
-<a id="libvcsmodulesh"></a>
+<a id="libvcsmodulebash"></a>
 
-## vcs/.module.sh
+## vcs/.module.bash
 
 Version control system helpers and ignore-filter utilities.
 

@@ -167,8 +167,8 @@ render_lib_reference() {
 		docs+=("$doc")
 
 		while IFS= read -r -d '' file; do
-			if [[ "${file##*/}" == ".module.sh" ]]; then
-				mod_dir="${file%/.module.sh}"
+			if [[ "${file##*/}" == ".module.bash" || "${file##*/}" == ".module.sh" ]]; then
+				mod_dir="${file%/*}"
 				mod_briefs["$mod_dir"]="$(_file_brief "$file")"
 				mod_docs["$mod_dir"]="$(run_shdoc "$file")"
 				continue
@@ -204,7 +204,7 @@ render_lib_reference() {
 				if [[ -z "${seen_dirs[$prefix]:-}" ]]; then
 					seen_dirs["$prefix"]=1
 					if [[ -n "${mod_docs[$prefix]:-}" ]]; then
-						anchor="$(_md_anchor "${prefix}/.module.sh")"
+						anchor="$(_md_anchor "${prefix}/.module.bash")"
 						printf '%s* **[%s/](#%s)**%s\n' "$indent" "$prefix" "$anchor" "${mod_briefs[$prefix]:+ — ${mod_briefs[$prefix]}}"
 					else
 						printf '%s* **%s/**\n' "$indent" "$prefix"
@@ -228,7 +228,7 @@ render_lib_reference() {
 					prefix="${prefix:+${prefix}/}${part}"
 					if [[ -n "${mod_docs[$prefix]:-}" && -z "${rendered_mod_docs[$prefix]:-}" ]]; then
 						rendered_mod_docs["$prefix"]=1
-						anchor="$(_md_anchor "${prefix}/.module.sh")"
+						anchor="$(_md_anchor "${prefix}/.module.bash")"
 						printf '\n---\n\n<a id="%s"></a>\n\n%s\n' "$anchor" "${mod_docs[$prefix]}"
 					fi
 				done
