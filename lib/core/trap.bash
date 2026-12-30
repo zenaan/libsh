@@ -14,7 +14,7 @@ libsh guard && return 0
 [[ -v CORE_TRAP_VERSION ]] || readonly CORE_TRAP_VERSION="0.1.0"
 
 declare -ga _TRAP_EXIT_STACK=()
-_TRAP_INSTALLED=0
+_TRAP_INSTALLED_LEVEL=-1
 
 _trap_run_exit() {
 	local rc=$?
@@ -36,14 +36,12 @@ _trap_run_exit() {
 # > Note: `trap_init` resets `_TRAP_EXIT_STACK=()`, which prevents a subshell from accidentally running parent cleanup callbacks when a subshell re-installs `trap_init`.
 # @exitcode 0 Always succeeds.
 trap_init() {
-	if (( _TRAP_INSTALLED )) && [[ -n "$(trap -p EXIT)" ]]; then
-		return 0
-	fi
+	(( _TRAP_INSTALLED_LEVEL == BASH_SUBSHELL )) && return 0
 	_TRAP_EXIT_STACK=()
 	trap _trap_run_exit EXIT
 	trap 'exit 130' INT
 	trap 'exit 143' TERM
-	_TRAP_INSTALLED=1
+	_TRAP_INSTALLED_LEVEL=$BASH_SUBSHELL
 }
 
 # @description Register a cleanup function to execute on script exit in LIFO order.

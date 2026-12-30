@@ -65,3 +65,13 @@ A concise reference of non-negotiable conventions, Bash traps, and architectural
 * **Multi-Target Chaining & Empty-Arg Introspection:**
   * Subcommands that inspect categories (`list`, `tree`) should support an explicit `all` keyword as well as multiple chained targets in one invocation (e.g., `zudio ls curves surfaces`).
   * Action subcommands invoked with **no target/value arguments** (e.g., `zudio shadow_cycle`, `zudio volume`, `zudio pan`) should display current values, valid ranges/sets, and available options rather than failing with a bare syntax error.
+---
+
+## 8. Kernel-Scheduled Event Loops, Feeders & Suspend/Resume (`core/event`, `sys/power`, `core/trap`)
+
+* **Zero-Polling Multiplexed Event Loop (`lib/core/event.bash`):** Long-lived daemons must avoid `read -t` polling loops. Open an anonymous FIFO via `event_mux_open`, spawn background feeders via `event_spawn_feeder` (passing `EVENT_MUX_WFD` as `$1` and closing inherited `${lock_fd}` descriptors), and block in the kernel via `while event_read tag payload; do ... done`.
+* **Honest `ps` Process Labels & Clean Signal Teardown:** Launch feeders with `exec bash -c '<fn> "$@"' "<app>:<role>" "$EVENT_MUX_WFD" ...` so `ps` shows the exact function, role ID, and arguments without extra wrapper subshells. Always trap `TERM` and `INT` inside feeders and reap child pipelines (`kill $(jobs -p) 2>/dev/null || true; exit 0`).
+* **FIFO Feeder EOF Guard:** Any feeder reading from a named FIFO (`CMD` queue) must guard its outer loop (`while [[ -p "$fifo" ]]; do ... < "$fifo" || sleep 0.1; done`) so unlinking or transient open errors never trigger a 100% CPU spin loop.
+* **System Suspend/Resume Delay Inhibitor (`lib/sys/power.bash`):** Use `power_watch_start` and `power_suspend_ack` instead of inline `gdbus`/`systemd-inhibit` boilerplate. Keep a single persistent `gdbus monitor` across sleep cycles (restarting it on sleep causes missed `PrepareForSleep (false,)` resume signals) and redirect `systemd-inhibit` stdout to `EVENT_MUX_WFD` (`systemd` >=254 closes FDs `>= 3` across `exec`).
+* **LIFO Teardown Stack (`lib/core/trap.bash`):** Register module cleanup functions via `trap_on_exit` rather than overwriting `trap ... EXIT` directly, and never clear `trap - EXIT INT TERM` inside individual cleanup callbacks.
+

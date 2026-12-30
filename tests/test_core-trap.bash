@@ -102,4 +102,19 @@ assert_eq "5b. SIGINT runs the EXIT cleanup stack" "int-cleaned" "$RUN_OUT"
 run_trap 'trap_on_exit ""'
 assert_eq "6. trap_on_exit rejects empty function name" "1" "$rc"
 
+# ---------------------------------------------------------------------------
+# Test 7: Subshells reset inherited trap state and do not run parent callbacks
+# ---------------------------------------------------------------------------
+run_trap '
+	parent_cleanup() { printf "parent-ran\n"; }
+	trap_on_exit parent_cleanup
+	(
+		sub_cleanup() { printf "sub-ran\n"; }
+		trap_on_exit sub_cleanup
+		exit 0
+	)
+	printf "after-sub\n"
+'
+assert_eq "7. Subshell runs only its own trap_on_exit stack, not parent stack" $'sub-ran\nafter-sub\nparent-ran' "$RUN_OUT"
+
 test_summary
