@@ -657,14 +657,23 @@ _fob_feeder_tick() {
 }
 
 _fob_feeder_cmd() {
-	trap 'kill $(jobs -p) 2>/dev/null || true; exit 0' TERM INT
+	trap 'exit 0' TERM INT
 	local out_fd="$1" fifo="$2" line=""
-	while true; do
+	while [[ -p "$fifo" ]]; do
 		while IFS= read -r line; do
 			[[ -n "$line" ]] && printf 'CMD %s\n' "$line" >&"$out_fd"
-		done < "$fifo"
+		done < "$fifo" || sleep 0.1
 	done
 }
+#_fob_feeder_cmd() {
+#	trap 'kill $(jobs -p) 2>/dev/null || true; exit 0' TERM INT
+#	local out_fd="$1" fifo="$2" line=""
+#	while true; do
+#		while IFS= read -r line; do
+#			[[ -n "$line" ]] && printf 'CMD %s\n' "$line" >&"$out_fd"
+#		done < "$fifo"
+#	done
+#}
 
 _fob_feeder_cfg() {
 	trap 'kill $(jobs -p) 2>/dev/null || true; exit 0' TERM INT

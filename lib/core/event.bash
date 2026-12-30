@@ -22,7 +22,7 @@ _EVENT_CLEANED=0
 
 _event_tick_worker() {
 	trap 'exit 0' TERM INT
-	local interval="$1" out_fd="$2" tag="${3:-TICK}" payload="${4:-check}"
+	local out_fd="$1" interval="$2" tag="${3:-TICK}" payload="${4:-check}"
 	while sleep "$interval"; do
 		printf '%s %s\n' "$tag" "$payload" >&"$out_fd"
 	done
