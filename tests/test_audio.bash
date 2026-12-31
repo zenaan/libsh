@@ -20,7 +20,8 @@ if [[ -z "${_LIBSH_FAST_TEST:-}" ]]; then
 fi
 unset _self _tests_dir
 
-libsh source core/msg core/yaml audio/scale audio/surface audio/ctrl/faderport_v1 audio/host/carla_osc
+libsh source core/msg core/yaml
+libsh source audio/scale audio/audio audio/surface audio/ctrl/faderport_v1 audio/host/carla_osc
 
 test_parse_args "$@"
 
@@ -380,12 +381,101 @@ test_zudio_cli() {
 	assert_eq "zudio: out-of-range percentage 105 rejected" "1" "$(( rc != 0 ))"
 }
 
+# ---------------------------------------------------------------------------
+# 7. YAML Parameter Dispatch (`audio_set_param`) & `zudio` Live State Inspection
+# ---------------------------------------------------------------------------
+test_audio_param_dispatch() {
+	local types="$LIBSH_HOME/etc/fob-types.yml"
+	local defaults="$LIBSH_HOME/etc/fob-defaults.yml"
+	local compiled="$TMP_SANDBOX/dispatch.compiled.bash"
+	yaml_load "$compiled" "$types" "$defaults"
+
+	# Mock _fob_apply_param callback to capture normalized (param, norm, src) dispatches
+	declare -gA STATE=()
+	local _applied_param="" _applied_norm="" _applied_src=""
+	_fob_apply_param() {
+		_applied_param="$1"
+		_applied_norm="$2"
+		_applied_src="$3"
+		STATE["$1"]="$2"
+	}
+
+	# 1. Range domain (master.vol: 0..127 -> 0..1000000)
+	audio_set_param "master.vol" "80" "cmd"
+	assert_eq "param_dispatch: master.vol 80 dispatches param" "master.vol" "$_applied_param"
+	assert_eq "param_dispatch: master.vol 80 scales to 629921" "629921" "$_applied_norm"
+	assert_eq "param_dispatch: master.vol preserves source tag" "cmd" "$_applied_src"
+
+	local rc=0
+	audio_set_param "master.vol" "128" "cmd" >/dev/null 2>&1 || rc=$?
+	assert_eq "param_dispatch: out-of-range 128 rejected" "1" "$(( rc != 0 ))"
+
+	# 2. Bool domain (master.mute: on, off, toggle)
+	STATE["master.mute"]=0
+	audio_set_param "master.mute" "on" "cmd"
+	assert_eq "param_dispatch: master.mute on -> 1000000" "1000000" "$_applied_norm"
+
+	audio_set_param "master.mute" "toggle" "cmd"
+	assert_eq "param_dispatch: master.mute toggle flips 1000000 -> 0" "0" "$_applied_norm"
+
+	rc=0
+	audio_set_param "master.mute" "maybe" "cmd" >/dev/null 2>&1 || rc=$?
+	assert_eq "param_dispatch: invalid bool value rejected" "1" "$(( rc != 0 ))"
+
+	# 3. Enum domain (routing.abx: 0..4)
+	audio_set_param "routing.abx" "2" "cmd"
+	assert_eq "param_dispatch: routing.abx 2 -> 500000" "500000" "$_applied_norm"
+
+	rc=0
+	audio_set_param "no.such.param" "1" "cmd" >/dev/null 2>&1 || rc=$?
+	assert_eq "param_dispatch: unknown parameter rejected" "1" "$(( rc != 0 ))"
+
+	unset -f _fob_apply_param
+
+	# 4. zudio live state inspection (`get`, `<param_id>`, `status`) against state.env
+	local zudio_bin="$LIBSH_HOME/bin/zudio"
+	[[ -x "$zudio_bin" ]] || return 0
+
+	local mock_state_dir="$TMP_SANDBOX/${USER:-$(id -un)}-fob"
+	mkdir -p -- "$mock_state_dir"
+	cat > "$mock_state_dir/state.env" <<'EOF'
+STATE[master.vol]=629921
+STATE[master.pan]=500000
+STATE[master.mute]=1000000
+STATE[routing.abx]=500000
+STATE[fx.comp1]=0
+ACTIVE_SHADOW[master.vol]=host_vol
+ACTIVE_SHADOW[master.pan]=default
+ACTIVE_SHADOW[master.mute]=default
+ACTIVE_SHADOW[routing.abx]=default
+ACTIVE_SHADOW[fx.comp1]=default
+EOF
+
+	local get_all="" get_pct="" top_pan="" st_out=""
+	get_all="$(XDG_RUNTIME_DIR="$TMP_SANDBOX" "$zudio_bin" get master.vol)"
+	assert_contains "zudio get: master.vol reports cc=80" "cc=80" "$get_all"
+	assert_contains "zudio get: master.vol reports pct=62.9921%" "pct=62.9921%" "$get_all"
+	assert_contains "zudio get: master.vol reports norm=629921" "norm=629921" "$get_all"
+
+	get_pct="$(XDG_RUNTIME_DIR="$TMP_SANDBOX" "$zudio_bin" get master.vol -u pct)"
+	assert_eq "zudio get -u pct: returns single unit value 62.9921%" "62.9921%" "$get_pct"
+
+	top_pan="$(XDG_RUNTIME_DIR="$TMP_SANDBOX" "$zudio_bin" master.pan 2>&1)"
+	assert_contains "zudio <param_id>: master.pan reports bipolar=0" "bipolar=0" "$top_pan"
+
+	st_out="$(XDG_RUNTIME_DIR="$TMP_SANDBOX" "$zudio_bin" status 2>&1)"
+	assert_contains "zudio status: reports daemon STOPPED when no lock held" "STOPPED" "$st_out"
+	assert_contains "zudio status: includes master.vol state" "master.vol" "$st_out"
+	assert_contains "zudio status: includes master.mute state=on" "state=on" "$st_out"
+}
+
 test_scale
 test_yaml_compiler
 test_faderport_driver
 test_carla_host
 test_surface_engine
 test_zudio_cli
+test_audio_param_dispatch
 
 # ---------------------------------------------------------------------------
 test_summary
