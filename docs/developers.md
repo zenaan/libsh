@@ -199,6 +199,7 @@ ln -s libsh "$DIR/,"
   * Argument order puts the description first (`assert_eq "1. label" "$expected" "$actual"`).
   * Every suite automatically supports `-v | --verbose` (`log_verbose`, `log_verbose_output`) and works seamlessly with both isolated runs and `./bin/check-libsh test -F`.
   * Avoid top-level `readonly` constants in `tests/test_*.bash` suites so multiple suites can share a single Bash process under `-F | --fast`.
+* **Numbered Test Groups (`# Test 1. ...`) & Sub-Assertions (`1a.`, `1b.`):** Prefix every logical test section header in `tests/test_*.bash` with `# Test <N>. <Title>` so sections are immediately searchable, and label every assertion inside that group sequentially (`1a. ...`, `1b. ...`, `2a. ...`) so test failures pinpoint the exact section and check at a glance.
 
 * **Interactive shell hardening (`builtin` & `command`):** Prefix `cd` with `builtin cd -P` (normalizing leading-dash paths via `[[ "$dir" == -* ]] && dir="./$dir"` and `unset CDPATH` instead of `cd --`, which requires Bash 5.3+) and prefix external utilities (`find`, `sort`, `readlink`, `sed`, `head`, `install`, `rm`, `rmdir`) with `command` (plus `LC_ALL=C` on `sort`) in sourced libraries so user functions and aliases cannot hijack them.
 * **App bootstrap conventions (`bin/` & `etc/templates/app-script-template.bash`):**

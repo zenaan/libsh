@@ -98,3 +98,4 @@ A concise reference of non-negotiable conventions, Bash traps, and architectural
 ## 10. General coding niceties
 
 * **Step-Header Comments in Multi-Step Functions:** Whenever a function body contains more than one distinct logical step (for example: argument validation, state lookup, value scaling, hardware/OSC dispatch, and state persistence), prefix each step's code block with a concise `# <Step summary>` comment. Clear step headers make control flow scannable and make future insertions or edits unambiguous.
+* **Numbered Test Groups (`# Test 1. ...`) & Sub-Assertions (`1a.`, `1b.`):** Prefix every logical test section header in `tests/test_*.bash` with `# Test <N>. <Title>` so sections are immediately searchable, and label every assertion inside that group sequentially (`1a. ...`, `1b. ...`, `2a. ...`) so test failures pinpoint the exact section and check at a glance.
