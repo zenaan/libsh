@@ -121,10 +121,12 @@ _state_dirty=0
 _fob_init_state() {
 	# Load reboot-persisted state if enabled, then runtime state.env, else config defaults
 	if [[ "${CFG_SETTINGS[persist_across_reboots]:-0}" == "1" && -r "$FOB_PERSIST_FILE" ]]; then
+		msg_debug "Loading reboot-persisted state:" "$FOB_PERSIST_FILE"
 		# shellcheck source=/dev/null
 		. "$FOB_PERSIST_FILE"
 	fi
 	if [[ -r "$FOB_STATE_FILE" ]]; then
+		msg_debug "Loading state:" "$FOB_STATE_FILE"
 		# shellcheck source=/dev/null
 		. "$FOB_STATE_FILE"
 	fi
@@ -940,9 +942,17 @@ main() {
 		case "$tag" in
 			TICK)  _sync_carla_links ;;
 			TIMER) surface_on_timer "$payload" ;;
-			CTRL)  handle_ctrl_event "$payload" || true ;;
 			HOST)  handle_host_event "$payload" ;;
 			CMD)   handle_cmd_event "$payload" ;;
+			CTRL)
+				case "$payload" in
+					"Waiting for"*|"Source  Event"*)
+						# filter out headers
+						continue
+						;;
+				esac
+				handle_ctrl_event "$payload" || true
+				;;
 			CFG)
 				if [[ "$payload" == "RELOAD "* ]]; then
 					# shellcheck source=/dev/null

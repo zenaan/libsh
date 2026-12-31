@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 # @file bin/zudio
-# @version 0.3.0
+# @version 0.4.0
 # @brief Pure CLI command emitter, interactive daemon launcher, and config/host inspector for `fob`.
 # @description
 #   "Opacity is the enemy of discoverability, self-help and efficiency."
@@ -34,7 +34,7 @@ unset _self
 libsh source core/msg core/yaml fs/path audio/scale
 
 readonly APP_NAME="${0##*/}"
-readonly ZUDIO_VERSION="0.3.0"
+readonly ZUDIO_VERSION="0.4.0"
 readonly DISCOVERABILITY_QUOTE="Opacity is the enemy of discoverability, self-help and efficiency."
 
 STATE_DIR="${XDG_RUNTIME_DIR:-/dev/shm}/${USER:-$(id -un)}-fob"
@@ -54,6 +54,94 @@ OPT_UNITS_LIST=0
 #   master.pan:            cc (0..127), bipolar (-1.0..1.0), pct (-100..100), norm (0..1000000)
 #   routing.abx:           idx (0..4), cc (0..127), norm (0..1000000)
 #   master.mute / fx.comp1: bool (0|1), state (on|off), norm (0..1000000)
+
+# Format a logical parameter's norm value across all applicable units (or a single requested unit)
+_zudio_format_param_units() {
+	local -n _zudio_format_param_units_out="$1"
+	local _pid="$2" _norm="$3" _shadow="${4:-default}" _only_unit="${5:-}"
+	local _dom="" _pmin="" _pmax="" _cc=0 _pct=0 _idx=0 _b=0
+	IFS='|' read -r _dom _pmin _pmax _ <<< "${CFG_PARAMS[$_pid]:-range|0|1000000}"
+
+	local -a _parts=()
+	case "$_dom" in
+		bool)
+			_b=$(( _norm >= 500000 ? 1 : 0 ))
+			local _st="off"
+			(( _b )) && _st="on"
+			case "${_only_unit,,}" in
+				bool)  _zudio_format_param_units_out="$_b"; return 0 ;;
+				state) _zudio_format_param_units_out="$_st"; return 0 ;;
+				norm)  _zudio_format_param_units_out="$_norm"; return 0 ;;
+			esac
+			_parts+=("state=$_st" "bool=$_b" "norm=$_norm")
+			;;
+		enum_range|enum_set)
+			scale_from_norm _idx enum_range "${_pmin:-0}" "${_pmax:-4}" "$_norm" || _idx=0
+			scale_from_norm _cc midi_7bit 0 127 "$_norm" || _cc=0
+			case "${_only_unit,,}" in
+				idx)  _zudio_format_param_units_out="$_idx"; return 0 ;;
+				cc)   _zudio_format_param_units_out="$_cc"; return 0 ;;
+				norm) _zudio_format_param_units_out="$_norm"; return 0 ;;
+			esac
+			_parts+=("idx=$_idx" "cc=$_cc" "norm=$_norm")
+			;;
+		range|*)
+			scale_from_norm _cc midi_7bit 0 127 "$_norm" || _cc=0
+			if [[ "$_pid" == "master.pan" ]]; then
+				local _bp="" _bp_pct=0
+				scale_from_norm _bp linear -1.0 1.0 "$_norm" || _bp="0.00"
+				scale_from_norm _bp_pct linear -100 100 "$_norm" || _bp_pct=0
+				_zudio_trim_dec _bp "$_bp"
+				_zudio_trim_dec _bp_pct "$_bp_pct"
+				case "${_only_unit,,}" in
+					cc)      _zudio_format_param_units_out="$_cc"; return 0 ;;
+					bipolar) _zudio_format_param_units_out="$_bp"; return 0 ;;
+					pct|%)   _zudio_format_param_units_out="${_bp_pct}%"; return 0 ;;
+					norm)    _zudio_format_param_units_out="$_norm"; return 0 ;;
+				esac
+				_parts+=("cc=$_cc" "bipolar=$_bp" "pct=${_bp_pct}%" "norm=$_norm")
+			else
+				scale_from_norm _pct linear 0 100 "$_norm" || _pct=0
+				_zudio_trim_dec _pct "$_pct"
+				local _srow="${CFG_SHADOW_BY_PARAM[${_pid}:${_shadow}]:-${CFG_SHADOW_BY_PARAM[$_pid]:-}}"
+				local _scurve="" _smin="" _smax="" _hval="" _ctype=""
+				IFS='|' read -r _ _ _ _scurve _smin _smax _ <<< "$_srow"
+				_ctype="${CFG_FLAT[types.curves.${_scurve}.curve]:-${_scurve:-linear}}"
+				if [[ -n "$_smin" && -n "$_smax" ]]; then
+					scale_from_norm _hval "$_ctype" "$_smin" "$_smax" "$_norm" || _hval=""
+					[[ -n "$_hval" ]] && _zudio_trim_dec _hval "$_hval"
+				fi
+				local _unit_lbl="host"
+				[[ "$_shadow" == *trim* || "$_ctype" == "db" ]] && _unit_lbl="db"
+				case "${_only_unit,,}" in
+					cc)      _zudio_format_param_units_out="$_cc"; return 0 ;;
+					pct|%)   _zudio_format_param_units_out="${_pct}%"; return 0 ;;
+					db|host) _zudio_format_param_units_out="${_hval:-$_norm}"; return 0 ;;
+					norm)    _zudio_format_param_units_out="$_norm"; return 0 ;;
+				esac
+				_parts+=("cc=$_cc" "pct=${_pct}%")
+				[[ -n "$_hval" ]] && _parts+=("${_unit_lbl}=${_hval}")
+				_parts+=("norm=$_norm")
+			fi
+			;;
+	esac
+
+	local _joined="" _item=""
+	for _item in "${_parts[@]}"; do
+		_joined="${_joined:+${_joined} | }${_item}"
+	done
+	_zudio_format_param_units_out="$_joined"
+}
+
+_zudio_trim_dec() {
+	local -n _zudio_trim_dec_out="$1"
+	local _v="$2"
+	if [[ "$_v" == *.* ]]; then
+		while [[ "$_v" == *0 ]]; do _v="${_v%0}"; done
+		_v="${_v%.}"
+	fi
+	_zudio_trim_dec_out="$_v"
+}
 
 _zudio_describe_units() {
 	local _cmd="${1:-all}"
@@ -318,40 +406,23 @@ _zudio_cmd_status() {
 	_zudio_resolve_cfg_files _files
 
 	if _zudio_fob_running; then
-		msg_info "Daemon:" "RUNNING (FIFO: $FOB_CMD_FIFO)"
+		msg_info "Daemon (fob):" "RUNNING (FIFO: $FOB_CMD_FIFO)"
 	else
-		msg_warn "Daemon:" "STOPPED"
+		msg_warn "Daemon (fob):" "STOPPED"
 	fi
 	msg_info "Config stack:" "${_files[*]}"
 
 	msg_text ""
-	msg_text "Logical Parameter State ($FOB_STATE_FILE):"
-	local _p="" _sh="" _norm="" _dom="" _pmin="" _pmax="" _cc=0 _idx=0
+	msg_text "Logical Parameter    State ($FOB_STATE_FILE):"
+	local _p="" _sh="" _norm="" _units_str=""
 	for _p in $(printf '%s\n' "${!CFG_PARAMS[@]}" | LC_ALL=C sort); do
 		_sh="${ACTIVE_SHADOW[$_p]:-default}"
 		_norm="${STATE[$_p]:-}"
-		IFS='|' read -r _dom _pmin _pmax _ <<< "${CFG_PARAMS[$_p]}"
-		if (( OPT_VERBOSE )); then
-			local _extra=""
-			if [[ -n "$_norm" ]]; then
-				case "$_dom" in
-					enum_range|enum_set)
-						scale_from_norm _idx enum_range "${_pmin:-0}" "${_pmax:-4}" "$_norm" || _idx=0
-						_extra="idx=$_idx range=${_pmin:-0}..${_pmax:-4}"
-						[[ -n "${CFG_FLAT[params.${_p}.values]:-}" ]] && _extra+=" set=[${CFG_FLAT[params.${_p}.values]}]"
-						;;
-					bool)
-						_extra="state=$(( _norm >= 500000 ? 1 : 0 )) (0|1)"
-						;;
-					range)
-						scale_from_norm _cc midi_7bit 0 127 "$_norm" || _cc=0
-						_extra="cc=$_cc/127"
-						;;
-				esac
-			fi
-			printf '  %-18s norm=%-8s shadow=%-10s %s\n' "$_p" "${_norm:-<unset>}" "$_sh" "$_extra"
+		if [[ -n "$_norm" ]]; then
+			_zudio_format_param_units _units_str "$_p" "$_norm" "$_sh"
+			printf '  %-18s shadow=%-10s %s\n' "$_p" "$_sh" "$_units_str"
 		else
-			printf '  %-18s norm=%-8s shadow=%s\n' "$_p" "${_norm:-<unset>}" "$_sh"
+			printf '  %-18s shadow=%-10s <unset>\n' "$_p" "$_sh"
 		fi
 	done
 }
@@ -509,10 +580,9 @@ _zudio_inspect_or_send() {
 			;;
 		volume)
 			if (( $# == 0 )); then
-				local _cc=0
-				scale_from_norm _cc midi_7bit 0 127 "${STATE[master.vol]:-784000}" || _cc=0
-				msg_info "Volume:" "$_cc (valid range: 0..127; norm=${STATE[master.vol]:-784000})"
-				return 0
+				local _uout=""
+				_zudio_format_param_units _uout "master.vol" "${STATE[master.vol]:-0}" "${ACTIVE_SHADOW[master.vol]:-default}" "$OPT_UNITS"
+				msg_info "Volume:" "$_uout"
 			fi
 			if [[ "$1" =~ ^[0-9]+$ ]] && (( 10#$1 < 0 || 10#$1 > 127 )); then
 				msg_warn "Volume out of range:" "'$1' (expected 0..127)"
@@ -521,10 +591,9 @@ _zudio_inspect_or_send() {
 			;;
 		pan)
 			if (( $# == 0 )); then
-				local _cc=64
-				scale_from_norm _cc midi_7bit 0 127 "${STATE[master.pan]:-500000}" || _cc=64
-				msg_info "Pan:" "$_cc (valid: left | right | center | 0..127; 64=center)"
-				return 0
+				local _uout=""
+				_zudio_format_param_units _uout "master.pan" "${STATE[master.pan]:-0}" "${ACTIVE_SHADOW[master.pan]:-default}" "$OPT_UNITS"
+				msg_info "Pan:" "$_uout"
 			fi
 			if [[ "$1" =~ ^[0-9]+$ ]] && (( 10#$1 < 0 || 10#$1 > 127 )); then
 				msg_warn "Pan out of range:" "'$1' (expected 0..127, or left|right|center)"
@@ -533,9 +602,9 @@ _zudio_inspect_or_send() {
 			;;
 		mute)
 			if (( $# == 0 )); then
-				local _m=$(( ${STATE[master.mute]:-0} >= 500000 ? 1 : 0 ))
-				msg_info "Mute:" "$_m (valid: on | off | toggle | 0 | 1)"
-				return 0
+				local _uout=""
+				_zudio_format_param_units _uout "master.mute" "${STATE[master.mute]:-0}" "${ACTIVE_SHADOW[master.mute]:-default}" "$OPT_UNITS"
+				msg_info "Mute:" "$_uout"
 			fi
 			;;
 		channel)
@@ -543,21 +612,16 @@ _zudio_inspect_or_send() {
 			local _pmax="${CFG_FLAT[params.routing.abx.max]:-4}"
 			local _pset="${CFG_FLAT[params.routing.abx.values]:-1,2}"
 			if (( $# == 0 )); then
-				local _idx=0
-				scale_from_norm _idx enum_range "$_pmin" "$_pmax" "${STATE[routing.abx]:-0}" || _idx=0
-				msg_info "ABX Channel:" "$_idx (valid range: ${_pmin}..${_pmax}; cycle set: [$_pset]; or toggle)"
-				return 0
-			fi
-			if [[ "$1" =~ ^[0-9]+$ ]] && (( 10#$1 < _pmin || 10#$1 > _pmax )); then
-				msg_warn "ABX channel out of range:" "'$1' (expected ${_pmin}..${_pmax})"
-				return 1
+				local _uout=""
+				_zudio_format_param_units _uout "routing.abx" "${STATE[routing.abx]:-0}" "${ACTIVE_SHADOW[routing.abx]:-default}" "$OPT_UNITS"
+				msg_info "ABX Channel:" "$_uout"
 			fi
 			;;
 		compressor1)
 			if (( $# == 0 )); then
-				local _c=$(( ${STATE[fx.comp1]:-1000000} >= 500000 ? 1 : 0 ))
-				msg_info "Compressor 1:" "$_c (valid: on | off | toggle | 0 | 1)"
-				return 0
+				local _uout=""
+				_zudio_format_param_units _uout "fx.comp1" "${STATE[fx.comp1]:-0}" "${ACTIVE_SHADOW[fx.comp1]:-default}" "$OPT_UNITS"
+				msg_info "Compressor 1:" "$_uout"
 			fi
 			;;
 		sink)
@@ -692,10 +756,22 @@ main() {
 	case "$_cmd" in
 		version)     printf '%s\n' "$ZUDIO_VERSION" ;;
 		help)        _zudio_usage ;;
-		status)      _zudio_cmd_status ;;
+		status|state) _zudio_cmd_status ;;
 		list|ls)     _zudio_cmd_list "$@" ;;
 		tree)        _zudio_cmd_tree "$@" ;;
 		dump)        _zudio_ensure_cfg; cat -- "$FOB_COMPILED_CFG" ;;
+		get)
+			[[ -n "${1:-}" ]] || msg_fatal "Usage:" "$APP_NAME get <param> [-u <unit>]"
+			_zudio_ensure_cfg
+			_zudio_load_state
+			local _gparam="$1" _gnorm="${STATE[$1]:-}" _gsh="${ACTIVE_SHADOW[$1]:-default}" _gout=""
+			[[ -v CFG_PARAMS["$_gparam"] ]] || msg_fatal "Unknown parameter:" "'$_gparam'"
+			if [[ -z "$_gnorm" ]]; then
+				IFS='|' read -r _ _ _ _gnorm _ <<< "${CFG_PARAMS[$_gparam]}"
+			fi
+			_zudio_format_param_units _gout "$_gparam" "${_gnorm:-0}" "$_gsh" "$OPT_UNITS"
+			printf '%s\n' "$_gout"
+			;;
 		lint)
 			local -a _files=()
 			_zudio_resolve_cfg_files _files
