@@ -13,6 +13,10 @@
 #   YAML configs (`list`/`ls`, `tree`, `dump`, `lint`), probes live Carla OSC
 #   plugin/CC mappings, and offers numbered interactive startup choices when
 #   `fob` is not running.
+#
+#   zudio <param_id> [value] [-u <unit>]   Inspect or set any YAML-defined parameter (e.g. master.pan, fx.comp1)
+#   zudio get <param_id> [-u <unit>]       Print current parameter value across all units (or a single unit)
+#   zudio set <param_id> <value>           Set any YAML-defined parameter value
 
 set -euo pipefail
 
@@ -373,13 +377,13 @@ _zudio_usage() {
 	msg_text ""
 	msg_usage "Usage:" "$APP_NAME" "[options] <command> [args...]"
 	msg_text ""
-	msg_text "Global Options (position-independent):"
+	msg_text "Global options (position-independent):"
 	msg_text "  -v, --verbose               Show descriptions, ranges, and full parameter details"
 	msg_text "  -h, --human-readable        Format bindings and values in human-readable form"
 	msg_text "  -q, --quiet                 Suppress informational banners"
 	msg_text "  --help                      Display this help message"
 	msg_text ""
-	msg_text "Daemon Control Commands (run with no value to inspect current state & valid range):"
+	msg_text "Daemon control sub-commands (run with no value to inspect current state & valid range):"
 	msg_text "  shadow_cycle [param]        Cycle active host shadow (e.g. master.vol: host_vol <-> sbc_trim)"
 	msg_text "  volume [0..127]             Get or set master volume CC"
 	msg_text "  pan [left|right|center|0..127]  Get or set stereo balance/pan"
@@ -389,7 +393,7 @@ _zudio_usage() {
 	msg_text "  sink [device_name]          List or switch PipeWire hardware output sink"
 	msg_text "  quit                        Ask running fob daemon to exit cleanly"
 	msg_text ""
-	msg_text "Introspection & Diagnostics (works offline or live):"
+	msg_text "Introspection & diagnostic sub-commands (works offline or live):"
 	msg_text "  status [-v]                 Show live fob daemon state, active shadows, and config paths"
 	msg_text "  list|ls [all|<sec>...]      List: all | types | curves | modes | surfaces | hosts | params | bindings"
 	msg_text "  tree [all|<sec>...]         Display hierarchical tree of types, params, and bindings"
@@ -397,6 +401,10 @@ _zudio_usage() {
 	msg_text "  lint                        Validate three-tier YAML schema and types"
 	msg_text "  surface reset [dev_id]      Re-initialize FaderPort Native Mode & LEDs (default: fp1)"
 	msg_text "  host inspect [osc_url]      Probe live Carla plugins/parameters via OSC"
+	msg_text ""
+    msg_text "  <param_id> [value] [-u <unit>]   Inspect or set any YAML-defined parameter (e.g. master.pan, fx.comp1)"
+    msg_text "  get <param_id> [-u <unit>]       Print current parameter value across all units (or a single unit)"
+    msg_text "  set <param_id> <value>           Set any YAML-defined parameter value"
 }
 
 _zudio_cmd_status() {
@@ -583,6 +591,7 @@ _zudio_inspect_or_send() {
 				local _uout=""
 				_zudio_format_param_units _uout "master.vol" "${STATE[master.vol]:-0}" "${ACTIVE_SHADOW[master.vol]:-default}" "$OPT_UNITS"
 				msg_info "Volume:" "$_uout"
+				return 0
 			fi
 			if [[ "$1" =~ ^[0-9]+$ ]] && (( 10#$1 < 0 || 10#$1 > 127 )); then
 				msg_warn "Volume out of range:" "'$1' (expected 0..127)"
@@ -594,6 +603,7 @@ _zudio_inspect_or_send() {
 				local _uout=""
 				_zudio_format_param_units _uout "master.pan" "${STATE[master.pan]:-0}" "${ACTIVE_SHADOW[master.pan]:-default}" "$OPT_UNITS"
 				msg_info "Pan:" "$_uout"
+				return 0
 			fi
 			if [[ "$1" =~ ^[0-9]+$ ]] && (( 10#$1 < 0 || 10#$1 > 127 )); then
 				msg_warn "Pan out of range:" "'$1' (expected 0..127, or left|right|center)"
@@ -605,6 +615,7 @@ _zudio_inspect_or_send() {
 				local _uout=""
 				_zudio_format_param_units _uout "master.mute" "${STATE[master.mute]:-0}" "${ACTIVE_SHADOW[master.mute]:-default}" "$OPT_UNITS"
 				msg_info "Mute:" "$_uout"
+				return 0
 			fi
 			;;
 		channel)
@@ -615,6 +626,7 @@ _zudio_inspect_or_send() {
 				local _uout=""
 				_zudio_format_param_units _uout "routing.abx" "${STATE[routing.abx]:-0}" "${ACTIVE_SHADOW[routing.abx]:-default}" "$OPT_UNITS"
 				msg_info "ABX Channel:" "$_uout"
+				return 0
 			fi
 			;;
 		compressor1)
@@ -622,6 +634,7 @@ _zudio_inspect_or_send() {
 				local _uout=""
 				_zudio_format_param_units _uout "fx.comp1" "${STATE[fx.comp1]:-0}" "${ACTIVE_SHADOW[fx.comp1]:-default}" "$OPT_UNITS"
 				msg_info "Compressor 1:" "$_uout"
+				return 0
 			fi
 			;;
 		sink)
@@ -691,6 +704,53 @@ _zudio_cmd_host_inspect() {
 			fi
 		fi
 	done
+}
+
+# Inspect or set any logical parameter defined in CFG_PARAMS (YAML-driven)
+_zudio_cmd_param() {
+	local _pid="$1"
+	shift || true
+	_zudio_ensure_cfg
+	_zudio_load_state
+
+	[[ -v CFG_PARAMS["$_pid"] ]] || msg_fatal "Unknown parameter:" "'$_pid' (run '$APP_NAME ls params' to list valid parameters)"
+
+	local _dom="" _pmin="" _pmax="" _pdef=""
+	IFS='|' read -r _dom _pmin _pmax _pdef _ <<< "${CFG_PARAMS[$_pid]}"
+	local _norm="${STATE[$_pid]:-${_pdef:-0}}"
+	local _sh="${ACTIVE_SHADOW[$_pid]:-default}"
+
+	if (( OPT_UNITS_LIST )); then
+		_zudio_describe_units "$_pid"
+		return 0
+	fi
+
+	if (( $# == 0 )); then
+		local _uout=""
+		_zudio_format_param_units _uout "$_pid" "$_norm" "$_sh" "$OPT_UNITS"
+		if [[ -n "$OPT_UNITS" ]]; then
+			printf '%s\n' "$_uout"
+		else
+			msg_info "$_pid:" "$_uout (shadow=$_sh)"
+		fi
+		return 0
+	fi
+
+	# Map built-in friendly aliases to their existing daemon commands when available,
+	# or forward `set <param_id> <val>` for generic YAML parameters
+	local _val="$1"
+	if [[ -n "$OPT_UNITS" ]]; then
+		_zudio_convert_to_cc _val "$_pid" "$OPT_UNITS" "$1"
+	fi
+
+	case "$_pid" in
+		master.vol)    _zudio_send_cmd volume "$_val" ;;
+		master.pan)    _zudio_send_cmd pan "$_val" ;;
+		master.mute)   _zudio_send_cmd mute "$_val" ;;
+		routing.abx)   _zudio_send_cmd channel "$_val" ;;
+		fx.comp1)      _zudio_send_cmd compressor1 "$_val" ;;
+		*)             _zudio_send_cmd set "$_pid" "$_val" ;;
+	esac
 }
 
 main() {
@@ -772,6 +832,10 @@ main() {
 			_zudio_format_param_units _gout "$_gparam" "${_gnorm:-0}" "$_gsh" "$OPT_UNITS"
 			printf '%s\n' "$_gout"
 			;;
+		set)
+			[[ -n "${1:-}" && -n "${2:-}" ]] || msg_fatal "Usage:" "$APP_NAME set <param> <value> [-u <unit>]"
+			_zudio_cmd_param "$@"
+			;;
 		lint)
 			local -a _files=()
 			_zudio_resolve_cfg_files _files
@@ -800,7 +864,12 @@ main() {
 			_zudio_inspect_or_send "$_cmd" "$@"
 			;;
 		*)
-			msg_fatal "Unknown command:" "'$_cmd' (try: $APP_NAME --help)"
+			_zudio_ensure_cfg
+			if [[ -v CFG_PARAMS["$_cmd"] ]]; then
+				_zudio_cmd_param "$_cmd" "$@"
+			else
+				msg_fatal "Unknown command:" "'$_cmd' (try: $APP_NAME --help)"
+			fi
 			;;
 	esac
 }

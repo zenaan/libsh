@@ -262,6 +262,12 @@ _fob_apply_param() {
 		printf -v _val_hex '%02X' "$_cc_val"
 		_carla_midi_send "$_mch_hex $_mcc_hex $_val_hex" || true
 	fi
+
+	# Persist runtime state immediately for explicit CLI commands (CMD source)
+	if [[ "$_src" == "cmd" ]]; then
+		_state_dirty=1
+		_fob_flush_state 1
+	fi
 }
 
 _FOB_CLEANING=0
@@ -610,24 +616,25 @@ fob_on_host_event() {
 # Handle inbound events from cmd - fob < cmd - e.g CLI commands from zudio ($FOB_CMD_FIFO)
 handle_cmd_event() {
 	local payload="$1"
-	local target="" cmd=""
-	read -r target cmd _ <<< "$payload"
+	local target="" arg1="" arg2=""
+	read -r target arg1 arg2 _ <<< "$payload"
 	[[ -n "$target" ]] || return 0
 
-	(( ${DEBUG:-0} > 0 )) && msg_debug "[CMD -> FOB]" "$target $cmd"
+	(( ${DEBUG:-0} > 0 )) && msg_debug "[CMD -> FOB]" "$target $arg1 $arg2"
 
-	[[ "$target" == quit ]] && exit 0
+	[[ "$target" == "quit" ]] && exit 0
+	[[ -n "$arg1" ]] || return 0
 
-	[[ -n "$cmd" ]] || return 0
 	case "$target" in
-		sink)        select_hw_sink "$cmd" >/dev/null || true ;;
-		pan)         stereo_pan "$cmd" "from_cmd" >/dev/null || true ;;
-		mute)        set_mute "$cmd" "from_cmd" >/dev/null || true ;;
-		channel)     set_abx_channel "$cmd" "from_cmd" >/dev/null || true ;;
-		compressor1) set_compressor1 "$cmd" "from_cmd" >/dev/null || true ;;
-		volume)      set_volume "$cmd" "from_cmd" >/dev/null || true ;;
-		shadow_cycle) [[ -n "$cmd" ]] && _fob_shadow_cycle "$cmd" ;;  # cycle master volume targets
-		*)           msg_warn "Unknown CMD target:" "'$target'" ;;
+		set)          audio_set_param "$arg1" "$arg2" "cmd" || true ;;
+		volume)       audio_set_param "master.vol" "$arg1" "cmd" || true ;;
+		pan)          audio_set_param "master.pan" "$arg1" "cmd" || true ;;
+		mute)         audio_set_param "master.mute" "$arg1" "cmd" || true ;;
+		channel)      audio_set_param "routing.abx" "$arg1" "cmd" || true ;;
+		compressor1)  audio_set_param "fx.comp1" "$arg1" "cmd" || true ;;
+		sink)         select_hw_sink "$arg1" >/dev/null || true ;;
+		shadow_cycle) _fob_shadow_cycle "$arg1" ;;
+		*)            msg_warn "Unknown CMD target:" "'$target'" ;;
 	esac
 	return 0
 }

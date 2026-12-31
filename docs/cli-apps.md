@@ -309,3 +309,7 @@ inspects live tmpfs state (`$STATE_DIR/state.env`) and three-tier compiled
 YAML configs (`list`/`ls`, `tree`, `dump`, `lint`), probes live Carla OSC
 plugin/CC mappings, and offers numbered interactive startup choices when
 `fob` is not running.
+
+zudio <param_id> [value] [-u <unit>]   Inspect or set any YAML-defined parameter (e.g. master.pan, fx.comp1)
+zudio get <param_id> [-u <unit>]       Print current parameter value across all units (or a single unit)
+zudio set <param_id> <value>           Set any YAML-defined parameter value

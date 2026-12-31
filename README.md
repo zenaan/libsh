@@ -381,7 +381,7 @@ In addition to the core `libsh.bash` loader and `lib/` modules, assets and libra
 ### Audio & Hardware Utilities
 | Script | Description |
 | :--- | :--- |
-| [`bin/zudio`](bin/zudio) | Simple PipeWire/ALSA audio switcher (hardware device, A/B x4 channel chooser, mute toggle, volume, pan, compressor). |
+| [`bin/zudio`](bin/zudio) | PipeWire/ALSA and Carla audio control CLI with YAML-driven parameter inspection (`zudio status`, `zudio get`, `zudio <param_id>`), multi-unit conversion, channel chooser, mute, volume, pan, and compressor toggles. |
 | [`bin/fob`](bin/fob) | Connect a PreSonus FaderPort Classic V1 MIDI control surface device to a Carla effects host rack on Linux. |
 
 ---

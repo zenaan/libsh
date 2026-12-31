@@ -9,6 +9,7 @@ _SELF="${BASH_SOURCE[0]}"
 [[ -L "$_SELF" ]] && _SELF="$(command readlink -f -- "$_SELF")"
 [[ "$_SELF" != */* ]] && _SELF="./$_SELF"
 _TESTS_DIR="${_SELF%/*}"
+
 _PROJECT_DIR="${_TESTS_DIR}/.."
 [[ "$_PROJECT_DIR" == -* ]] && _PROJECT_DIR="./$_PROJECT_DIR"
 PROJECT_ROOT="$(unset CDPATH; builtin cd -P "$_PROJECT_DIR" >/dev/null 2>&1 && builtin printf '%s' "$PWD")"

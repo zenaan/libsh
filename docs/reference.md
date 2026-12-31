@@ -227,6 +227,28 @@ Supports injectable outbound transport hooks (`AUDIO_MIDI_SEND_FN` and
 `AUDIO_OSC_SEND_FN`) so long-lived daemons like `fob` can dispatch MIDI/OSC
 through a persistent worker without per-event process forks.
 
+### Index
+
+* [audio_set_param](#audio-set-param)
+
+<a id="audio-set-param"></a>
+
+#### audio_set_param
+
+Parse a raw CLI/MIDI value according to a YAML parameter's domain
+and apply it via `_fob_apply_param` (or caller's parameter apply callback).
+
+##### Arguments
+
+* **$1** (string): Logical parameter ID from `CFG_PARAMS` (e.g., `master.pan`).
+* **$2** (string): Raw value (`0..127`, `on|off|toggle|0|1`, or enum index).
+* **$3** (string): Optional event source tag (default: `cmd`).
+
+##### Exit codes
+
+* **0**: Parameter updated.
+* **1**: Unknown parameter or invalid value for domain.
+
 ---
 
 <a id="libaudioctrlmodulebash"></a>

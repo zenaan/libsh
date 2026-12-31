@@ -22,6 +22,8 @@ unset _self _tests_dir
 
 libsh source core/msg core/yaml audio/scale audio/surface audio/ctrl/faderport_v1 audio/host/carla_osc
 
+test_parse_args "$@"
+
 TMP_SANDBOX="$(mktemp -d "${XDG_RUNTIME_DIR:-/dev/shm}/${USER}-test-audio.XXXXXX")"
 if [[ -z "${_LIBSH_FAST_TEST:-}" ]]; then
 	trap 'rm -rf -- "$TMP_SANDBOX"' EXIT

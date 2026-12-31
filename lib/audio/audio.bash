@@ -251,6 +251,54 @@ _carla_midi_send() {
 	}
 }
 
+# @description Parse a raw CLI/MIDI value according to a YAML parameter's domain
+#   and apply it via `_fob_apply_param` (or caller's parameter apply callback).
+# @arg $1 string Logical parameter ID from `CFG_PARAMS` (e.g., `master.pan`).
+# @arg $2 string Raw value (`0..127`, `on|off|toggle|0|1`, or enum index).
+# @arg $3 string Optional event source tag (default: `cmd`).
+# @exitcode 0 Parameter updated.
+# @exitcode 1 Unknown parameter or invalid value for domain.
+audio_set_param() {
+	local _pid="${1:-}" _raw="${2:-}" _src="${3:-cmd}"
+	if [[ -z "$_pid" || -z "$_raw" ]]; then
+		msg_warn "audio_set_param requires:" "<param_id> <value>"
+		return 1
+	fi
+	if [[ ! -v CFG_PARAMS["$_pid"] ]]; then
+		msg_warn "Unknown parameter:" "'$_pid'"
+		return 1
+	fi
+
+	local _dom="" _pmin="" _pmax="" _norm=0
+	IFS='|' read -r _dom _pmin _pmax _ <<< "${CFG_PARAMS[$_pid]}"
+	case "$_dom" in
+		bool)
+			case "${_raw,,}" in
+				1|on|true)   _norm=1000000 ;;
+				0|off|false) _norm=0 ;;
+				toggle)      _norm=$(( ${STATE[$_pid]:-0} >= 500000 ? 0 : 1000000 )) ;;
+				*)           msg_warn "Invalid bool value for $_pid:" "'$_raw'"; return 1 ;;
+			esac
+			;;
+		enum_range|enum_set)
+			if [[ "$_raw" =~ ^[0-9]+$ ]]; then
+				scale_to_norm _norm enum_range "${_pmin:-0}" "${_pmax:-4}" "$_raw" || return 1
+			else
+				msg_warn "Invalid enum index for $_pid:" "'$_raw'"; return 1
+			fi
+			;;
+		range|*)
+			if [[ "$_raw" =~ ^[0-9]+$ ]] && (( 10#$_raw >= 0 && 10#$_raw <= 127 )); then
+				scale_to_norm _norm linear 0 127 "$_raw" || return 1
+			else
+				msg_warn "Invalid 7-bit value for $_pid:" "'$_raw' (expected 0..127)"; return 1
+			fi
+			;;
+	esac
+
+	_fob_apply_param "$_pid" "$_norm" "$_src"
+}
+
 get_abx_channel() { shm_state_get "$1" "$CHANNEL_STATE_FILE" "$DEFAULT_CHANNEL1"; }
 get_compressor1() { shm_state_get "$1" "$COMP1_STATE_FILE" "$DEFAULT_COMP1"; }
 get_stereo_pan()  { shm_state_get "$1" "$PAN_STATE_FILE" "$DEFAULT_PAN"; }
