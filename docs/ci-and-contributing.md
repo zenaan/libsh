@@ -26,7 +26,7 @@ Before committing or pushing changes, run `./bin/check-libsh` from the repositor
 * **Documentation freshness only:** `./bin/check-libsh docs`
 * **Static lint only:** `./bin/check-libsh lint` (or `./bin/check-libsh lint bin/fob lib/core/msg.bash`)
 * **SPDX license audit only:** `./bin/check-libsh reuse`
-* **Version consistency audit only:** `./bin/check-libsh versions` (verifies every module `.module.sh` and public library declares `# @version` / `<TARGET>_VERSION` and that all dual declarations match)
+* **Version consistency audit only:** `./bin/check-libsh versions` (verifies every module `.module.bash` (and/or `.module.sh`) and public library declares `# @version` / `<TARGET>_VERSION` and that all dual declarations match)
 * **Version consistency audit only:** `./bin/check-libsh versions` (verifies every module directory under `lib/` ships `.module.bash` and/or `.module.sh` metadata, validates `# @version` / `<TARGET>_VERSION` semver syntax via `core/semver`, and enforces matching dual declarations)
 
 > **Note:** Both `bin/check-libsh` and `bin/gen-docs-libsh` automatically filter candidate paths through `lib/vcs/ignore.bash` (`vcs_filter_ignored`), so editor swap files (`*.swp`), backups (`*~`), and `.gitignore`d artifacts are never scanned.
@@ -53,9 +53,9 @@ Every push to `main` and every pull request automatically triggers `.github/work
 
 ## 3. Adding New Modules or Tests
 
-* **New module directories (`lib/<modname>/.module.sh`):**
-  * Place a `.module.sh` metadata file inside each module directory (`lib/<modname>/.module.sh`) starting with the two `# SPDX-*` comment lines, `shdoc` annotations (`# @file <modname>/.module.sh`, `# @version 0.1.0`, `# @brief`, `# @description`), and `[[ -v <MOD>_VERSION ]] || readonly <MOD>_VERSION="0.1.0"`.
-  * Because `.module.sh` is dot-prefixed, `libsh source` skips it when loading module directories, while `libsh doc`, `libsh status`, `libsh search -d`, `libsh version`, and `bin/gen-docs-libsh` use it for module-level version and summary metadata.
+* **New module directories (`lib/<modname>/.module.bash`):**
+  * Place a `.module.bash` metadata file inside each module directory (`lib/<modname>/.module.bash`) starting with the two `# SPDX-*` comment lines, `shdoc` annotations (`# @file <modname>/.module.bash`, `# @version 0.1.0`, `# @brief`, `# @description`), and `[[ -v <MOD>_VERSION ]] || readonly <MOD>_VERSION="0.1.0"`. (If adding a POSIX-compliant library in any module, add a corresponding `.module.sh` metadata file to that module.)
+  * Because `.module.bash` is dot-prefixed, `libsh source` skips it when loading module directories, while `libsh doc`, `libsh status`, `libsh search -d`, `libsh version`, and `bin/gen-docs-libsh` use it for module-level version and summary metadata.
 * **New libraries (`lib/<modname>/<library>.bash`):**
   * Start with the two `# SPDX-*` comment lines, `shdoc` annotations (`# @file`, `# @version 0.1.0`, `# @brief`, `# @description`), `libsh guard && return 0`, and `[[ -v <LIB>_VERSION ]] || readonly <LIB>_VERSION="0.1.0"`.
   * Keep the library strict-mode (`set -euo pipefail`) and `libsh reload` friendly (guard `readonly` variables with `[[ -v VAR ]] || readonly VAR=...`).
@@ -70,7 +70,7 @@ Every push to `main` and every pull request automatically triggers `.github/work
 
 | File Category | Version Requirement | Consistency Rule |
 | :--- | :--- | :--- |
-| **Core & Modules** (`libsh.bash`, `lib/**/.module.sh`) | **Required** (`# @version` and/or `<MOD>_VERSION`) | If both are present, they **must match** (`check-libsh` fails on missing or mismatching versions). |
+| **Core & Modules** (`libsh.bash`, `lib/**/.module.bash`) | **Required** (`# @version` and/or `<MOD>_VERSION`) | If both are present, they **must match** (`check-libsh` fails on missing or mismatching versions). |
 | **Public Libraries** (`lib/**/*.bash`, `lib/**/*.sh`, excluding `_*`) | **Required** (`# @version` and/or `<LIB>_VERSION`) | If both are present, they **must match** (`check-libsh` fails on missing or mismatching versions). |
 | **Private Helpers & Assets** (`lib/**/_*.bash`, `lib/**/_*.sh`, `lib/**` non-shell files, `bin/*`) | **Optional** | If both `# @version` and `<TARGET>_VERSION` are present, they **must match** (`check-libsh` fails on mismatch). |
 
@@ -78,39 +78,24 @@ Every push to `main` and every pull request automatically triggers `.github/work
 
 ## 4. Versioning & Tagging Releases
 
-LibSH maintains **two independent annotated tag streams** so the core loader and the `libsh-env` environment manager can evolve at their own pace:
+LibSH maintains **independent annotated tag streams** so the core loader, environment manager, developer tools, and audio utilities can evolve and be released at their own pace:
 
-* **Core LibSH (`libsh.bash` and `lib/`):** Tagged as `vX.Y.Z` (e.g., `v0.4.0`).
-* **Environment Manager (`bin/libsh-env`):** Tagged as `libsh-env-vX.Y.Z` (e.g., `libsh-env-v0.4.0`).
+| Component | Target File | Tag Prefix | Example |
+| :--- | :--- | :--- | :--- |
+| **Core LibSH** (`libsh.bash` & `lib/`) | `libsh.bash` (`LIBSH_VERSION`) | `vX.Y.Z` | `v0.5.2` |
+| **Environment Manager** | `bin/libsh-env` (`LIBSH_ENV_VERSION`) | `libsh-env-vX.Y.Z` | `libsh-env-v0.6.11` |
+| **FaderPort Bridge** | `bin/fob` (`FOB_VERSION`) | `fob-vX.Y.Z` | `fob-v0.4.0` |
+| **Audio CLI** | `bin/zudio` (`ZUDIO_VERSION`) | `zudio-vX.Y.Z` | `zudio-v0.3.0` |
+| **ShellCheck Wrapper** | `bin/shellcheck` (`SHELLCHECK_WRAPPER_VERSION`) | `shellcheck-vX.Y.Z` | `shellcheck-v0.1.0` |
+| **Docs & Bump Tool** | `bin/gen-docs-libsh` (`GEN_DOCS_VERSION`) | `gen-docs-libsh-vX.Y.Z` | `gen-docs-libsh-v0.2.0` |
+| **Verification Runner** | `bin/check-libsh` (`CHECK_LIBSH_VERSION`) | `check-libsh-vX.Y.Z` | `check-libsh-v0.2.0` |
 
-### Tagging a Core LibSH Release (`vX.Y.Z`)
-1. Update `LIBSH_VERSION="X.Y.Z"` near the top of `libsh.bash` and `EXPECTED_LIBSH_VERSION="X.Y.Z"` in `tests/test_libsh.bash`.
-2. Regenerate docs if needed (`./bin/gen-docs-libsh`) and verify `./bin/check-libsh --staged --strict`.
-3. Commit and create an annotated tag:
+### Unified Release Workflow (`./bin/gen-docs-libsh bump`)
+1. Bump the component's version constant, `# @version` header, matching `EXPECTED_*_VERSION` test constant, `README.md` version pill bar, and `docs/*.md` reference docs in one command:
    ```bash
-   git add libsh.bash docs/reference.md
-   git commit -m "chore(release): bump LibSH version to vX.Y.Z"
-   git tag -a vX.Y.Z -m "LibSH vX.Y.Z"
-   git push origin main --follow-tags
-   ```
+   ./bin/gen-docs-libsh bump <component> X.Y.Z
 
-### Tagging a `libsh-env` Release (`libsh-env-vX.Y.Z`)
-1. Bump `LIBSH_ENV_VERSION="X.Y.Z"` in `bin/libsh-env` (enables automatic in-place self-upgrading for existing user installs) and `EXPECTED_LIBSH_ENV_VERSION="X.Y.Z"` in `tests/test_libsh-env.bash`.
-2. Regenerate CLI docs (`./bin/gen-docs-libsh`) and verify `./bin/check-libsh --staged --strict`.
-3. Tag the final commit of the release/housekeeping series and push:
-   ```bash
-   git tag -a libsh-env-vX.Y.Z -m "libsh-env X.Y.Z"
-   git push origin main --follow-tags
-   ```
-
-### Tagging a `shellcheck` Release (`shellcheck-vX.Y.Z`)
-1. Bump `SHELLCHECK_WRAPPER_VERSION="X.Y.Z"` in `bin/shellcheck` (for editors, CI, and scripts checking the current LibSH shellcheck wrapper version) and `EXPECTED_SHELLCHECK_WRAPPER_VERSION="X.Y.Z"` in `tests/test_libsh-core-cli.bash`.
-2. Regenerate CLI docs (`./bin/gen-docs-libsh`) and verify `./bin/check-libsh --staged --strict`.
-3. Tag the final commit of the release/housekeeping series and push:
-   ```bash
-   git tag -a shellcheck-vX.Y.Z -m "shellcheck X.Y.Z"
-   git push origin main --follow-tags
-   ```
+---
 
 ## 5. Commit Message Convention (Conventional Commits)
 

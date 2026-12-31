@@ -47,7 +47,7 @@ LibSH keeps its core deliberately minimal, providing the three essential primiti
 
 ## Quick Install
 
-Clone the repository and install **core** (which installs `libsh.bash`, `lib/`, `docs/`, `etc/templates/`, completions, `etc/libsh.bashrc`, and `libsh-env`) or **all** (which also installs the bundled audio utilities) into `~/.local` by default:
+Clone the repository and install **core** (which installs `libsh.bash`, `lib/`, `docs/`, `etc/templates/`, completions, `etc/libsh.bashrc`, and `libsh-env`) or **all** (which also installs the bundled audio utilities `fob` and `zudio`) into `~/.local` by default:
 
 ```bash
 git clone https://github.com/zenaan/libsh
@@ -318,9 +318,12 @@ msg_error "Well well," "well, how the things," "cool..."
 ---
 
 ### 7. Writing Your Own Libraries & Modules
-> **Terminology:** In LibSH, a **library** is a single `.bash` or `.sh` file (e.g., `core/msg`), whereas a **module** is a directory of libraries (e.g., `core`, `audio`), and an **asset** is a non-library file.
+> **Terminology:**
+> * **library** — a single `.bash` or `.sh` file, e.g. `core/msg`.
+> * **module** — a directory of libraries, e.g. `core`, `audio`.
+> * **asset** — a non-library file.
 
-* **Per-module metadata (`lib/<module>/.module.sh`):** Each module directory may include a dot-prefixed `.module.sh` file declaring `# @file <module>/.module.sh`, `# @version X.Y.Z`, `# @brief ...`, `# @description ...`, and `[[ -v <MOD>_VERSION ]] || readonly <MOD>_VERSION="X.Y.Z"`. It is skipped by `libsh source` and read automatically by `libsh doc`, `libsh status`, `libsh search -d`, `libsh version`, and `bin/gen-docs-libsh`.
+* **Per-module metadata annotation (`lib/<module>/.module.bash`):** Each module directory may include a dot-prefixed `.module.bash` file declaring `# @file <module>/.module.bash`, `# @version X.Y.Z`, `# @brief ...`, `# @description ...`, and `[[ -v <MOD>_VERSION ]] || readonly <MOD>_VERSION="X.Y.Z"`. It is skipped by `libsh source` and read automatically by `libsh doc`, `libsh status`, `libsh search -d`, `libsh version`, and `bin/gen-docs-libsh`. `lib/<module/.module.sh` is also supported for POSIX compliant module metadata annotation.
 
 Place `libsh guard && return 0` at the top of every library file so it can never be parsed twice. Use `libsh source` for public cross-folder libraries/modules and `libsh source --rel` for private sibling helpers (`_helper.bash`):
 

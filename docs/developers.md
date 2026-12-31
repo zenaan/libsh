@@ -173,7 +173,7 @@ git config core.hooksPath etc/git-hooks
 * **Shell compatibility (`cd` and `CDPATH`):** Avoid `cd --` (unsupported in Bash < 5.3); normalize leading-dash paths (`[[ "$dir" == -* ]] && dir="./$dir"`) and `unset CDPATH` inside subshells that capture `cd` output.
 * **Reload-friendly guards:** Use `libsh guard && return 0` at the top of libraries and guard `readonly` constants with `[[ -v VAR ]] || readonly VAR=...` so `libsh reload` works cleanly.
 * **Library & asset `shdoc` headers (`@brief`, `@version`, `@example`, `<MOD>_<LIB>_VERSION`, `etc/scannable-exts.conf`):** Start every library under `lib/` (and self-describing text/script assets such as `.py` workers whose extensions are listed in `etc/scannable-exts.conf`) with `# @file`, `# @version X.Y.Z`, and `# @brief ...` lines (separated from the SPDX header by a standard blank line) followed by a reload-safe version constant (`[[ -v CORE_MSG_VERSION ]] || readonly CORE_MSG_VERSION="0.1.0"`). Both `shdoc` (`docs/reference.md`) and `libsh`'s built-in zero-fork introspection (`libsh doc`, `libsh search -d`, `libsh list -d`, and `libsh status <target>`) read these headers directly while skipping binary/NUL files. (Enforced automatically by `./bin/check-libsh versions`; see [Version Metadata Policy](ci-and-contributing.md#version-metadata-policy-bincheck-libsh-versions).
-* **Per-module metadata (`lib/<module>/.module.sh`):** Place a `.module.sh` file inside each module directory (e.g., `lib/core/.module.sh`, `lib/audio/.module.sh`) containing `# @file <module>/.module.sh`, `# @version X.Y.Z`, `# @brief ...`, `# @description ...`, and `[[ -v <MOD>_VERSION ]] || readonly <MOD>_VERSION="X.Y.Z"`. Because `.module.sh` is dot-prefixed, `libsh source` and `libsh install` never treat it as a regular library, while `libsh doc <module>`, `libsh status <module>`, `libsh search -d`, and `bin/gen-docs-libsh` read it automatically for module-level version and summary metadata.
+* **Per-module metadata (`lib/<module>/.module.bash`):** Place a `.module.bash` file inside each module directory (e.g., `lib/core/.module.bash`, `lib/audio/.module.bash`) containing `# @file <module>/.module.bash`, `# @version X.Y.Z`, `# @brief ...`, `# @description ...`, and `[[ -v <MOD>_VERSION ]] || readonly <MOD>_VERSION="X.Y.Z"`. Because `.module.bash` is dot-prefixed, `libsh source` and `libsh install` never treat it as a regular library, while `libsh doc <module>`, `libsh status <module>`, `libsh search -d`, and `bin/gen-docs-libsh` read it automatically for module-level version and summary metadata. (For a module containing a POSIX-compliant library or shadow library, add a corresponding `.module.sh` metadata file.)
 * **On-demand completions without sourcing `libsh.bash`:** If you do not load `libsh.bash` in `~/.bashrc` but still want `bash-completion` to autoload completions on `<Tab>`:
 
 ```bash
@@ -237,9 +237,9 @@ Because `libsh` spans **code execution** (`source`, `reload`), **path resolution
 
 > **`libsh version` & `min-version` Target Precedence:** `libsh version [--min <ver>] [target]` and `libsh min-version <ver> [target]` follow the exact same resolution rules as `doc`/`info` and `status`:
 > - Omitted target or `libsh` / `libsh.bash` checks `$LIBSH_VERSION`.
-> - Trailing `/` (`core/`, `collide/`) resolves strictly as a module directory via `<module>/.module.sh` across `LIBSH_PATH` (even when a same-named `collide.bash` library exists).
+> - Trailing `/` (`core/`, `collide/`) resolves strictly as a module directory via `<module>/.module.bash` or `<module/.module.sh` across `LIBSH_PATH` (even when a same-named `collide.bash` library exists).
 > - Explicit file extension (`core/msg.bash`, `audio/fob-bridge.py`) resolves that library or allow-listed asset file.
-> - Extensionless target (`core/msg`, `core`) checks `.bash` -> `.sh` -> `<exact asset file>` first, then falls back to `<module>/.module.sh`.
+> - Extensionless target (`core/msg`, `core`) checks `.bash` -> `.sh` -> `<exact asset file>` first, then falls back to `<module>/.module.bash` and `<module>/.module.sh`.
 
 ---
 

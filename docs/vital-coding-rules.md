@@ -10,12 +10,14 @@ A concise reference of non-negotiable conventions, Bash traps, and architectural
 * **Why `local -n` Collides Silently in Bash:** In GNU Bash, `local -n ref="$1"` resolves the target variable name **dynamically in the callee's scope first**.
   * If the caller passes `my_func root` and `my_func` declares `local root=""`, Bash binds `ref` to `my_func`'s own `local root`—silently discarding the result and leaving the caller's `root` empty (or triggering a circular nameref coredump if the caller passes the same name as `ref`).
   * Existing test suites can pass while end-user code breaks whenever a user chooses a natural variable name (`root`, `dir`, `path`, `val`, `norm`, `out`, `res`, `result`, `sfx`).
+
 * **Mandatory Output Nameref Naming Rule:** Always name every `local -n` output variable using its full module and function path:
 
       local -n _<module>[_<submodule>]_<funcname>_out="$1"
 
   *Examples:* `local -n _audio_scale_to_norm_out="$1"`, `local -n _vcs_git_root_out="$1"`.
-* **Mandatory Callee Local Variable Prefixing:** Inside **any** function that declares a `local -n` parameter (and any helper function it calls directly), **every** `local` variable must carry a function- or library-scoped underscore prefix (e.g., `_vg_root`, `_vg_dir`, `_as_val`, `_ce_tag`). Never use bare common names (`local dir`, `local root`, `local out`, `local val`, `local ret`) in a function with a `local -n` parameter.
+
+* **Mandatory Callee Local Variable Prefixing:** Inside **any** function that declares a `local -n` parameter (and any helper function it calls directly), **every** `local` variable must carry a function- or library-scoped underscore prefix (e.g., `_vg_root`, `_vg_dir`, `_as_val`, `_ce_tag`). Never use bare common names (`local dir`, `local root`, `local out`, `local val`, `local ret`) in a function with a `local -n` parameter. Use `bin/check-libsh namerefs` to lint for this rule before commit.
 
 ---
 
@@ -33,6 +35,7 @@ A concise reference of non-negotiable conventions, Bash traps, and architectural
 * **Canonical Normalized Micro-Units (`0..1000000`):** All logical parameters inside `fob` live in `[0..1000000]` integer micro-units (`0.000000` to `1.000000` scaled by 10^6).
   * **Controller Drivers (`lib/audio/ctrl/*`):** Convert hardware resolution (10-bit fader, 7-bit encoder, OSC floats) to `0..1000000` on input and back on feedback.
   * **Host Adapters (`lib/audio/host/*`):** Convert `0..1000000` to target curves (`vol.linear_carla`, `vol.db_trim`, `pan.bipolar`, `bool`, `enum_range`, `enum_set`).
+
 * **Three Storage Buckets (`STATE_DIR="${XDG_RUNTIME_DIR:-/dev/shm}/${USER}-fob"`):**
   1. **Mapping Config (`$STATE_DIR/config.compiled.bash`):** Three-tier YAML (`etc/fob-types.yml` -> `etc/fob-defaults.yml` -> `~/.config/fob/config.yml`) compiled via `lib/core/yaml-compile.py` and atomically swapped (`mv -f`).
   2. **Logical Parameter State (`$STATE_DIR/state.env`):** Authoritative normalized values (`STATE`, `ACTIVE_SHADOW`), flushed per `state_flush` (`discrete`, `always`, `exit`).
@@ -64,12 +67,13 @@ A concise reference of non-negotiable conventions, Bash traps, and architectural
 
 ## 7. CLI Argument & Option Parsing (Position-Independent Flags)
 
-* **Position-Independent Options & Targets:** All LibSH CLI entry points and subcommands (`libsh`, `bin/zudio`, `bin/fob`) should accept flags (`-v|--verbose`, `-q|--quiet`, `-H|--human-readable`, `--units`, etc.) in **any position** relative to subcommands and positional targets (e.g., `zudio list -v curves surfaces` and `zudio list curves surfaces -v` must behave identically), where sensible/ exceptions notwithstanding.
+* **Position-Independent Options & Targets:** All LibSH CLI entry points and subcommands (`libsh`, `bin/zudio`, `bin/fob`) should accept flags (`-v|--verbose`, `-V|--version`, `-q|--quiet`, `-H|--human-readable`, `--units`, etc.) in **any position** relative to subcommands and positional targets (e.g., `zudio list -v curves surfaces` and `zudio list curves surfaces -v` must behave identically), where sensible/ exceptions notwithstanding.
 * **Single-Pass Separation Loop:** Parse `argv` in a `while (( $# > 0 ))` loop using `case "$1"`, collecting flags into local variables and appending non-flag arguments into a positional array (`local -a _args=()`), supporting `--` to terminate option scanning.
 * **Multi-Target Chaining & Empty-Arg Introspection:**
   * Subcommands that inspect categories (`list`, `tree`) should support an explicit `all` keyword as well as multiple chained targets in one invocation (e.g., `zudio ls curves surfaces`).
   * Action subcommands invoked with **no target/value arguments** (e.g., `zudio shadow_cycle`, `zudio volume`, `zudio pan`) should display current values, valid ranges/sets, and available options rather than failing with a bare syntax error.
-* **No Generic `core/args` Option Parser Library:** LibSH intentionally does **not** ship a declarative CLI option-parsing framework (`core/args`). In GNU Bash, a self-contained `while (( $# > 0 )); do case "$1" in ...` loop is ~25–35 lines, completely transparent, and handles domain-specific edge cases (such as `--` sub-tool forwarding in `bin/shellcheck` / `bin/check-libsh`, optional unit arguments in `bin/zudio`, and single-letter short-flag conventions) without DSL indirection or framework bloat. Complex multi-layered configuration belongs in `core/yaml` rather than complex CLI flag parsers.
+
+* **No Generic `core/args` Option Parser Library:** LibSH intentionally does **not** ship a declarative CLI option-parsing framework (`core/args`). In GNU Bash, a self-contained `while (( $# > 0 )); do case "$1" in ...` loop is ~25–35 lines, completely transparent, and handles domain-specific edge cases (such as `--` sub-tool forwarding in `bin/shellcheck` / `bin/check-libsh`, optional unit arguments in `bin/zudio`, and single-letter short-flag conventions) without DSL indirection or framework bloat. Complex multi-layered configuration belongs in YAML files processed ("compiled") by `core/yaml` rather than complex CLI flag parsers.
 
 ---
 
@@ -84,7 +88,7 @@ A concise reference of non-negotiable conventions, Bash traps, and architectural
 
 ---
 
-## 9. Module Directory Metadata & Version Checks (`lib/<module>/.module.sh`)
+## 9. Module Directory Metadata & Version Checks (`lib/<module>/.module.bash`)
 
-* **Every Module Directory Requires `.module.sh`:** Every module directory under `lib/` (including nested sub-modules such as `lib/audio/ctrl/` and `lib/audio/host/`) must contain a `.module.sh` metadata file declaring `# @file <module>/.module.sh`, `# @version X.Y.Z`, `# @brief`, `# @description`, and matching `[[ -v <MODULE>_VERSION ]] || readonly <MODULE>_VERSION="X.Y.Z"`.
-* **Automated Enforcement (`bin/check-libsh`):** `check_versions` in `bin/check-libsh` must verify that every directory under `lib/` containing `.bash`/`.sh` files (excluding `.git` and `old`) ships a `.module.sh` file so `libsh status <mod>` and `libsh doc <mod>` always resolve module metadata.
+* **Every Module Directory Requires `.module.bash` and/or `.module.sh`:** Every module directory under `lib/` (including nested sub-modules such as `lib/audio/ctrl/` and `lib/audio/host/`) must contain a module metadata file (usually `.module.bash`) declaring `# @file <module>/.module.bash`, `# @version X.Y.Z`, `# @brief`, `# @description`, and matching `[[ -v <MODULE>_VERSION ]] || readonly <MODULE>_VERSION="X.Y.Z"`.
+* **Automated Enforcement (`bin/check-libsh`):** `check_versions` subcommand of `bin/check-libsh` must verify that every directory under `lib/` containing `.bash`/`.sh` files (excluding `.git` and `old`) ships a `.module.sh` file so `libsh status <mod>` and `libsh doc <mod>` always resolve module metadata.
