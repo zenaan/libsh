@@ -92,3 +92,9 @@ A concise reference of non-negotiable conventions, Bash traps, and architectural
 
 * **Every Module Directory Requires `.module.bash` and/or `.module.sh`:** Every module directory under `lib/` (including nested sub-modules such as `lib/audio/ctrl/` and `lib/audio/host/`) must contain a module metadata file (usually `.module.bash`) declaring `# @file <module>/.module.bash`, `# @version X.Y.Z`, `# @brief`, `# @description`, and matching `[[ -v <MODULE>_VERSION ]] || readonly <MODULE>_VERSION="X.Y.Z"`.
 * **Automated Enforcement (`bin/check-libsh`):** `check_versions` subcommand of `bin/check-libsh` must verify that every directory under `lib/` containing `.bash`/`.sh` files (excluding `.git` and `old`) ships a `.module.sh` file so `libsh status <mod>` and `libsh doc <mod>` always resolve module metadata.
+
+---
+
+## 10. General coding niceties
+
+* **Step-Header Comments in Multi-Step Functions:** Whenever a function body contains more than one distinct logical step (for example: argument validation, state lookup, value scaling, hardware/OSC dispatch, and state persistence), prefix each step's code block with a concise `# <Step summary>` comment. Clear step headers make control flow scannable and make future insertions or edits unambiguous.
