@@ -505,103 +505,193 @@ check_versions() {
 _INDEX_TMP=""
 _cleanup_index_tmp() {
 	[[ -n "${_INDEX_TMP:-}" && -d "$_INDEX_TMP" ]] && rm -rf -- "$_INDEX_TMP"
+	[[ -n "${_SC_SHADOW_TMP:-}" && -d "$_SC_SHADOW_TMP" ]] && rm -rf -- "$_SC_SHADOW_TMP"
 }
 
-run_shellcheck() {
-	local strict="${1:-0}" root_dir="${2:-$LIBSH_HOME}"
-	shift 2 || true
+# Prepare shared ShellCheck shadow dir and append 1..N batch jobs to job_names/job_cmds
+collect_shellcheck_jobs() {
+	local -n _csj_names="$1" _csj_cmds="$2"
+	local _csj_strict="${3:-0}" _csj_root="${4:-$LIBSH_HOME}"
+	shift 4 || true
 
 	if ! command -v shellcheck >/dev/null 2>&1; then
-		if (( strict )); then
+		if (( _csj_strict )); then
 			msg_fatal "shellcheck not installed" "required in --strict mode"
 		fi
 		msg_warn "shellcheck not installed" "skipping static lint step"
 		return 0
 	fi
 
-	local -a sc_opts=()
+	local -a _csj_opts=()
 	while (( $# > 0 )); do
 		case "$1" in
 			--) shift; break ;;
-			-*) sc_opts+=("$1"); shift ;;
+			-*) _csj_opts+=("$1"); shift ;;
 			*)  break ;;
 		esac
 	done
 
-	local -a sc_files=()
-	collect_shellcheck_files sc_files "$root_dir" "$@" || return 1
-	if (( ${#sc_files[@]} == 0 )); then
+	local -a _csj_files=()
+	collect_shellcheck_files _csj_files "$_csj_root" "$@" || return 1
+	if (( ${#_csj_files[@]} == 0 )); then
 		msg_info "No shell scripts found" ""
 		return 0
 	fi
 
-	local target_lib_path="$LIBSH_PATH"
-	[[ "$root_dir" != "$LIBSH_HOME" ]] && target_lib_path="${LIBSH_PATH//"$LIBSH_HOME"/"$root_dir"}"
+	local _csj_lib_path="$LIBSH_PATH"
+	[[ "$_csj_root" != "$LIBSH_HOME" ]] && _csj_lib_path="${LIBSH_PATH//"$LIBSH_HOME"/"$_csj_root"}"
 
-	local sc_tmp=""
-	sc_tmp="$(mktemp -d "${XDG_RUNTIME_DIR:-/dev/shm}/${USER}-check-sc.XXXXXX")"
-	local sc_shadow="$sc_tmp/sc_shadow"
+	_SC_SHADOW_TMP="$(mktemp -d "${XDG_RUNTIME_DIR:-/dev/shm}/${USER:-$(id -un)}-check-sc.XXXXXX")"
+	local _csj_shadow="$_SC_SHADOW_TMP/sc_shadow"
 
-	msg_info "Running ShellCheck on" "${#sc_files[@]} files..."
-	env LIBSH_HOME="$root_dir" LIBSH_PATH="$target_lib_path" \
-		"$LIBSH_HOME/bin/shellcheck" --shadow-dir "$sc_shadow" --prepare-only "${sc_opts[@]}" "${sc_files[@]}"
+	msg_info "Preparing ShellCheck shadow for" "${#_csj_files[@]} files..."
+	env LIBSH_HOME="$_csj_root" LIBSH_PATH="$_csj_lib_path" \
+		"$LIBSH_HOME/bin/shellcheck" --shadow-dir "$_csj_shadow" --prepare-only "${_csj_opts[@]}" "${_csj_files[@]}"
 
-	local n_sc=${#sc_files[@]}
-	local _target_batches=$(( $(nproc 2>/dev/null || printf 4) / 2 ))
-	(( _target_batches < 4 && n_sc >= 8 )) && _target_batches=4
-	(( _target_batches < 1 )) && _target_batches=1
-	#_target_batches=1 # for timing testing, force set max target batches here
-	local n_batches=$(( n_sc < _target_batches ? n_sc : _target_batches ))
+	local _csj_n=${#_csj_files[@]}
+	local _csj_target_batches=$(( $(nproc 2>/dev/null || printf 4) - 2 ))
+	(( _csj_target_batches < 3 && _csj_n >= 16 )) && _csj_target_batches=4
+	(( _csj_target_batches < 1 )) && _csj_target_batches=1
+	local _csj_batches=$(( _csj_n < _csj_target_batches ? _csj_n : _csj_target_batches ))
 
-	local -A pid_to_b=()
-	local -a batch_labels=()
-	local active=0 next_b=0 failures=0 done_pid="" rc=0 b=0 i=0
-
-	while (( next_b < n_batches || active > 0 )); do
-		while (( next_b < n_batches && active < LIBSH_JOBS )); do
-			local -a slice=()
-			local _bfiles=""
-			for (( i = next_b; i < n_sc; i += n_batches )); do
-				slice+=("${sc_files[$i]}")
-				_bfiles+=" ${sc_files[$i]#"$root_dir"/}"
-			done
-			batch_labels[next_b]="lint:$(( next_b + 1 ))/${n_batches} (${_bfiles# })"
-			(
-				env LIBSH_HOME="$root_dir" LIBSH_PATH="$target_lib_path" \
-					"$LIBSH_HOME/bin/shellcheck" --shadow-dir "$sc_shadow" -j 1 "${sc_opts[@]}" "${slice[@]}"
-			) >"$sc_tmp/batch_${next_b}.log" 2>&1 &
-			pid_to_b[$!]="$next_b"
-			next_b=$(( next_b + 1 ))
-			active=$(( active + 1 ))
+	local _csj_b=0 _csj_i=0
+	for (( _csj_b = 0; _csj_b < _csj_batches; _csj_b++ )); do
+		local -a _csj_slice=()
+		local _csj_label_files=""
+		for (( _csj_i = _csj_b; _csj_i < _csj_n; _csj_i += _csj_batches )); do
+			_csj_slice+=("${_csj_files[$_csj_i]}")
+			_csj_label_files+=" ${_csj_files[$_csj_i]#"$_csj_root"/}"
 		done
 
-		done_pid=""
-		if wait -n -p done_pid 2>/dev/null; then
-			rc=0
+		local _csj_cmd=""
+		_csj_cmd="env LIBSH_HOME=$(printf '%q' "$_csj_root") LIBSH_PATH=$(printf '%q' "$_csj_lib_path")"
+		_csj_cmd+=" $(printf '%q' "$LIBSH_HOME/bin/shellcheck") --shadow-dir $(printf '%q' "$_csj_shadow") -j 1"
+		local _csj_arg=""
+		for _csj_arg in "${_csj_opts[@]}"; do _csj_cmd+=" $(printf '%q' "$_csj_arg")"; done
+		for _csj_arg in "${_csj_slice[@]}"; do _csj_cmd+=" $(printf '%q' "$_csj_arg")"; done
+
+		_csj_names+=("lint:$(( _csj_b + 1 ))/${_csj_batches} (${_csj_label_files# })")
+		_csj_cmds+=("$_csj_cmd")
+	done
+}
+
+# Append test suite jobs (either 1 --fast job or 1 job per suite) to job_names/job_cmds
+collect_test_jobs() {
+	local -n _ctj_names="$1" _ctj_cmds="$2"
+	local _ctj_fast="${3:-0}" _ctj_root="${4:-$LIBSH_HOME}"
+	shift 4 || true
+
+	local _ctj_tests_dir="$_ctj_root/tests"
+	local -a _ctj_suites=()
+	if (( $# > 0 )); then
+		local _ctj_raw="" _ctj_res="" _ctj_miss=0
+		for _ctj_raw in "$@"; do
+			if [[ -f "$_ctj_raw" ]]; then
+				path_resolve _ctj_res "$_ctj_raw"
+			elif [[ -f "$_ctj_tests_dir/$_ctj_raw" ]]; then
+				path_resolve _ctj_res "$_ctj_tests_dir/$_ctj_raw"
+			else
+				msg_error "Test suite not found:" "$_ctj_raw"
+				_ctj_miss=1
+				continue
+			fi
+			_ctj_suites+=("$_ctj_res")
+		done
+		(( _ctj_miss )) && return 1
+	else
+		[[ -d "$_ctj_tests_dir" ]] || msg_fatal "Tests directory not found:" "$_ctj_tests_dir"
+		mapfile -d '' -t _ctj_suites < <(
+			command find "$_ctj_tests_dir" -maxdepth 1 -type f \( -name 'test_*.bash' -o \( -name 'test_*' -perm /111 \) \) -print0 | LC_ALL=C command sort -z | vcs_filter_ignored "$LIBSH_HOME" "$_ctj_root"
+		)
+	fi
+
+	(( ${#_ctj_suites[@]} > 0 )) || msg_fatal "No test suites found in" "$_ctj_tests_dir"
+
+	if (( _ctj_fast )); then
+		local _ctj_cmd=""
+		_ctj_cmd="run_fast_tests $(printf '%q' "$_ctj_tests_dir")"
+		local _ctj_s=""
+		for _ctj_s in "${_ctj_suites[@]}"; do _ctj_cmd+=" $(printf '%q' "$_ctj_s")"; done
+		_ctj_names+=("tests(fast)")
+		_ctj_cmds+=("$_ctj_cmd")
+	else
+		local _ctj_s=""
+		for _ctj_s in "${_ctj_suites[@]}"; do
+			_ctj_names+=("test:${_ctj_s##*/}")
+			_ctj_cmds+=("bash $(printf '%q' "$_ctj_s")")
+		done
+	fi
+}
+
+# Execute collected job_names[] / job_cmds[] through one unified runner
+execute_jobs() {
+	local -n _ej_names="$1" _ej_cmds="$2"
+	local _ej_total=${#_ej_names[@]}
+	(( _ej_total == 0 )) && return 0
+
+	# Single-worker or single-job fast path: stream live progress directly without buffering
+	if (( LIBSH_JOBS <= 1 || _ej_total == 1 )); then
+		msg_info "Running $_ej_total check job(s)" "sequentially (LIBSH_JOBS=$LIBSH_JOBS)..."
+		local _ej_i=0 _ej_failures=0 _ej_rc=0
+		for (( _ej_i = 0; _ej_i < _ej_total; _ej_i++ )); do
+			_ej_rc=0
+			eval "${_ej_cmds[$_ej_i]}" || _ej_rc=$?
+			if (( _ej_rc == 0 )); then
+				msg_info "[PASS]" "${_ej_names[$_ej_i]}"
+			else
+				msg_error "[FAIL]" "${_ej_names[$_ej_i]} (exit $_ej_rc)"
+				(( ++_ej_failures ))
+			fi
+		done
+		(( _ej_failures == 0 )) || msg_fatal "$_ej_failures of $_ej_total check job(s)" "failed"
+		return 0
+	fi
+
+	msg_info "Running $_ej_total check job(s)" "across $LIBSH_JOBS worker(s)..."
+	local _ej_tmp=""
+	_ej_tmp="$(mktemp -d "${XDG_RUNTIME_DIR:-/dev/shm}/${USER:-$(id -un)}-check-libsh.XXXXXX")"
+
+	local -A _ej_pid_to_idx=()
+	local _ej_active=0 _ej_next=0 _ej_failures=0 _ej_done="" _ej_rc=0 _ej_idx=0
+	while (( _ej_next < _ej_total || _ej_active > 0 )); do
+		while (( _ej_next < _ej_total && _ej_active < LIBSH_JOBS )); do
+			(
+				eval "${_ej_cmds[$_ej_next]}"
+			) >"$_ej_tmp/job_${_ej_next}.log" 2>&1 &
+			_ej_pid_to_idx[$!]="$_ej_next"
+			(( ++_ej_next, ++_ej_active ))
+		done
+
+		_ej_done=""
+		if wait -n -p _ej_done 2>/dev/null; then
+			_ej_rc=0
 		else
-			rc=$?
+			_ej_rc=$?
 		fi
 
-		if [[ -n "$done_pid" && -v pid_to_b["$done_pid"] ]]; then
-			b="${pid_to_b[$done_pid]}"
-			unset 'pid_to_b[$done_pid]'
-			active=$(( active - 1 ))
-			if (( rc == 0 )); then
-				msg_info "[PASS]" "${batch_labels[$b]}"
+		if [[ -n "$_ej_done" && -v _ej_pid_to_idx["$_ej_done"] ]]; then
+			_ej_idx="${_ej_pid_to_idx[$_ej_done]}"
+			unset '_ej_pid_to_idx[$_ej_done]'
+			_ej_active=$(( _ej_active - 1 ))
+			if (( _ej_rc == 0 )); then
+				msg_info "[PASS]" "${_ej_names[$_ej_idx]}"
+				if [[ -s "$_ej_tmp/job_${_ej_idx}.log" ]]; then
+					if (( VERBOSE )); then
+						cat -- "$_ej_tmp/job_${_ej_idx}.log"
+					elif [[ "${_ej_names[$_ej_idx]}" == test* ]]; then
+						grep -E 'Summary:|Fast summary:' "$_ej_tmp/job_${_ej_idx}.log" || true
+					fi
+				fi
 			else
-				msg_error "[FAIL]" "${batch_labels[$b]} (exit $rc)"
-				[[ -s "$sc_tmp/batch_${b}.log" ]] && cat -- "$sc_tmp/batch_${b}.log" >&2
-				failures=$(( failures + 1 ))
+				msg_error "[FAIL]" "${_ej_names[$_ej_idx]} (exit $_ej_rc)"
+				[[ -s "$_ej_tmp/job_${_ej_idx}.log" ]] && cat -- "$_ej_tmp/job_${_ej_idx}.log" >&2
+				(( ++_ej_failures ))
 			fi
 		fi
 	done
 
-	rm -rf -- "$sc_tmp"
-	if (( failures == 0 )); then
-		msg_info "ShellCheck passed" "(0 warnings)"
-	else
-		msg_fatal "ShellCheck reported issues" "fix warnings above"
-	fi
+	rm -rf -- "$_ej_tmp"
+	(( _ej_failures == 0 )) || msg_fatal "$_ej_failures of $_ej_total check job(s)" "failed"
 }
 
 main() {
@@ -718,141 +808,74 @@ main() {
 		fi
 	fi
 
+	local -a job_names=() job_cmds=()
 	case "$mode" in
 		docs)
 			(( ${#targets[@]} > 0 )) && msg_fatal "Unexpected target arguments with 'docs':" "${targets[*]}"
-			check_docs "$strict" "$check_root"
+			job_names+=("docs")
+			job_cmds+=("check_docs $(printf '%q' "$strict") $(printf '%q' "$check_root")")
 			;;
 		lint)
-			run_shellcheck "$strict" "$check_root" "${sc_opts[@]}" -- "${targets[@]}"
+			collect_shellcheck_jobs job_names job_cmds "$strict" "$check_root" "${sc_opts[@]}" -- "${targets[@]}"
 			;;
 		test)
-			run_tests "$fast" "$check_root" "${targets[@]}"
+			collect_test_jobs job_names job_cmds "$fast" "$check_root" "${targets[@]}"
 			;;
 		reuse)
 			(( ${#targets[@]} > 0 )) && msg_fatal "Unexpected target arguments with 'reuse':" "${targets[*]}"
-			check_reuse "$strict" "$staged" "$check_root"
+			job_names+=("reuse")
+			job_cmds+=("check_reuse $(printf '%q' "$strict") $(printf '%q' "$staged") $(printf '%q' "$check_root")")
 			;;
 		namerefs)
 			(( ${#targets[@]} > 0 )) && msg_fatal "Unexpected target arguments with 'namerefs':" "${targets[*]}"
-			check_namerefs "$check_root"
+			job_names+=("namerefs")
+			job_cmds+=("check_namerefs $(printf '%q' "$check_root")")
 			;;
 		versions)
 			(( ${#targets[@]} > 0 )) && msg_fatal "Unexpected target arguments with 'versions':" "${targets[*]}"
-			check_versions "$check_root"
+			job_names+=("versions")
+			job_cmds+=("check_versions $(printf '%q' "$check_root") && check_tool_versions $(printf '%q' "$check_root")")
 			;;
 		"")
 			local run_docs_first=1
-			if (( ${MSG_QUIET:-0} == 0 )) && [[ -t 0 ]]; then
-				local _ans=""
-				printf 'Do you want to serialize generated docs check first? [Y/n]: ' >&2
-				read -r _ans || true
-				case "${_ans,,}" in
-					n|no) run_docs_first=0 ;;
-				esac
-			fi
+			# WARNING: Do NOT remove this comment block:
+			# Until gen-docs gets large enough that the time is significant, always serialize (to alert user), so commenting out the QnA for now:
+			#if (( ${MSG_QUIET:-0} == 0 )) && [[ -t 0 ]]; then
+			#	local _ans=""
+			#	printf 'Do you want to serialize generated docs check first? [Y/n]: ' >&2
+			#	read -r _ans || true
+			#	case "${_ans,,}" in
+			#		n|no) run_docs_first=0 ;;
+			#	esac
+			#fi
 			if (( run_docs_first )); then
 				check_docs "$strict" "$check_root"
-			fi
-
-			local job_tmp=""
-			job_tmp="$(mktemp -d "${XDG_RUNTIME_DIR:-/dev/shm}/${USER}-check-libsh.XXXXXX")"
-			local -a job_names=() job_cmds=()
-
-			if (( ! staged || ${#targets[@]} > 0 )); then
-				local _sc_cmd=""
-				_sc_cmd="run_shellcheck $(printf '%q' "$strict") $(printf '%q' "$check_root")"
-				local _arg=""
-				for _arg in "${sc_opts[@]}"; do _sc_cmd+=" $(printf '%q' "$_arg")"; done
-				_sc_cmd+=" --"
-				for _arg in "${targets[@]}"; do _sc_cmd+=" $(printf '%q' "$_arg")"; done
-				job_names+=("lint")
-				job_cmds+=("$_sc_cmd")
-			fi
-
-			if [[ -r "$check_root/lib/core/yaml-compile.py" ]]; then
-				job_names+=("yaml-lint")
-				job_cmds+=("python3 $(printf '%q' "$check_root/lib/core/yaml-compile.py") --lint $(printf '%q' "$check_root/etc/fob-types.yml") $(printf '%q' "$check_root/etc/fob-defaults.yml") $(printf '%q' "$check_root/etc/fob-config-example.yml")")
-			fi
-
-			if (( ! run_docs_first )); then
+			else
 				job_names+=("docs")
 				job_cmds+=("check_docs $(printf '%q' "$strict") $(printf '%q' "$check_root")")
 			fi
 
+			if (( ! staged || ${#targets[@]} > 0 )); then
+				collect_shellcheck_jobs job_names job_cmds "$strict" "$check_root" "${sc_opts[@]}" -- "${targets[@]}"
+			fi
+			if [[ -r "$check_root/lib/core/yaml-compile.py" ]]; then
+				job_names+=("yaml-lint")
+				job_cmds+=("python3 $(printf '%q' "$check_root/lib/core/yaml-compile.py") --lint $(printf '%q' "$check_root/etc/fob-types.yml") $(printf '%q' "$check_root/etc/fob-defaults.yml") $(printf '%q' "$check_root/etc/fob-config-example.yml")")
+			fi
 			job_names+=("versions")
 			job_cmds+=("check_versions $(printf '%q' "$check_root") && check_tool_versions $(printf '%q' "$check_root")")
-
 			job_names+=("namerefs")
 			job_cmds+=("check_namerefs $(printf '%q' "$check_root")")
-
 			if (( ! skip_reuse )); then
 				job_names+=("reuse")
 				job_cmds+=("check_reuse $(printf '%q' "$strict") $(printf '%q' "$staged") $(printf '%q' "$check_root")")
 			fi
-
-			if (( fast )); then
-				job_names+=("tests(fast)")
-				job_cmds+=("run_tests 1 $(printf '%q' "$check_root")")
-			else
-				local -a all_suites=()
-				mapfile -d '' -t all_suites < <(
-					command find "$check_root/tests" -maxdepth 1 -type f \( -name 'test_*.bash' -o \( -name 'test_*' -perm /111 \) \) -print0 | LC_ALL=C command sort -z | vcs_filter_ignored "$LIBSH_HOME" "$check_root"
-				)
-				local _s=""
-				for _s in "${all_suites[@]}"; do
-					job_names+=("test:${_s##*/}")
-					job_cmds+=("bash $(printf '%q' "$_s")")
-				done
-			fi
-
-			local total=${#job_names[@]}
-			msg_info "Running $total check job(s)" "across $LIBSH_JOBS worker(s)..."
-
-			local -A pid_to_idx=()
-			local active=0 next_idx=0 failures=0 done_pid="" rc=0 idx=0
-
-			while (( next_idx < total || active > 0 )); do
-				while (( next_idx < total && active < LIBSH_JOBS )); do
-					(
-						eval "${job_cmds[$next_idx]}"
-					) >"$job_tmp/job_${next_idx}.log" 2>&1 &
-					pid_to_idx[$!]="$next_idx"
-					(( ++next_idx, ++active ))
-				done
-
-				done_pid=""
-				if wait -n -p done_pid 2>/dev/null; then
-					rc=0
-				else
-					rc=$?
-				fi
-
-				if [[ -n "$done_pid" && -v pid_to_idx["$done_pid"] ]]; then
-					idx="${pid_to_idx[$done_pid]}"
-					unset 'pid_to_idx[$done_pid]'
-					active=$(( active - 1 ))
-					if (( rc == 0 )); then
-						msg_info "[PASS]" "${job_names[$idx]}"
-						if [[ -s "$job_tmp/job_${idx}.log" ]]; then
-							if (( VERBOSE )); then
-								cat -- "$job_tmp/job_${idx}.log"
-							elif [[ "${job_names[$idx]}" == test* ]]; then
-								grep -E 'Summary:|Fast summary:' "$job_tmp/job_${idx}.log" || true
-							fi
-						fi
-					else
-						msg_error "[FAIL]" "${job_names[$idx]} (exit $rc)"
-						[[ -s "$job_tmp/job_${idx}.log" ]] && cat -- "$job_tmp/job_${idx}.log" >&2
-						(( ++failures ))
-					fi
-				fi
-			done
-
-			rm -rf -- "$job_tmp"
-			(( failures == 0 )) || msg_fatal "$failures of $total check job(s)" "failed"
+			collect_test_jobs job_names job_cmds "$fast" "$check_root"
 			;;
 	esac
+
+	execute_jobs job_names job_cmds
+	[[ -n "${_SC_SHADOW_TMP:-}" && -d "$_SC_SHADOW_TMP" ]] && rm -rf -- "$_SC_SHADOW_TMP"
 
 	msg_info "All checks passed" "ready to commit"
 }
