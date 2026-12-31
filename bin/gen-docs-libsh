@@ -357,12 +357,14 @@ _replace_version_in_file() {
 	local tmp_f=""
 	tmp_f="$(mktemp "${TMPDIR:-/tmp}/libsh-bump.XXXXXX")"
 	awk -v var="$var_name" -v ver="$new_ver" '
-		/^# @version / {
+		!done_shdoc && !done_var && /^# @version / {
 			print "# @version " ver
+			done_shdoc = 1
 			next
 		}
-		$0 ~ "^[[:space:]]*(readonly[[:space:]]+|export[[:space:]]+)?" var "=\"" {
+		!done_var && $0 ~ "^[[:space:]]*(readonly[[:space:]]+|export[[:space:]]+)?" var "=\"" {
 			sub(var "=\"[^\"]*\"", var "=\"" ver "\"")
+			done_var = 1
 			print
 			next
 		}
@@ -472,7 +474,7 @@ bump_component_version() {
 
 	msg_info "Bumped $comp version:" "${old_ver:-unset} -> $new_ver"
 	if [[ -n "$tag_prefix" ]]; then
-		msg_info "Next steps:" "git commit -am \"chore(release): bump $comp to v${new_ver}\" && git tag -a ${tag_prefix}${new_ver} -m \"Release $comp ${new_ver}\""
+		msg_info "Next steps:" "# git add .; git commit -am \"chore(release): bump $comp to v${new_ver}\" && git tag -a ${tag_prefix}${new_ver} -m \"Release $comp ${new_ver}\""
 	fi
 }
 
@@ -525,4 +527,6 @@ if [[ -r "$src_root/README.md" ]]; then
 		cp -- "$_DOCS_TMP_DIR/README.md" "$REPO_ROOT/README.md"
 	fi
 fi
-msg_info "Generated documentation" "docs/reference.md, docs/cli-apps.md, and README.md versions${staged:+ (from staged index)}"
+_msg_suffix=""
+(( staged )) && _msg_suffix=" (from staged index)"
+msg_info "Generated documentation" "docs/reference.md, docs/cli-apps.md, and README.md versions${_msg_suffix}"
