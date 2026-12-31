@@ -100,6 +100,7 @@ FOB_CMD_FIFO="${FOB_CMD_FIFO:-${STATE_DIR}/cmd.fifo}"
 FOB_LOCK_FILE="${FOB_LOCK_FILE:-${STATE_DIR}/fob.lock}"
 FOB_STATE_FILE="${FOB_STATE_FILE:-${STATE_DIR}/state.env}"
 FOB_COMPILED_CFG="${FOB_COMPILED_CFG:-${STATE_DIR}/config.compiled.bash}"
+FADER_TOUCH_LOCK="${STATE_DIR}/fader_touched"
 FOB_PERSIST_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/fob/state.env"
 
 # Connection states: -1 = initial, 0 = disconnected, 1 = connected
@@ -210,61 +211,50 @@ _fob_shadow_cycle() {
 	_fob_apply_param "$_param" "${STATE[$_param]:-0}" "from_shadow_cycle"
 }
 
-# Push canonical normalized STATE[$param] (0..1000000) to its active shadow host target
+# Push canonical normalized STATE[$param] (0..1000000) to host target, surfaces, and runtime state
 _fob_apply_param() {
 	local _param="$1" _norm="$2" _src="${3:-from_ctrl}"
+
+	# 1. Update canonical in-memory parameter state
 	STATE["$_param"]="$_norm"
 
+	# 2. Dispatch to active host shadow target unless event originated from the host itself
 	local _sdef="${CFG_SHADOW_BY_PARAM[$_param]:-}"
-	if [[ -z "$_sdef" ]]; then
-		# Fallback to legacy audio.bash setters if param has no compiled shadow
-		local _cc=0
-		scale_from_norm _cc midi_7bit 0 127 "$_norm" || return 0
-		case "$_param" in
-			master.vol)  set_volume "$_cc" "$_src" >/dev/null || true ;;
-			master.pan)  stereo_pan "$_cc" "$_src" >/dev/null || true ;;
-			master.mute) set_mute "$(( _norm >= 500000 ? 1 : 0 ))" "$_src" >/dev/null || true ;;
-			fx.comp1)    set_compressor1 "$(( _norm >= 500000 ? 1 : 0 ))" "$_src" >/dev/null || true ;;
-			routing.abx)
-				local _ch=0
-				scale_from_norm _ch enum_range 0 3 "$_norm" || return 0
-				set_abx_channel "$(( _ch + 1 ))" "$_src" >/dev/null || true
-				;;
-		esac
-		return 0
-	fi
+	if [[ -n "$_sdef" && "$_src" != "from_host" ]]; then
+		local _host="" _plugin="" _target="" _curve="" _min="" _max="" _xport="" _mch="" _mcc="" _inv=""
+		IFS='|' read -r _host _plugin _target _curve _min _max _xport _mch _mcc _inv <<< "$_sdef"
 
-	local _host="" _plugin="" _target="" _curve="" _min="" _max="" _xport="" _mch="" _mcc="" _inv=""
-	IFS='|' read -r _host _plugin _target _curve _min _max _xport _mch _mcc _inv <<< "$_sdef"
-
-	if [[ "$_host" == "pipewire" && "$_target" == "default_sink_mute" ]]; then
-		local _bit=0
-		scale_from_norm _bit bool 0 1 "$_norm" "${_inv:-0}" || return 0
-		set_mute "$_bit" "$_src" >/dev/null || true
-		return 0
-	fi
-
-	if [[ "$_xport" == "midi_cc" && -n "$_mch" && -n "$_mcc" ]]; then
-		local _mch_hex="" _mcc_hex="" _cc_val=0
-		printf -v _mch_hex 'B%X' "$(( _mch - 1 ))"
-		printf -v _mcc_hex '%02X' "$_mcc"
-		local _pdom="${CFG_FLAT[params.${_param}.domain]:-range}"
-		if [[ "$_pdom" == "enum_range" || "$_pdom" == "enum_set" ]]; then
-			local _pmin="${CFG_FLAT[params.${_param}.min]:-0}"
-			local _pmax="${CFG_FLAT[params.${_param}.max]:-4}"
-			scale_from_norm _cc_val midi_7bit_enum "$_pmin" "$_pmax" "$_norm" || return 0
-		elif [[ "${_inv:-0}" == "1" ]]; then
-			scale_from_norm _cc_val midi_7bit 0 127 "$(( 1000000 - _norm ))" || return 0
-		else
-			scale_from_norm _cc_val midi_7bit 0 127 "$_norm" || return 0
+		if [[ "$_host" == "pipewire" && "$_target" == "default_sink_mute" ]]; then
+			local _bit=0
+			scale_from_norm _bit bool 0 1 "$_norm" "${_inv:-0}" || return 0
+			audio_set_pipewire_mute "$_bit"
+		elif [[ "$_xport" == "midi_cc" && -n "$_mch" && -n "$_mcc" ]]; then
+			local _mch_hex="" _mcc_hex="" _cc_val=0
+			printf -v _mch_hex 'B%X' "$(( _mch - 1 ))"
+			printf -v _mcc_hex '%02X' "$_mcc"
+			local _pdom="${CFG_FLAT[params.${_param}.domain]:-range}"
+			if [[ "$_pdom" == "enum_range" || "$_pdom" == "enum_set" ]]; then
+				local _pmin="${CFG_FLAT[params.${_param}.min]:-0}"
+				local _pmax="${CFG_FLAT[params.${_param}.max]:-4}"
+				scale_from_norm _cc_val midi_7bit_enum "$_pmin" "$_pmax" "$_norm" || return 0
+			elif [[ "${_inv:-0}" == "1" ]]; then
+				scale_from_norm _cc_val midi_7bit 0 127 "$(( 1000000 - _norm ))" || return 0
+			else
+				scale_from_norm _cc_val midi_7bit 0 127 "$_norm" || return 0
+			fi
+			local _val_hex=""
+			printf -v _val_hex '%02X' "$_cc_val"
+			_carla_midi_send "$_mch_hex $_mcc_hex $_val_hex" || true
 		fi
-		local _val_hex=""
-		printf -v _val_hex '%02X' "$_cc_val"
-		_carla_midi_send "$_mch_hex $_mcc_hex $_val_hex" || true
 	fi
 
-	# Persist runtime state immediately for explicit CLI commands (CMD source)
-	if [[ "$_src" == "cmd" ]]; then
+	# 3. Sync physical surface faders/LEDs for external updates (host callbacks or zudio CLI commands)
+	if [[ "$_src" == "from_host" || "$_src" == "cmd" ]]; then
+		_fob_sync_surfaces
+	fi
+
+	# 4. Persist runtime state immediately for explicit CLI commands or host state changes
+	if [[ "$_src" == "cmd" || "$_src" == "from_host" ]]; then
 		_state_dirty=1
 		_fob_flush_state 1
 	fi
@@ -358,9 +348,6 @@ handle_ctrl_event() {
 			;;
 		"DISCONNECTED")
 			ctrl_reset_midi_out
-			if (( fader_touched )) && [[ -n "${_CACHED_VOL:-}" ]]; then
-				set_volume "$_CACHED_VOL" "from_ctrl" >/dev/null || true
-			fi
 			fader_touched=0
 			rm -f -- "$FADER_TOUCH_LOCK"
 			if (( ctrl_connected == 1 )); then
@@ -573,44 +560,44 @@ handle_host_event() {
 	host_carla_parse "carla" "$1"
 }
 
+# Handle inbound parameter updates from Carla OSC callbacks via CFG_SHADOW_BY_HOST
 fob_on_host_event() {
-	local plugin_name="$2" target="$3" valf="$4"
-	local norm=0 cc=0
+	local _host="$1" _plugin="$2" _target="$3" _valf="$4"
 
-	case "${plugin_name}:${target}" in
-		"LSP Compressor Stereo:param:4")
-			scale_to_norm norm bool 0 1 "$valf" || return 0
-			scale_from_norm cc bool 0 1 "$norm" || return 0
-			set_compressor1 "$cc" "from_host" >/dev/null || true
-			;;
-		"LSP A.B Tester x4 Stereo:param:3")
-			local _pmin="${CFG_FLAT[params.routing.abx.min]:-0}"
-			local _pmax="${CFG_FLAT[params.routing.abx.max]:-4}"
-			scale_to_norm norm enum_range "$_pmin" "$_pmax" "$valf" || return 0
-			STATE["routing.abx"]="$norm"
-			_state_dirty=1
-			_fob_flush_state
+	# 1. Resolve (host:plugin:target) -> (param:shadow) in compiled YAML lookup table
+	local _hkey="${_host}:${_plugin}:${_target}"
+	local _pshad="${CFG_SHADOW_BY_HOST[$_hkey]:-}"
+	[[ -n "$_pshad" ]] || return 0
 
-			scale_from_norm cc enum_range "$_pmin" "$_pmax" "$norm" || return 0
-			local _pdef="${CFG_FLAT[params.routing.abx.default]:-2}"
-			ctrl_fp_feedback "fp1" "btn_output" "$(( cc == _pdef ? 1000000 : 0 ))"
+	local _param="${_pshad%%:*}"
+	local _shad="${_pshad#*:}"
+	[[ "${ACTIVE_SHADOW[$_param]:-default}" == "$_shad" ]] || return 0
+
+	# 2. Ignore volume host feedback while user is actively touching the motor fader
+	if [[ "$_param" == "master.vol" ]] && (( fader_touched )); then
+		return 0
+	fi
+
+	# 3. Normalize raw host float according to parameter domain and shadow range
+	local _sdef="${CFG_SHADOW_BY_PARAM[$_pshad]:-}"
+	local _curve="" _min="" _max="" _inv="" _norm=0
+	IFS='|' read -r _ _ _ _curve _min _max _ _ _ _inv <<< "$_sdef"
+
+	local _pdom="${CFG_FLAT[params.${_param}.domain]:-range}"
+	case "$_pdom" in
+		enum_range|enum_set)
+			scale_to_norm _norm enum_range "${CFG_FLAT[params.${_param}.min]:-0}" "${CFG_FLAT[params.${_param}.max]:-4}" "$_valf" || return 0
 			;;
-		"Stereo Balance Control:host.volume")
-			[[ "${ACTIVE_SHADOW[master.vol]:-host_vol}" == "host_vol" ]] || return 0
-			(( fader_touched )) && return 0
-			scale_to_norm norm linear 0.0 1.27 "$valf" || return 0
-			scale_from_norm cc midi_7bit 0 127 "$norm" || return 0
-			set_volume "$cc" "from_host" >/dev/null || true
+		bool)
+			scale_to_norm _norm bool 0 1 "$_valf" "${_inv:-0}" || return 0
 			;;
-		"Stereo Balance Control:param:0")
-			[[ "${ACTIVE_SHADOW[master.vol]:-host_vol}" == "sbc_trim" ]] || return 0
-			(( fader_touched )) && return 0
-			scale_to_norm norm linear -20.0 20.0 "$valf" || return 0
-			scale_from_norm cc midi_7bit 0 127 "$norm" || return 0
-			set_volume "$cc" "from_host" >/dev/null || true
+		*)
+			scale_to_norm _norm linear "${_min:-0.0}" "${_max:-1.0}" "$_valf" || return 0
 			;;
 	esac
-	return 0
+
+	# 4. Commit canonical STATE, sync FaderPort surfaces, and persist state.env
+	_fob_apply_param "$_param" "$_norm" "from_host"
 }
 
 _fob_cmd_set_param() {
@@ -786,6 +773,36 @@ _start_cfg_feeder() {
 	done
 	event_spawn_feeder "${APP_NAME}:cfg" _fob_feeder_cfg "${_watch_dirs[@]}"
 }
+
+# Outbound worker transport hooks registered with lib/audio/audio.bash
+_fob_out_midi_send() {
+	local _port="$1" _hex="$2"
+	if [[ "${AUDIO_SYNC_MIDI:-0}" != "1" && -n "${out_wfd:-}" ]]; then
+		{ printf 'MIDI %s %s\n' "$_port" "$_hex" >&"$out_wfd"; } 2>/dev/null && return 0
+	fi
+
+	# when ${AUDIO_SYNC_MIDI:-0} == 1 is set —such as during ctrl_fp_suspend right before kernel sleep —bypass $out_wfd and call aseqsend synchronously:
+	aseqsend -p "$_port" "$_hex" 2>/dev/null
+}
+
+_fob_out_osc_send() {
+	local _url="$1" _path="$2" _types="${3:-}" _arg="${4:-}"
+	if [[ -n "${out_wfd:-}" ]]; then
+		if [[ -n "$_types" ]]; then
+			{ printf 'OSC %s %s %s %s\n' "$_url" "$_path" "$_types" "$_arg" >&"$out_wfd"; } 2>/dev/null && return 0
+		else
+			{ printf 'OSC %s %s\n' "$_url" "$_path" >&"$out_wfd"; } 2>/dev/null && return 0
+		fi
+	fi
+	if [[ -n "$_types" ]]; then
+		oscsend "$_url" "$_path" "$_types" "$_arg" 2>/dev/null
+	else
+		oscsend "$_url" "$_path" 2>/dev/null
+	fi
+}
+
+AUDIO_MIDI_SEND_FN="_fob_out_midi_send"
+AUDIO_OSC_SEND_FN="_fob_out_osc_send"
 
 # Host outbound + inbound (MIDI + OSC) Worker: Persistent ALSA-sequencer events + OSC socket events sender, eliminating per-event process-spawn jitter (~2–15 ms -> ~0.15 ms) and with zero-cpu wait (no poll).
 _start_bridge_worker() {

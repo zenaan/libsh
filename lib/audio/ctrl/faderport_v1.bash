@@ -215,12 +215,8 @@ ctrl_fp_suspend() {
 A0 08 00 A0 09 00 A0 0A 00 A0 0B 00 A0 0C 00 A0 0D 00 A0 0E 00 A0 0F 00 \
 A0 10 00 A0 11 00 A0 12 00 A0 13 00 A0 14 00 A0 15 00 A0 16 00 A0 17 00"
 
-	# Bypass async out.fifo worker on suspend so USB-MIDI flushes synchronously before kernel sleep
-	if [[ "${AUDIO_MIDI_SEND_FN:-}" == "_fob_out_midi_send" || -z "${AUDIO_MIDI_SEND_FN:-}" ]]; then
-		aseqsend -p "$port" "$_off_hex" 2>/dev/null || true
-	else
-		_fp_midi_send "$port" "$_off_hex" 2>/dev/null || true
-	fi
+	# Force synchronous MIDI flush during suspend so LEDs turn off before kernel sleep
+	AUDIO_SYNC_MIDI=1 _fp_midi_send "$port" "$_off_hex" 2>/dev/null || true
 
 	local n=0
 	for n in {0..23}; do

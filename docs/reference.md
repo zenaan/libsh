@@ -230,6 +230,7 @@ through a persistent worker without per-event process forks.
 ### Index
 
 * [audio_parse_param_norm](#audio-parse-param-norm)
+* [audio_set_pipewire_mute](#audio-set-pipewire-mute)
 
 <a id="audio-parse-param-norm"></a>
 
@@ -249,6 +250,20 @@ and populate `<out_norm_var>` with its normalized value (`0..1000000`).
 
 * **0**: Normalized value stored in `<out_norm_var>`.
 * **1**: Unknown parameter or invalid value for domain.
+
+<a id="audio-set-pipewire-mute"></a>
+
+#### audio_set_pipewire_mute
+
+Set default PipeWire sink mute state (`0` unmuted, `1` muted) without blocking.
+
+##### Arguments
+
+* **$1** (integer): Mute bit (`0` or `1`).
+
+##### Exit codes
+
+* **0**: Dispatched to PipeWire.
 
 ---
 
