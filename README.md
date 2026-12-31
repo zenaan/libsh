@@ -8,7 +8,7 @@ SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 [![REUSE status](https://api.reuse.software/badge/github.com/zenaan/libsh)](https://api.reuse.software/info/github.com/zenaan/libsh)
 [![License: GPL-3.0 / LGPL-3.0 / MIT](https://img.shields.io/badge/License-GPL--3.0%20%7C%20LGPL--3.0%20%7C%20MIT-blue.svg)](#license)
 [![Bash 5.0+](https://img.shields.io/badge/%23!%2Fusr%2Fbin%2Fenv%20bash-5.0%2B-1f425f.svg?logo=gnubash&logoColor=white)](https://www.gnu.org/software/bash/)
-[![ShellCheck](https://img.shields.io/badge/ShellCheck-passing-brightgreen.svg?logo=gnubash&logoColor=white)](https://www.shellcheck.net/)<br> <!-- LIBSH-VERSIONS:START --> <sub>*Latest:* <kbd><em>LibSH v0.5.1</em></kbd> <kbd><em>libsh-env v0.6.11</em></kbd> <kbd><em>shellcheck v0.1.0</em></kbd> <kbd><em>gen-docs-libsh v0.2.0</em></kbd> <kbd><em>check-libsh v0.2.0</em></kbd> <kbd><em>fob v0.4.0</em></kbd> <kbd><em>zudio v0.3.0</em></kbd></sub> <!-- LIBSH-VERSIONS:END -->
+[![ShellCheck](https://img.shields.io/badge/ShellCheck-passing-brightgreen.svg?logo=gnubash&logoColor=white)](https://www.shellcheck.net/)<br> <!-- LIBSH-VERSIONS:START --> <sub>*Latest:* <kbd><em>LibSH v0.5.2</em></kbd> <kbd><em>libsh-env v0.6.11</em></kbd> <kbd><em>shellcheck v0.1.0</em></kbd> <kbd><em>gen-docs-libsh v0.2.0</em></kbd> <kbd><em>check-libsh v0.2.0</em></kbd> <kbd><em>fob v0.4.0</em></kbd> <kbd><em>zudio v0.3.0</em></kbd></sub> <!-- LIBSH-VERSIONS:END -->
 
 **LibSH** zero-fork, cozy library, module and asset dependency loader and tracker<br>
 _Another Sound℗ GNU Tech℠ Level Up™ FTFW®™©_

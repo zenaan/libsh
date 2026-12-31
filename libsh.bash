@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 # @file libsh.bash
-# @version 0.5.1
+# @version 0.5.2
 # @brief Fast zero-fork GNU Bash 5.0+ library and module loader, tracker, and installer, and asset locator.
 # @description Core LibSH library and module loader, dependency manager, introspector, and prefix installer.
 #   Provides hierarchical library and module-directory importing (`libsh source`,
@@ -32,7 +32,7 @@ fi
 # Guard against double sourcing
 [[ -n "${_LIBSH_CORE_LOADED:-}" ]] && return 0
 _LIBSH_CORE_LOADED=1
-LIBSH_VERSION="0.5.1"
+LIBSH_VERSION="0.5.2"
 _LIBSH_CORE_MTIME="$(command date -u -r "${BASH_SOURCE[0]}" +%s 2>/dev/null || builtin printf '0')"
 
 # Resolve the canonical physical file path (directory + filename) into a nameref variable.
