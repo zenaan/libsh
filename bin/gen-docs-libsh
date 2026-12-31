@@ -299,12 +299,13 @@ _extract_var_version() {
 
 render_readme_versions() {
 	local src_root="$1"
-	local v_libsh="" v_env="" v_fob="" v_zudio="" v_sc=""
+	local v_libsh="" v_env="" v_fob="" v_zudio="" v_sc="" v_gd=""
 	v_libsh="$(_extract_var_version "$src_root/libsh.bash" "LIBSH_VERSION")"
 	v_env="$(_extract_var_version "$src_root/bin/libsh-env" "LIBSH_ENV_VERSION")"
 	v_fob="$(_extract_var_version "$src_root/bin/fob" "FOB_VERSION")"
 	v_zudio="$(_extract_var_version "$src_root/bin/zudio" "ZUDIO_VERSION")"
 	v_sc="$(_extract_var_version "$src_root/bin/shellcheck" "SHELLCHECK_WRAPPER_VERSION")"
+	v_gd="$(_extract_var_version "$src_root/bin/gen-docs-libsh" "GEN_DOCS_VERSION")"
 
 	local out="<sub>*Latest:*"
 	[[ -n "$v_libsh" ]] && out+=" <kbd><em>LibSH v${v_libsh}</em></kbd>"
@@ -312,6 +313,7 @@ render_readme_versions() {
 	[[ -n "$v_fob" ]]   && out+=" <kbd><em>fob v${v_fob}</em></kbd>"
 	[[ -n "$v_zudio" ]] && out+=" <kbd><em>zudio v${v_zudio}</em></kbd>"
 	[[ -n "$v_sc" ]]    && out+=" <kbd><em>shellcheck v${v_sc}</em></kbd>"
+	[[ -n "$v_gd" ]]    && out+=" <kbd><em>gen-docs-libsh v${v_gd}</em></kbd>"
 	out+="</sub>"
 	printf '%s\n' "$out"
 }
