@@ -311,7 +311,7 @@ __libsh_check_complete() {
 	case "$mode" in
 		test)
 			if [[ "$cur" == -* ]]; then
-				builtin mapfile -t COMPREPLY < <(builtin compgen -W "-F --fast --strict --staged -h --help" -- "$cur")
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W "-F --fast --strict --staged --fail-if-dirty -h --help" -- "$cur")
 				return 0
 			fi
 			if [[ -d "$tests_dir" ]]; then
@@ -327,25 +327,25 @@ __libsh_check_complete() {
 			;;
 		docs|reuse)
 			if [[ "$cur" == -* ]]; then
-				builtin mapfile -t COMPREPLY < <(builtin compgen -W "--strict --staged -h --help" -- "$cur")
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W "--strict --staged --fail-if-dirty -h --help" -- "$cur")
 			fi
 			return 0
 			;;
 		versions)
 			if [[ "$cur" == -* ]]; then
-				builtin mapfile -t COMPREPLY < <(builtin compgen -W "--versions-only --strict --staged -h --help" -- "$cur")
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W "--versions-only --strict --staged --fail-if-dirty -h --help" -- "$cur")
 			fi
 			return 0
 			;;
 		namerefs)
 			if [[ "$cur" == -* ]]; then
-				builtin mapfile -t COMPREPLY < <(builtin compgen -W "-n --namerefs-only --strict --staged -h --help" -- "$cur")
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W "-n --namerefs-only --strict --staged  --fail-if-dirty-h --help" -- "$cur")
 			fi
 			return 0
 			;;
 		lint)
 			if [[ "$cur" == -* ]]; then
-				builtin mapfile -t COMPREPLY < <(builtin compgen -W "-K --keep-shadow-dir --strict --staged -h --help" -- "$cur")
+				builtin mapfile -t COMPREPLY < <(builtin compgen -W "-K --keep-shadow-dir --strict --staged --fail-if-dirty -h --help" -- "$cur")
 			else
 				compopt -o default 2>/dev/null || true
 			fi
@@ -354,7 +354,7 @@ __libsh_check_complete() {
 	esac
 
 	if [[ "$cur" == -* ]]; then
-		builtin mapfile -t COMPREPLY < <(builtin compgen -W "-l --lint-only -d --docs-only -r --reuse-only -t --tests-only -n --namerefs-only -F --fast -K --keep-shadow-dir --strict --staged --skip-reuse --versions-only -h --help" -- "$cur")
+		builtin mapfile -t COMPREPLY < <(builtin compgen -W "-l --lint-only -d --docs-only -r --reuse-only -t --tests-only -n --namerefs-only -F --fast -K --keep-shadow-dir --strict --staged --fail-if-dirty --skip-reuse --versions-only -h --help" -- "$cur")
 	else
 		local -a top_words=(lint docs reuse test versions namerefs help)
 		if [[ -d "$tests_dir" ]]; then

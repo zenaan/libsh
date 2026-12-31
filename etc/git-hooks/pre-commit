@@ -5,7 +5,7 @@ REPO_ROOT="$(git rev-parse --show-toplevel)"
 
 # check whether /dev/tty is readable/writable ([[ -r /dev/tty && -w /dev/tty ]]), and if so, redirect stdin from /dev/tty (</dev/tty) when calling bin/check-libsh (via `git commit`) locally:
 if [[ "${CI:-}" != "true" && -r /dev/tty && -w /dev/tty ]]; then
-	exec "$REPO_ROOT/bin/check-libsh" --staged --strict </dev/tty
+	exec "$REPO_ROOT/bin/check-libsh" --staged --strict --fail-if-dirty </dev/tty
 else
 	exec "$REPO_ROOT/bin/check-libsh" --staged --strict --quiet
 fi

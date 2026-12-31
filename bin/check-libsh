@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 # @file bin/check-libsh
-# @version 0.1.0
+# @version 0.2.0
 # @brief Unified test, documentation, ShellCheck, and SPDX REUSE compliance runner for LibSH.
 # @description
 #   Runs the LibSH verification pipeline across four stages:
@@ -26,6 +26,7 @@
 # @example
 #   bin/check-libsh
 #   bin/check-libsh --staged --strict
+#   bin/check-libsh --staged --strict --fail-if-dirty   # pre-commit
 #   bin/check-libsh test_shm-state.bash
 #   bin/check-libsh tests/test_libsh-env.bash
 #   bin/check-libsh test -F
@@ -44,6 +45,7 @@
 # @option --staged Export the Git index to a temporary directory and run checks against staged changes only.
 # @option --strict Fail if optional linters (`shellcheck`, `shdoc`, `reuse`) are not installed.
 # @option --skip-reuse Skip the SPDX REUSE compliance step during a full run.
+# @option --fail-if-dirty Exit 1 if LIBSH_DIRTY == 1.
 # @option -K | --keep-shadow-dir Forward `-K` to `bin/shellcheck` to retain its flattened shadow directory.
 # @option -F | --fast Run all test suites in a single shared Bash process instead of spawning a subshell per suite.
 # @arg $1 string Optional mode (`lint` | `docs` | `test` | `reuse`), flag, or target path (paths matching `tests/*` or `test_*.bash` auto-select `test`; other paths default to `lint`; use `--` to forward raw flags to `shellcheck`).
@@ -54,15 +56,9 @@
 # @exitcode 0 All requested checks passed.
 # @exitcode 1 One or more checks failed, or invalid options/targets were supplied.
 
-if [[ "${LIBSH_DIRTY:-0}" == "1" ]]; then
-	printf 'FATAL: LIBSH_DIRTY=1 (stale declarations from an unloaded/reloaded LibSH session exist).\n' >&2
-	printf '       Open a new shell/terminal tab (Ctrl+Shift+T) for a clean environment.\n' >&2
-	exit 1
-fi
-
 set -euo pipefail
 
-readonly CHECK_LIBSH_VERSION="0.1.0"
+readonly CHECK_LIBSH_VERSION="0.2.0"
 
 # Bootstrap libsh relative to this executable (supports symlinks and $PATH)
 unset LIBSH_HOME LIBSH_PATH  # this script applies only to its own repo
@@ -550,7 +546,7 @@ collect_shellcheck_jobs() {
 
 	local _csj_n=${#_csj_files[@]}
 	local _csj_target_batches=$(( $(nproc 2>/dev/null || printf 4) - 2 ))
-	(( _csj_target_batches < 3 && _csj_n >= 16 )) && _csj_target_batches=4
+	(( _csj_target_batches < 3 && _csj_n >= 32 )) && _csj_target_batches=4
 	(( _csj_target_batches < 1 )) && _csj_target_batches=1
 	local _csj_batches=$(( _csj_n < _csj_target_batches ? _csj_n : _csj_target_batches ))
 
@@ -647,7 +643,7 @@ execute_jobs() {
 		return 0
 	fi
 
-	msg_info "Running $_ej_total check job(s)" "across $LIBSH_JOBS worker(s)..."
+	msg_info "Running $_ej_total check job(s)" "across LIBSH_JOBS=$LIBSH_JOBS worker(s)..."
 	local _ej_tmp=""
 	_ej_tmp="$(mktemp -d "${XDG_RUNTIME_DIR:-/dev/shm}/${USER:-$(id -un)}-check-libsh.XXXXXX")"
 
@@ -696,7 +692,7 @@ execute_jobs() {
 
 main() {
 	local mode=""
-	local strict=0 staged=0 skip_reuse=0 fast=0
+	local strict=0 staged=0 skip_reuse=0 fast=0 fail_if_dirty=0
 	local -a sc_opts=()
 	local -a targets=()
 
@@ -711,6 +707,7 @@ main() {
 			-F|--fast)              fast=1; shift ;;
 			--strict)               strict=1; shift ;;
 			--staged)               staged=1; shift ;;
+			--fail-if-dirty)        fail_if_dirty=1; shift ;;
 
 			-j|--jobs)
 				[[ -z "${2:-}" || "$2" =~ [^0-9] ]] && msg_fatal "$1 requires a positive integer argument"
@@ -762,6 +759,14 @@ main() {
 			*)  targets+=("$1"); shift ;;
 		esac
 	done
+
+	if [[ "${LIBSH_DIRTY:-0}" == "1" ]]; then
+		if (( fail_if_dirty )); then
+			msg_fatal "LIBSH_DIRTY=1" "(open a new shell/terminal tab or run inside 'cleanshell' before committing)"
+		fi
+		msg_warn "LIBSH_DIRTY=1 in parent shell" "(isolating child test processes; pass --fail-if-dirty to enforce clean shells)"
+	fi
+	unset LIBSH_DIRTY
 
 	local check_root="$LIBSH_HOME"
 	if (( staged )); then
