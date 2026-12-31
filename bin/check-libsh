@@ -678,6 +678,7 @@ main() {
 		trap_on_exit _cleanup_index_tmp
 		export_staged_index _INDEX_TMP
 		check_root="$_INDEX_TMP"
+		unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 	fi
 
 	if [[ -z "$mode" && ( ${#targets[@]} -gt 0 || ${#sc_opts[@]} -gt 0 ) ]]; then

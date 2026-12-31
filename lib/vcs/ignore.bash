@@ -55,7 +55,7 @@ vcs_filter_ignored() {
 
 		while IFS= read -r -d '' rel; do
 			ignored["$rel"]=1
-		done < <(printf '%s\0' "${rel_paths[@]}" | git -C "$repo_dir" check-ignore --stdin -z 2>/dev/null || true)
+		done < <(unset GIT_DIR GIT_WORK_TREE; printf '%s\0' "${rel_paths[@]}" | git -C "$repo_dir" check-ignore --stdin -z 2>/dev/null || true)
 
 		for (( i = 0; i < ${#orig_paths[@]}; i++ )); do
 			rel="${rel_paths[$i]}"

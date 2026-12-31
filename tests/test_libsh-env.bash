@@ -19,6 +19,8 @@ LIBSH_ENV_SCRIPT="$REPO_ROOT/bin/libsh-env"
 . "$_TESTS_DIR/_test_helpers.bash"
 unset _SELF _TESTS_DIR _REPO_DIR
 
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+
 test_parse_args "$@"
 
 if [[ ! -r "$LIBSH_ENV_SCRIPT" ]]; then
