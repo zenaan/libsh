@@ -91,9 +91,24 @@ LibSH maintains **independent annotated tag streams** so the core loader, enviro
 | **Verification Runner** | `bin/check-libsh` (`CHECK_LIBSH_VERSION`) | `check-libsh-vX.Y.Z` | `check-libsh-v0.2.0` |
 
 ### Unified Release Workflow (`./bin/gen-docs-libsh bump`)
-1. Bump the component's version constant, `# @version` header, matching `EXPECTED_*_VERSION` test constant, `README.md` version pill bar, and `docs/*.md` reference docs in one command:
-   ```bash
-   ./bin/gen-docs-libsh bump <component> X.Y.Z
+1. Bump the component's version constant, `# @version` header, matching `EXPECTED_*_VERSION` test constant, `README.md` version pill bar, and `docs/*.md` reference docs in one command (where `<component>` is `libsh`, `libsh-env`, `fob`, `zudio`, `shellcheck`, `gen-docs-libsh`, `check-libsh`, or any `lib/...` library or module path):
+
+```bash
+./bin/gen-docs-libsh bump <component> X.Y.Z
+```
+
+2. Review `git diff` and commit (your `pre-commit` hook runs `./bin/check-libsh --staged --strict --fail-if-dirty` automatically):
+
+```bash
+git commit -am "chore(release): bump <component> to vX.Y.Z"
+```
+
+3. Create an annotated tag using the component's tag prefix and push:
+
+```bash
+git tag -a <tag-prefix>X.Y.Z -m "Release <component> X.Y.Z"
+git push origin main --follow-tags
+```
 
 ---
 
