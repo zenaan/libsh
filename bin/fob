@@ -613,6 +613,12 @@ fob_on_host_event() {
 	return 0
 }
 
+_fob_cmd_set_param() {
+	local _pid="${1:-}" _raw="${2:-}" _norm=0
+	audio_parse_param_norm _norm "$_pid" "$_raw" "${STATE[$_pid]:-0}" || return 0
+	_fob_apply_param "$_pid" "$_norm" "cmd"
+}
+
 # Handle inbound events from cmd - fob < cmd - e.g CLI commands from zudio ($FOB_CMD_FIFO)
 handle_cmd_event() {
 	local payload="$1"
@@ -626,12 +632,12 @@ handle_cmd_event() {
 	[[ -n "$arg1" ]] || return 0
 
 	case "$target" in
-		set)          audio_set_param "$arg1" "$arg2" "cmd" || true ;;
-		volume)       audio_set_param "master.vol" "$arg1" "cmd" || true ;;
-		pan)          audio_set_param "master.pan" "$arg1" "cmd" || true ;;
-		mute)         audio_set_param "master.mute" "$arg1" "cmd" || true ;;
-		channel)      audio_set_param "routing.abx" "$arg1" "cmd" || true ;;
-		compressor1)  audio_set_param "fx.comp1" "$arg1" "cmd" || true ;;
+		set)          _fob_cmd_set_param "$arg1" "$arg2" ;;
+		volume)       _fob_cmd_set_param "master.vol" "$arg1" ;;
+		pan)          _fob_cmd_set_param "master.pan" "$arg1" ;;
+		mute)         _fob_cmd_set_param "master.mute" "$arg1" ;;
+		channel)      _fob_cmd_set_param "routing.abx" "$arg1" ;;
+		compressor1)  _fob_cmd_set_param "fx.comp1" "$arg1" ;;
 		sink)         select_hw_sink "$arg1" >/dev/null || true ;;
 		shadow_cycle) _fob_shadow_cycle "$arg1" ;;
 		*)            msg_warn "Unknown CMD target:" "'$target'" ;;

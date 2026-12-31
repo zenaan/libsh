@@ -229,24 +229,25 @@ through a persistent worker without per-event process forks.
 
 ### Index
 
-* [audio_set_param](#audio-set-param)
+* [audio_parse_param_norm](#audio-parse-param-norm)
 
-<a id="audio-set-param"></a>
+<a id="audio-parse-param-norm"></a>
 
-#### audio_set_param
+#### audio_parse_param_norm
 
 Parse a raw CLI/MIDI value according to a YAML parameter's domain
-and apply it via `_fob_apply_param` (or caller's parameter apply callback).
+and populate `<out_norm_var>` with its normalized value (`0..1000000`).
 
 ##### Arguments
 
-* **$1** (string): Logical parameter ID from `CFG_PARAMS` (e.g., `master.pan`).
-* **$2** (string): Raw value (`0..127`, `on|off|toggle|0|1`, or enum index).
-* **$3** (string): Optional event source tag (default: `cmd`).
+* **$1** (string): Output variable name (`local -n`) for normalized value (`0..1000000`).
+* **$2** (string): Logical parameter ID from `CFG_PARAMS` (e.g., `master.pan`).
+* **$3** (string): Raw value (`0..127`, `on|off|toggle|0|1`, or enum index).
+* **$4** (integer): Optional current normalized value (`0..1000000`) used for `toggle` (default: `0`).
 
 ##### Exit codes
 
-* **0**: Parameter updated.
+* **0**: Normalized value stored in `<out_norm_var>`.
 * **1**: Unknown parameter or invalid value for domain.
 
 ---
