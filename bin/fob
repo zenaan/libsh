@@ -77,7 +77,7 @@ unset _self
 
 libsh source core/msg core/trap core/lock core/event core/yaml
 libsh source fs/path sys/power
-libsh source audio/faderport audio/host/carla_osc audio/surface
+libsh source audio/audio audio/faderport audio/host/carla_osc audio/surface
 
 msg_info "LIBSH_HOME=$LIBSH_HOME LIBSH_PATH=$LIBSH_PATH"
 
@@ -293,7 +293,7 @@ _sync_carla_links() {
 			msg_info "Connected to Carla" "(Carla:events-in via '$HOST_PORT')"
 
 			if (( ctrl_connected == 1 )); then
-				ctrl_init_states || true
+				_fob_run_sync_policy
 			fi
 		fi
 	else
@@ -778,7 +778,7 @@ _start_cfg_feeder() {
 _fob_out_midi_send() {
 	local _port="$1" _hex="$2"
 	if [[ "${AUDIO_SYNC_MIDI:-0}" != "1" && -n "${out_wfd:-}" ]]; then
-		{ printf 'MIDI %s %s\n' "$_port" "$_hex" >&"$out_wfd"; } 2>/dev/null && return 0
+		{ printf 'MIDI\t%s\t%s\n' "$_port" "$_hex" >&"$out_wfd"; } 2>/dev/null && return 0
 	fi
 
 	# when ${AUDIO_SYNC_MIDI:-0} == 1 is set —such as during ctrl_fp_suspend right before kernel sleep —bypass $out_wfd and call aseqsend synchronously:
@@ -789,9 +789,9 @@ _fob_out_osc_send() {
 	local _url="$1" _path="$2" _types="${3:-}" _arg="${4:-}"
 	if [[ -n "${out_wfd:-}" ]]; then
 		if [[ -n "$_types" ]]; then
-			{ printf 'OSC %s %s %s %s\n' "$_url" "$_path" "$_types" "$_arg" >&"$out_wfd"; } 2>/dev/null && return 0
+			{ printf 'OSC\t%s\t%s\t%s\t%s\n' "$_url" "$_path" "$_types" "$_arg" >&"$out_wfd"; } 2>/dev/null && return 0
 		else
-			{ printf 'OSC %s %s\n' "$_url" "$_path" >&"$out_wfd"; } 2>/dev/null && return 0
+			{ printf 'OSC\t%s\t%s\n' "$_url" "$_path" >&"$out_wfd"; } 2>/dev/null && return 0
 		fi
 	fi
 	if [[ -n "$_types" ]]; then

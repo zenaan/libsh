@@ -13,7 +13,7 @@ SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
     * [lib/audio/audio.bash](#libaudioaudiobash) — Carla MIDI control, PipeWire sink routing, and shared tmpfs audio state.
     * **[lib/audio/ctrl/](#libaudioctrlmodulebash)** — Hardware-agnostic MIDI/OSC control surface drivers/ driver contract.
       * [lib/audio/ctrl/faderport_v1.bash](#libaudioctrlfaderport-v1bash) — Multi-instance PreSonus FaderPort Classic V1 hardware driver.
-    * [lib/audio/faderport.bash](#libaudiofaderportbash) — PreSonus FaderPort Classic V1 hardware control, LEDs, motor fader, and PipeWire USB-MIDI keepalive.
+    * [lib/audio/faderport.bash](#libaudiofaderportbash) — PreSonus FaderPort Classic V1 default-device (`fp1`) convenience facade.
     * **[lib/audio/host/](#libaudiohostmodulebash)** — Audio plugin host and system mixer adapter contract.
       * [lib/audio/host/carla_osc.bash](#libaudiohostcarla-oscbash) — Multi-instance Carla OSC & MIDI-CC host adapter with generic .carxp slot resolution.
     * [lib/audio/pw.bash](#libaudiopwbash) — Zero-subshell PipeWire & WirePlumber node, port, and metadata helpers.
@@ -573,14 +573,14 @@ ctrl_fp_parse "fp1" "$aseqdump_line"
 
 ## lib/audio/faderport.bash
 
-PreSonus FaderPort Classic V1 hardware control, LEDs, motor fader, and PipeWire USB-MIDI keepalive.
+PreSonus FaderPort Classic V1 default-device (`fp1`) convenience facade.
 
 ### Overview
 
-Provides note/control lookup tables (`ctrl_notes`, `ctrl_note_toggles`), 10-bit
-motor fader byte conversion (`_ctrl_vol_to_hex`), cached LED updates (`set_led`),
-Native Mode initialization (`ctrl_init`), full 5-parameter state synchronization
-(`ctrl_init_states`), and PipeWire USB-MIDI OUT keepalive (`_ctrl_keepalive_usb_out`).
+Provides thin single-surface (`fp1`) wrappers around `audio/ctrl/faderport_v1`
+for Native Mode initialization (`ctrl_init`), ALSA sequencer reset
+(`ctrl_reset_midi_out`), and PipeWire USB-MIDI OUT keepalive
+(`_ctrl_keepalive_usb_out`).
 
 ---
 
