@@ -12,8 +12,7 @@ SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
   * **[lib/audio/](#libaudiomodulebash)** — Unified Audio Control Bridge (`fob`, `zudio`) and PipeWire/Carla audio abstractions.
     * [lib/audio/audio.bash](#libaudioaudiobash) — Carla MIDI control, PipeWire sink routing, and shared tmpfs audio state.
     * **[lib/audio/ctrl/](#libaudioctrlmodulebash)** — Hardware-agnostic MIDI/OSC control surface drivers/ driver contract.
-      * [lib/audio/ctrl/faderport_v1.bash](#libaudioctrlfaderport-v1bash) — Multi-instance PreSonus FaderPort Classic V1 hardware driver.
-    * [lib/audio/faderport.bash](#libaudiofaderportbash) — PreSonus FaderPort Classic V1 default-device (`fp1`) convenience facade.
+      * [lib/audio/ctrl/midi_surface.bash](#libaudioctrlmidi-surfacebash) — Declarative YAML-driven MIDI control surface driver engine.
     * **[lib/audio/host/](#libaudiohostmodulebash)** — Audio plugin host and system mixer adapter contract.
       * [lib/audio/host/carla_osc.bash](#libaudiohostcarla-oscbash) — Multi-instance Carla OSC & MIDI-CC host adapter with generic .carxp slot resolution.
     * [lib/audio/pw.bash](#libaudiopwbash) — Zero-subshell PipeWire & WirePlumber node, port, and metadata helpers.
@@ -315,272 +314,105 @@ Re-pushes all active parameter states to the surface on connect/reconnect.
 
 ---
 
-<a id="libaudioctrlfaderport-v1bash"></a>
+<a id="libaudioctrlmidi-surfacebash"></a>
 
-## lib/audio/ctrl/faderport_v1.bash
+## lib/audio/ctrl/midi_surface.bash
 
-Multi-instance PreSonus FaderPort Classic V1 hardware driver.
+Declarative YAML-driven MIDI control surface driver engine.
 
 ### Overview
 
-Pure hardware abstraction layer for one or more PreSonus FaderPort Classic V1
-control surfaces (`dev_id` = `fp1`, `fp2`, ...). Translates raw `aseqdump`
-MIDI streams into normalized semantic control events (`fader`, `fader_touch`,
-`pan_encoder`, `btn_*`) and renders LED / 10-bit motorized fader feedback.
-
-Contains zero host (Carla/PipeWire) coupling and zero state persistence policy.
+Generic, multi-instance hardware abstraction layer for MIDI control surfaces
+(`dev_id` = `fp1`, `fp2`, ...). Compiles and executes declarative surface
+definitions (`lib/audio/ctrl/<model>/driver.yml`) so new controllers require
+zero imperative parsing or feedback code.
 
 ### Index
 
 * [fob_on_ctrl_event](#fob-on-ctrl-event)
-* [ctrl_fp_bind_port](#ctrl-fp-bind-port)
-* [ctrl_fp_keepalive_usb_out](#ctrl-fp-keepalive-usb-out)
-* [ctrl_fp_init](#ctrl-fp-init)
-* [ctrl_fp_reset](#ctrl-fp-reset)
-* [ctrl_fp_suspend](#ctrl-fp-suspend)
-* [ctrl_fp_resume](#ctrl-fp-resume)
-* [ctrl_fp_set_led_note](#ctrl-fp-set-led-note)
-* [ctrl_fp_norm_to_fader_hex](#ctrl-fp-norm-to-fader-hex)
-* [ctrl_fp_feedback](#ctrl-fp-feedback)
-* [ctrl_fp_parse](#ctrl-fp-parse)
+* [ctrl_surface_load_model](#ctrl-surface-load-model)
+* [ctrl_surface_bind](#ctrl-surface-bind)
+* [ctrl_surface_keepalive_usb_out](#ctrl-surface-keepalive-usb-out)
+* [ctrl_surface_init](#ctrl-surface-init)
+* [ctrl_surface_reset](#ctrl-surface-reset)
+* [ctrl_surface_suspend](#ctrl-surface-suspend)
+* [ctrl_surface_resume](#ctrl-surface-resume)
+* [ctrl_surface_set_led_note](#ctrl-surface-set-led-note)
+* [ctrl_surface_norm_to_fader_hex](#ctrl-surface-norm-to-fader-hex)
+* [ctrl_surface_feedback](#ctrl-surface-feedback)
+* [ctrl_surface_parse](#ctrl-surface-parse)
 
 <a id="fob-on-ctrl-event"></a>
 
 #### fob_on_ctrl_event
 
-Default normalized control event callback (overridden by the upper-layer daemon router).
+Default normalized control event callback (overridden by daemon router).
 
-##### Arguments
+<a id="ctrl-surface-load-model"></a>
 
-* **$1** (string): Surface instance ID (e.g. `fp1`).
-* **$2** (string): Semantic control ID (`fader`, `fader_touch`, `pan_encoder`, `btn_*`).
-* **$3** (string): Event mode (`abs`, `rel`, `gate`, `btn`).
-* **$4** (int): Normalized value (`0..1000000` for `abs`, `-1|1` for `rel`, `0|1` for `gate`/`btn`).
+#### ctrl_surface_load_model
 
-##### Exit codes
+Load and cache a declarative surface driver (`lib/audio/ctrl/<model>/driver.yml`).
 
-* **0**: Always succeeds.
+<a id="ctrl-surface-bind"></a>
 
-<a id="ctrl-fp-bind-port"></a>
+#### ctrl_surface_bind
 
-#### ctrl_fp_bind_port
+Bind a surface instance ID (<dev_id>) to a declarative <model> and ALSA <port>.
 
-Register and bind an ALSA MIDI port name or client:port address to a surface instance ID.
+<a id="ctrl-surface-keepalive-usb-out"></a>
 
-##### Example
+#### ctrl_surface_keepalive_usb_out
 
-```bash
-ctrl_fp_bind_port "fp1" "FaderPort"
-```
+Keep PipeWire USB-MIDI OUT stream awake when required by the surface driver.
 
-##### Arguments
+<a id="ctrl-surface-init"></a>
 
-* **$1** (string): Surface instance ID (e.g. `fp1`).
-* **$2** (string): ALSA sequencer port name or address.
+#### ctrl_surface_init
 
-##### Exit codes
+Initialize hardware handshake and clear LED cache for <dev_id>.
 
-* **0**: Always succeeds.
+<a id="ctrl-surface-reset"></a>
 
-<a id="ctrl-fp-keepalive-usb-out"></a>
+#### ctrl_surface_reset
 
-#### ctrl_fp_keepalive_usb_out
+Reset ephemeral hardware latches on USB disconnect.
 
-Keep PipeWire's USB-MIDI OUT stream awake for `<dev_id>` by linking `Midi Through Port-0` to its playback port.
-Required so FaderPort LEDs, motor fader, and Native Mode SysEx initialization work reliably
-whether Carla (host) is open or closed:
-- On cold USB power-up, the PreSonus FaderPort Classic V1 boots into HUI mode (`Write` LED lit)
-and ignores button/fader/pan events (emitting only CC 15 / CC 47 capacitive touch) until it
-receives the Native Mode wake-up sequence (`91 00 64` + SysEx `F0 00 01 06 02 01 01 F7`).
-- Under PipeWire, `Midi-Bridge:FaderPort MIDI 1 (playback)` leaves the underlying `snd-usb-audio`
-USB-MIDI OUT URB stream closed (silently dropping outbound ALSA sequencer traffic) until at
-least one PipeWire MIDI capture port is linked to it.
-- PipeWire's `Midi-Bridge` ignores ALSA ports tagged `PORT_TYPE_APPLICATION`, so `fob-bridge.py`
-exposes a silent `PORT_TYPE_MIDI_GENERIC` port (`fob-keepalive`) whose link keeps the USB-MIDI
-OUT endpoint open continuously without leaked Carla CCs or kernel modprobe tweaks.
-- Note: holding `Stop` ~2s -> `Output` enters Ableton LIVE/MCU mode (different note numbers);
-holding `Stop` ~2s -> `Undo` exits back to normal mode.
+<a id="ctrl-surface-suspend"></a>
 
-##### Arguments
+#### ctrl_surface_suspend
 
-* **$1** (string): Surface instance ID (e.g. `fp1`).
+Blank surface LEDs synchronously before kernel sleep.
 
-##### Exit codes
+<a id="ctrl-surface-resume"></a>
 
-* **0**: Always succeeds.
+#### ctrl_surface_resume
 
-<a id="ctrl-fp-init"></a>
+Re-initialize <dev_id> after system resume if attached.
 
-#### ctrl_fp_init
+<a id="ctrl-surface-set-led-note"></a>
 
-Wake up the FaderPort Classic V1 Native Mode ADC (`91 00 64` + SysEx handshake) and clear all 24 LEDs.
+#### ctrl_surface_set_led_note
 
-##### Example
+Set raw LED note on <dev_id> applying driver bank bit-reversal and duplicate suppression.
 
-```bash
-ctrl_fp_init "fp1"
-```
+<a id="ctrl-surface-norm-to-fader-hex"></a>
 
-##### Arguments
+#### ctrl_surface_norm_to_fader_hex
 
-* **$1** (string): Surface instance ID (e.g. `fp1`).
+Convert normalized [0..1000000] value into motor fader MIDI hex bytes.
 
-##### Exit codes
+<a id="ctrl-surface-feedback"></a>
 
-* **0**: Native Mode initialized and LED cache cleared.
-* **1**: Unbound instance ID or MIDI send failure.
+#### ctrl_surface_feedback
 
-##### Output on stderr
+Render upper-layer state feedback onto <dev_id> (motor fader or button LED).
 
-* Error diagnostic if the bound ALSA port cannot be reached.
+<a id="ctrl-surface-parse"></a>
 
-<a id="ctrl-fp-reset"></a>
+#### ctrl_surface_parse
 
-#### ctrl_fp_reset
-
-Reset ephemeral hardware latches (`_fp_touched`, `_fp_msb`, `_fp_hui_warned`) on USB disconnect.
-
-##### Arguments
-
-* **$1** (string): Surface instance ID (e.g. `fp1`).
-
-##### Exit codes
-
-* **0**: Always succeeds.
-
-<a id="ctrl-fp-suspend"></a>
-
-#### ctrl_fp_suspend
-
-Put <dev_id> into low-power/dark state prior to system suspend.
-Note: PreSonus FaderPort Classic V1 lacks a dedicated SysEx sleep command, so
-suspend clears all 24 LEDs and invalidates `_fp_led_cache` for clean resume.
-
-##### Arguments
-
-* **$1** (string): Surface instance ID (e.g. `fp1`).
-
-##### Exit codes
-
-* **0**: Always succeeds.
-
-<a id="ctrl-fp-resume"></a>
-
-#### ctrl_fp_resume
-
-Re-initialize <dev_id> after system resume if the hardware is still attached.
-
-##### Arguments
-
-* **$1** (string): Surface instance ID (e.g. `fp1`).
-
-##### Exit codes
-
-* **0**: Surface awake and Native Mode re-initialized (or cleanly skipped if unplugged).
-
-<a id="ctrl-fp-set-led-note"></a>
-
-#### ctrl_fp_set_led_note
-
-Set a raw FaderPort note LED (`0..23`) with per-bank bit-order reversal and duplicate-write suppression.
-
-##### Arguments
-
-* **$1** (string): Surface instance ID (e.g. `fp1`).
-* **$2** (int): Raw note number (`0..23`).
-* **$3** (int): LED state (`1` = on, `0` = off; defaults to `0`).
-
-##### Exit codes
-
-* **0**: Always succeeds.
-
-##### Output on stderr
-
-* Warning if MIDI write fails.
-
-<a id="ctrl-fp-norm-to-fader-hex"></a>
-
-#### ctrl_fp_norm_to_fader_hex
-
-Convert a normalized `[0..1000000]` micro-unit value into FaderPort 10-bit motor fader MIDI hex bytes (`B0 00 <msb> B0 20 <lsb>`).
-
-##### Example
-
-```bash
-ctrl_fp_norm_to_fader_hex hex_bytes 500000
-```
-
-##### Arguments
-
-* **$1** (string): Name of the caller variable (`local -n`) to populate with MIDI hex bytes.
-* **$2** (int): Normalized value in `[0..1000000]` (clamped if out of range).
-
-##### Exit codes
-
-* **0**: Always succeeds.
-
-<a id="ctrl-fp-feedback"></a>
-
-#### ctrl_fp_feedback
-
-Render upper-layer state feedback onto `<dev_id>` (moves motor fader when untouched, or toggles button LEDs).
-
-##### Example
-
-```bash
-ctrl_fp_feedback "fp1" "fader" 750000
-ctrl_fp_feedback "fp1" "btn_mute" 1
-```
-
-##### Arguments
-
-* **$1** (string): Surface device instance ID (e.g. `fp1`).
-* **$2** (string): Semantic control ID (`fader` or `btn_*`).
-* **$3** (int): Normalized value (`0..1000000` for `fader`; `>0` = on, `0` = off for buttons).
-
-##### Exit codes
-
-* **0**: Always succeeds.
-
-<a id="ctrl-fp-parse"></a>
-
-#### ctrl_fp_parse
-
-Parse one raw `aseqdump` MIDI line for `<dev_id>` and dispatch normalized events to `fob_on_ctrl_event`.
-
-##### Example
-
-```bash
-ctrl_fp_parse "fp1" "$aseqdump_line"
-```
-
-##### Arguments
-
-* **$1** (string): Surface instance ID (e.g. `fp1`).
-* **$2** (string): Raw line read from `aseqdump`.
-
-##### Exit codes
-
-* **0**: Always succeeds.
-
-##### Output on stderr
-
-* Warning if the unit is in HUI boot mode or emits an unmapped note.
-
----
-
-<a id="libaudiofaderportbash"></a>
-
-## lib/audio/faderport.bash
-
-PreSonus FaderPort Classic V1 default-device (`fp1`) convenience facade.
-
-### Overview
-
-Provides thin single-surface (`fp1`) wrappers around `audio/ctrl/faderport_v1`
-for Native Mode initialization (`ctrl_init`), ALSA sequencer reset
-(`ctrl_reset_midi_out`), and PipeWire USB-MIDI OUT keepalive
-(`_ctrl_keepalive_usb_out`).
+Parse one raw aseqdump line for <dev_id> and emit normalized semantic events.
 
 ---
 

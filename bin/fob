@@ -77,7 +77,7 @@ unset _self
 
 libsh source core/msg core/trap core/lock core/event core/yaml
 libsh source fs/path sys/power
-libsh source audio/scale audio/audio audio/faderport audio/host/carla_osc audio/surface
+libsh source audio/audio audio/ctrl/midi_surface audio/host/carla_osc audio/surface
 
 msg_info "LIBSH_HOME=$LIBSH_HOME LIBSH_PATH=$LIBSH_PATH"
 
@@ -376,7 +376,7 @@ _sync_carla_links() {
 				carla_connected=0
 				host_carla_reset "carla"
 				msg_warn "Disconnected from Carla" "(Carla:events-in lost; waiting for Carla...)"
-				(( ctrl_connected == 1 )) && _ctrl_keepalive_usb_out
+				(( ctrl_connected == 1 )) && ctrl_surface_keepalive_usb_out "fp1"
 				;;
 			-1)
 				carla_connected=0
@@ -414,27 +414,27 @@ handle_ctrl_event() {
 			local port_info="${payload#CONNECTED }"
 			ctrl_connected=1
 			fader_touched=0
-			msg_info "Connected to FaderPort" "'$CTRL_PORT'" "(${port_info:-active})"
-			_ctrl_keepalive_usb_out
+			msg_info "Connected to surface (fp1)" "(${port_info:-active})"
+			ctrl_surface_keepalive_usb_out "fp1"
 			sleep 0.1
-			ctrl_init || return 0
+			ctrl_surface_init "fp1" || return 0
 			_fob_run_sync_policy
 			;;
 		"DISCONNECTED")
-			ctrl_reset_midi_out
+			ctrl_surface_reset "fp1"
 			fader_touched=0
 			rm -f -- "$FADER_TOUCH_LOCK"
 			if (( ctrl_connected == 1 )); then
-				msg_warn "Disconnected from FaderPort" "'$CTRL_PORT'" "(waiting to reconnect...)"
+				msg_warn "Disconnected from surface (fp1)" "(waiting to reconnect...)"
 			elif (( ctrl_connected == -1 )); then
-				msg_warn "Unable to connect to" "'$CTRL_PORT'" "(not found or busy; waiting...)"
+				msg_warn "Unable to connect to surface (fp1)" "(not found or busy; waiting...)"
 			fi
 			ctrl_connected=0
 			return 0
 			;;
 	esac
 
-	ctrl_fp_parse "fp1" "$payload"
+	ctrl_surface_parse "fp1" "$payload"
 	return 0
 }
 
@@ -538,7 +538,7 @@ fob_exec_binding() {
 		toggle)
 			local next=$(( cur >= 500000 ? 0 : 1000000 ))
 			_fob_apply_param "$param" "$next" "from_ctrl"
-			ctrl_fp_feedback "$dev_id" "$ctrl_id" "$next"
+			ctrl_surface_feedback "$dev_id" "$ctrl_id" "$next"
 			_state_dirty=1
 			_fob_flush_state
 			;;
@@ -551,7 +551,7 @@ fob_exec_binding() {
 			elif [[ -n "${CFG_FLAT[params.${param}.cmd]:-}" ]]; then
 				bash -c "${CFG_FLAT[params.${param}.cmd]}" >/dev/null 2>&1 &
 			fi
-			[[ "$led" == "momentary" ]] && ctrl_fp_feedback "$dev_id" "$ctrl_id" 1000000
+			[[ "$led" == "momentary" ]] && ctrl_surface_feedback "$dev_id" "$ctrl_id" 1000000
 			;;
 		cycle)
 			local pdom="${CFG_FLAT[params.${param}.domain]:-enum_range}"
@@ -584,13 +584,13 @@ fob_exec_binding() {
 			scale_to_norm next enum_range "$pmin" "$pmax" "$next_idx" || next=0
 			_fob_apply_param "$param" "$next" "from_ctrl"
 			local _pdef="${CFG_FLAT[params.${param}.default]:-2}"
-			ctrl_fp_feedback "$dev_id" "$ctrl_id" "$(( next_idx == _pdef ? 1000000 : 0 ))"
+			ctrl_surface_feedback "$dev_id" "$ctrl_id" "$(( next_idx == _pdef ? 1000000 : 0 ))"
 			_state_dirty=1
 			_fob_flush_state
 			;;
 		layer_shift_down)
 			[[ -n "$tlayer" ]] && _surf_layer["$dev_id"]="$tlayer"
-			ctrl_fp_feedback "$dev_id" "$ctrl_id" 1000000
+			ctrl_surface_feedback "$dev_id" "$ctrl_id" 1000000
 			return 0
 			;;
 		layer_shift_up)
@@ -598,15 +598,15 @@ fob_exec_binding() {
 			if (( _held_ms >= 350 )); then
 				# Momentary hold release -> return to layer 0
 				_surf_layer["$dev_id"]=0
-				ctrl_fp_feedback "$dev_id" "$ctrl_id" 0
+				ctrl_surface_feedback "$dev_id" "$ctrl_id" 0
 			else
 				# Short click -> toggle target layer
 				if [[ "${_surf_layer[$dev_id]:-0}" == "0" && -n "$tlayer" ]]; then
 					_surf_layer["$dev_id"]="$tlayer"
-					ctrl_fp_feedback "$dev_id" "$ctrl_id" 1000000
+					ctrl_surface_feedback "$dev_id" "$ctrl_id" 1000000
 				else
 					_surf_layer["$dev_id"]=0
-					ctrl_fp_feedback "$dev_id" "$ctrl_id" 0
+					ctrl_surface_feedback "$dev_id" "$ctrl_id" 0
 				fi
 			fi
 			return 0
@@ -627,7 +627,7 @@ fob_on_ctrl_event() {
 		mode="${CFG_SETTINGS[unassigned_button_led]:-off}"
 		if [[ "$kind" == "btn" ]]; then
 			surface_on_event "$dev_id" "$ctrl_id" "$kind" "$val" "$mode"
-			[[ "$mode" == "momentary" ]] && ctrl_fp_feedback "$dev_id" "$ctrl_id" "$val"
+			[[ "$mode" == "momentary" ]] && ctrl_surface_feedback "$dev_id" "$ctrl_id" "$val"
 		fi
 		return 0
 	fi
@@ -910,6 +910,15 @@ _start_bridge_worker() {
 	out_worker_pid=$!
 }
 
+_fob_bind_surfaces() {
+	local _sid="" _sdef="" _sdrv="" _shw="" _salsa=""
+	for _sid in "${!CFG_SURFACES[@]}"; do
+		IFS='|' read -r _sdrv _shw _salsa _ <<< "${CFG_SURFACES[$_sid]}"
+		ctrl_surface_bind "$_sid" "${_sdrv:-faderport_v1}" "${_salsa:-FaderPort}" \
+			|| msg_fatal "Failed to bind surface '$_sid':" "driver=${_sdrv:-faderport_v1}"
+	done
+}
+
 # Sync physical surface faders and LEDs from canonical STATE without writing to host
 _fob_sync_surfaces() {
 	local _def_abx="${CFG_FLAT[params.routing.abx.default]:-2}"
@@ -919,11 +928,11 @@ _fob_sync_surfaces() {
 		"${CFG_FLAT[params.routing.abx.max]:-4}" \
 		"${STATE[routing.abx]:-0}" || _cur_abx=0
 
-	ctrl_fp_feedback "fp1" "fader" "${STATE[master.vol]:-784000}"
-	ctrl_fp_feedback "fp1" "btn_mute" "${STATE[master.mute]:-0}"
-	ctrl_fp_feedback "fp1" "btn_solo" "$(( ${STATE[master.pan]:-500000} == 500000 ? 1000000 : 0 ))"
-	ctrl_fp_feedback "fp1" "btn_punch" "${STATE[fx.comp1]:-1000000}"
-	ctrl_fp_feedback "fp1" "btn_output" "$(( _cur_abx == _def_abx ? 1000000 : 0 ))"
+	ctrl_surface_feedback "fp1" "fader" "${STATE[master.vol]:-784000}"
+	ctrl_surface_feedback "fp1" "btn_mute" "${STATE[master.mute]:-0}"
+	ctrl_surface_feedback "fp1" "btn_solo" "$(( ${STATE[master.pan]:-500000} == 500000 ? 1000000 : 0 ))"
+	ctrl_surface_feedback "fp1" "btn_punch" "${STATE[fx.comp1]:-1000000}"
+	ctrl_surface_feedback "fp1" "btn_output" "$(( _cur_abx == _def_abx ? 1000000 : 0 ))"
 }
 
 # Pull live parameter values from a running Carla OSC server into canonical STATE
@@ -1025,6 +1034,7 @@ main() {
 
 	# Load & compile 3-tier YAML config synchronously on startup (fatal if invalid)
 	_fob_load_config || msg_fatal "Failed to load configuration" ""
+	_fob_bind_surfaces
 	_fob_init_state
 
 	_fob_run_sync_policy
@@ -1048,11 +1058,16 @@ main() {
 	sleep 0.1
 	_sync_carla_links
 
+	power_watch_start  "$EVENT_MUX_WFD" "${APP_NAME}:power" "Turn off control surface LEDs before sleep"
 	event_spawn_tick   "${APP_NAME}:tick" "$CARLA_HEALTH_INTERVAL" "TICK" "check"
 	event_spawn_feeder "${APP_NAME}:cmd"  _fob_feeder_cmd  "$FOB_CMD_FIFO"
 	_start_cfg_feeder
-	event_spawn_feeder "${APP_NAME}:ctrl" _fob_feeder_ctrl "$CTRL_PORT"
-	power_watch_start  "$EVENT_MUX_WFD" "${APP_NAME}:power" "Turn off control surface LEDs before sleep"
+
+	local _fp1_port="FaderPort"
+	if [[ -n "${CFG_SURFACES[fp1]:-}" ]]; then
+		IFS='|' read -r _ _ _fp1_port _ <<< "${CFG_SURFACES[fp1]}"
+	fi
+	event_spawn_feeder "${APP_NAME}:ctrl" _fob_feeder_ctrl "$_fp1_port"
 
 # Feeders (just above) block in kernel with 0% CPU until an event (MIDI, OSC, CTRL etc)
 # arrives or USB unplugs etc.
@@ -1097,12 +1112,12 @@ main() {
 			POWER)
 				if [[ "$payload" == "SUSPEND" ]]; then
 					msg_info "System suspending:" "turning off control surface LEDs"
-					ctrl_fp_suspend "fp1"
+					ctrl_surface_suspend "fp1"
 					power_suspend_ack
 				elif [[ "$payload" == "RESUME" ]]; then
 					msg_info "System resumed:" "waking control surfaces"
 					sleep 0.6
-					if ctrl_fp_resume "fp1"; then
+					if ctrl_surface_resume "fp1"; then
 						_fob_sync_surfaces
 					fi
 				fi

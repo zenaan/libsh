@@ -2,6 +2,8 @@
 # SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
+# @file tests/test_audio-osc-bridge.bash
+
 set -euo pipefail
 
 # Locate project root relative to this test script

@@ -846,10 +846,12 @@ main() {
 			local _sub="${1:-}" _dev="${2:-fp1}"
 			[[ "$_sub" == "reset" ]] || msg_fatal "Usage:" "$APP_NAME surface reset [dev_id]"
 			_zudio_ensure_cfg
-			libsh source audio/ctrl/faderport_v1
-			ctrl_fp_bind_port "$_dev" "${CFG_FLAT[surfaces.${_dev}.alsa_name]:-FaderPort}"
-			ctrl_fp_init "$_dev"
-			msg_info "Surface reset complete:" "$_dev"
+			libsh source audio/ctrl/midi_surface
+			local _drv="${CFG_FLAT[surfaces.${_dev}.driver]:-faderport_v1}"
+			local _alsa="${CFG_FLAT[surfaces.${_dev}.alsa_name]:-FaderPort}"
+			ctrl_surface_bind "$_dev" "$_drv" "$_alsa"
+			ctrl_surface_init "$_dev"
+			msg_info "Surface reset complete:" "$_dev ($_drv)"
 			;;
 		host)
 			local _sub="${1:-inspect}"

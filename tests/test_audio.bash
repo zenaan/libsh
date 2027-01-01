@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
 
 # @file tests/test_audio.bash
-# @brief Unit and integration test suite for the LibSH unified audio control bridge (`fob`, `zudio`, `scale`, `surface`, `faderport_v1`, `carla_osc`, `yaml`).
+# @brief Unit and integration test suite for the LibSH unified audio control bridge (`fob`, `zudio`, `scale`, `surface`, `midi_surface`, `carla_osc`, `yaml`).
 
 set -euo pipefail
 
@@ -21,7 +21,7 @@ fi
 unset _self _tests_dir
 
 libsh source core/msg core/yaml
-libsh source audio/scale audio/audio audio/surface audio/ctrl/faderport_v1 audio/host/carla_osc
+libsh source audio/scale audio/audio audio/surface audio/ctrl/midi_surface audio/host/carla_osc
 
 test_parse_args "$@"
 
@@ -153,7 +153,7 @@ EOF
 }
 
 # ---------------------------------------------------------------------------
-# Test 3. FaderPort V1 Multi-Instance Driver & Hardware Quirks
+# Test 3. Declarative MIDI Surface Driver Engine & FaderPort V1 Quirks
 # ---------------------------------------------------------------------------
 test_faderport_driver() {
 	local -a _sent_midi=()
@@ -168,65 +168,65 @@ test_faderport_driver() {
 		_ctrl_events+=("$1|$2|$3|$4")
 	}
 
-	ctrl_fp_bind_port "fp1" "MockFP1"
-	ctrl_fp_bind_port "fp2" "MockFP2"
-	ctrl_fp_init "fp1"
-	ctrl_fp_init "fp2"
+	ctrl_surface_bind "fp1" "faderport_v1" "MockFP1"
+	ctrl_surface_bind "fp2" "faderport_v1" "MockFP2"
+	ctrl_surface_init "fp1"
+	ctrl_surface_init "fp2"
 
 	# Fader movement ignored when untouched
-	ctrl_fp_parse "fp1" "24:0 Control change 0, controller 0, value 4"
-	ctrl_fp_parse "fp1" "24:0 Control change 0, controller 32, value 0"
+	ctrl_surface_parse "fp1" "24:0 Control change 0, controller 0, value 4"
+	ctrl_surface_parse "fp1" "24:0 Control change 0, controller 32, value 0"
 	assert_eq "3a. fp1: fader movement ignored while untouched" "0" "${#_ctrl_events[@]}"
 
 	# Touch gate + 10-bit fader on fp1 does not leak into fp2
-	ctrl_fp_parse "fp1" "24:0 Polyphonic aftertouch 0, note 127, value 1"
-	ctrl_fp_parse "fp1" "24:0 Control change 0, controller 0, value 62"
-	ctrl_fp_parse "fp1" "24:0 Control change 0, controller 32, value 64"
+	ctrl_surface_parse "fp1" "24:0 Polyphonic aftertouch 0, note 127, value 1"
+	ctrl_surface_parse "fp1" "24:0 Control change 0, controller 0, value 62"
+	ctrl_surface_parse "fp1" "24:0 Control change 0, controller 32, value 64"
 	assert_eq "3b. fp1: touch gate on emitted" "fp1|fader_touch|gate|1" "${_ctrl_events[0]}"
 	assert_eq "3c. fp1: 10-bit center (500) normalized to 500000" "fp1|fader|abs|500000" "${_ctrl_events[1]}"
-	assert_eq "3d. fp2: state remains isolated from fp1" "0" "${_fp_touched[fp2]}"
+	assert_eq "3d. fp2: state remains isolated from fp1" "0" "${_ms_touched[fp2]}"
 
 	# Bank-reversed LED note (note 22 -> bank 16 + (7 - 6) = 17 -> 0x11)
 	_sent_midi=()
-	ctrl_fp_feedback "fp1" "btn_output" 1000000
+	ctrl_surface_feedback "fp1" "btn_output" 1000000
 	assert_eq "3e. fp1: btn_output LED maps to reversed note 0x11" "MockFP1|A0 11 01" "${_sent_midi[0]}"
 
 	# Duplicate LED write suppressed
-	ctrl_fp_feedback "fp1" "btn_output" 1000000
+	ctrl_surface_feedback "fp1" "btn_output" 1000000
 	assert_eq "3f. fp1: duplicate LED write suppressed" "1" "${#_sent_midi[@]}"
 
 	# Two-pulse motor fader jump quirk when delta > 500000
-	ctrl_fp_parse "fp1" "24:0 Polyphonic aftertouch 0, note 127, value 0"
-	_fp_last_norm["fp1"]=0
+	ctrl_surface_parse "fp1" "24:0 Polyphonic aftertouch 0, note 127, value 0"
+	_ms_last_norm["fp1"]=0
 	_sent_midi=()
-	ctrl_fp_feedback "fp1" "fader" 1000000
+	ctrl_surface_feedback "fp1" "fader" 1000000
 	assert_eq "3g. fp1: large jump emits midpoint + target two-pulse drive" "MockFP1|B0 00 03 B0 20 74 B0 00 07 B0 20 68" "${_sent_midi[0]}"
 
 	# Simulated system suspend & resume
-	_fp_touched["fp1"]=1
+	_ms_touched["fp1"]=1
 	_sent_midi=()
-	ctrl_fp_suspend "fp1"
-	assert_eq "3h. fp1: suspend clears touched latch" "0" "${_fp_touched[fp1]}"
-	assert_eq "3i. fp1: suspend resets LED cache" "0" "${_fp_led_cache[fp1:22]}"
+	ctrl_surface_suspend "fp1"
+	assert_eq "3h. fp1: suspend clears touched latch" "0" "${_ms_touched[fp1]}"
+	assert_eq "3i. fp1: suspend resets LED cache" "0" "${_ms_led_cache[fp1:22]}"
 	assert_eq "3j. fp1: suspend sends 24-LED off sequence" "1" "$(( ${#_sent_midi[@]} == 1 ))"
 
 	# Resume when device was unplugged during sleep (mock aseqdump returning empty)
 	aseqdump() { return 0; }
 	_sent_midi=()
-	ctrl_fp_resume "fp1" >/dev/null 2>&1
+	ctrl_surface_resume "fp1" >/dev/null 2>&1
 	assert_eq "3k. fp1: resume skips init when port unplugged" "0" "${#_sent_midi[@]}"
 
 	# Resume when device is still attached (mock aseqdump listing MockFP1)
 	aseqdump() { printf ' 24:0    MockFP1                 MockFP1 MIDI 1\n'; }
 	_sent_midi=()
-	ctrl_fp_resume "fp1"
+	ctrl_surface_resume "fp1"
 	local _got_wake=0
 	[[ "${_sent_midi[0]:-}" == "MockFP1|"* && "${_sent_midi[0]:-}" == *"F0 00 01 06 02 01 01 F7"* ]] && _got_wake=1
-	assert_eq "3l fp1: resume re-initializes Native Mode when attached" "1" "$_got_wake"
+	assert_eq "3l. fp1: resume re-initializes Native Mode when attached" "1" "$_got_wake"
 
 	# LEDs can re-light cleanly after resume without cache suppression
 	_sent_midi=()
-	ctrl_fp_feedback "fp1" "btn_output" 1000000
+	ctrl_surface_feedback "fp1" "btn_output" 1000000
 	assert_eq "3m. fp1: LEDs re-light cleanly after resume" "MockFP1|A0 11 01" "${_sent_midi[0]}"
 	unset -f aseqdump
 }

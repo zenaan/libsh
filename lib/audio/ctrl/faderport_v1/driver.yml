@@ -1,0 +1,100 @@
+# SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
+# SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
+
+schema_version: 1
+model: faderport_v1
+protocol: midi_seq
+
+transport:
+  default_port: "FaderPort"
+  usb_vid_pid: "194f:0201"
+  pipewire_keepalive:
+    enabled: true
+    capture_port: "Midi-Bridge:Midi Through Port-0 (capture)"
+    playback_match: "(playback)"
+
+lifecycle:
+  # Cold USB power-up handshake: Native Mode wake-up + clear all 24 LEDs
+  init_hex: >-
+    91 00 64 F0 00 01 06 02 01 01 F7
+    A0 00 00 A0 01 00 A0 02 00 A0 03 00 A0 04 00 A0 05 00 A0 06 00 A0 07 00
+    A0 08 00 A0 09 00 A0 0A 00 A0 0B 00 A0 0C 00 A0 0D 00 A0 0E 00 A0 0F 00
+    A0 10 00 A0 11 00 A0 12 00 A0 13 00 A0 14 00 A0 15 00 A0 16 00 A0 17 00
+  # Lacks dedicated SysEx sleep command; blank all 24 LEDs synchronously before sleep
+  suspend_hex: >-
+    A0 00 00 A0 01 00 A0 02 00 A0 03 00 A0 04 00 A0 05 00 A0 06 00 A0 07 00
+    A0 08 00 A0 09 00 A0 0A 00 A0 0B 00 A0 0C 00 A0 0D 00 A0 0E 00 A0 0F 00
+    A0 10 00 A0 11 00 A0 12 00 A0 13 00 A0 14 00 A0 15 00 A0 16 00 A0 17 00
+
+boot_warnings:
+  - match: { ev: Control, sub: change, arg1_in: [15, 47] }
+    message: "waiting for PipeWire USB-MIDI link (or hold Stop ~2s -> Undo to reset HUI boot mode)"
+
+inputs:
+  # 1. Capacitive touch on fader cap (Polyphonic aftertouch note 127, or fallback Note 104)
+  - ctrl: fader_touch
+    kind: gate
+    rules:
+      - { ev: Polyphonic, sub: aftertouch, arg1: 127 }
+      - { ev: Note, sub_in: [on, off], arg1: 104 }
+
+  # 2. 10-bit motorized fader (emitted only while fader_touch == 1; normalized to 0..1000000)
+  - ctrl: fader
+    kind: abs
+    require_touch: fader_touch
+    encoding: midi_10bit_cc_pair
+    msb_cc: 0
+    lsb_cc: 32
+    max_raw: 1000
+
+  # 3. Rotary pan encoder (Pitch bend -> -1 left / +1 right)
+  - ctrl: pan_encoder
+    kind: rel
+    encoding: pitch_bend_step
+    invert: true
+
+  # 4. Physical buttons (raw note number -> semantic control ID)
+  - kind: btn
+    encoding: note_or_poly_at
+    notes:
+      0: btn_user
+      1: btn_punch
+      2: btn_shift
+      3: btn_rew
+      4: btn_ffwd
+      5: btn_stop
+      6: btn_play
+      7: btn_rec
+      8: btn_touch
+      9: btn_write
+      10: btn_read
+      11: btn_mix
+      12: btn_proj
+      13: btn_trns
+      14: btn_undo
+      15: btn_loop
+      16: btn_arm
+      17: btn_solo
+      18: btn_mute
+      19: btn_prev
+      20: btn_bank
+      21: btn_next
+      22: btn_output
+      23: btn_off
+
+feedback:
+  fader:
+    encoding: midi_10bit_cc_pair
+    channel: 0
+    msb_cc: 0
+    lsb_cc: 32
+    max_raw: 1000
+    skip_when_touched: fader_touch
+    # FaderPort Classic V1 motor timeout quirk: jumps > 50% travel stop short without midpoint pulse
+    two_pulse_threshold: 500000
+
+  leds:
+    status_hex: "A0"
+    # FaderPort Classic V1 reverses bit order within each 8-LED bank
+    bank_bit_reverse: 8
+    note_range: [0, 23]
