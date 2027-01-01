@@ -540,8 +540,13 @@ fob_exec_binding() {
 		return 0
 	fi
 
-	[[ -n "$param" ]] || return 0
-	local cur="${STATE[$param]:-0}"
+	case "$event_kind" in
+		layer_shift_down|layer_shift_up|layer_changed|layer_select_pick) ;;
+		*) [[ -n "$param" ]] || return 0 ;;
+	esac
+
+	local cur=0
+	[[ -n "$param" ]] && cur="${STATE[$param]:-0}"
 
 	# Note: applying snap strictly to abs and rel controller inputs means explicit set / zudio CLI commands or host feedback can still command exact arbitrary micro-units without being overridden, while physical faders and knobs snap cleanly with hysteresis.
 	case "$event_kind" in
@@ -631,26 +636,35 @@ fob_exec_binding() {
 			_fob_flush_state
 			;;
 		layer_shift_down)
+			if [[ "${_surf_layer[$dev_id]:-0}" == "0" ]]; then
+				_surf_layer_temp["$dev_id"]=1
+			else
+				_surf_layer_temp["$dev_id"]=0
+			fi
 			[[ -n "$tlayer" ]] && _surf_layer["$dev_id"]="$tlayer"
-			ctrl_surface_feedback "$dev_id" "$ctrl_id" 1000000
+			_fob_sync_surfaces
 			return 0
 			;;
 		layer_shift_up)
 			local _held_ms="$val"
 			if (( _held_ms >= 350 )); then
-				# Momentary hold release -> return to layer 0
+				# Momentary hold or combo release -> return to layer 0
 				_surf_layer["$dev_id"]=0
-				ctrl_surface_feedback "$dev_id" "$ctrl_id" 0
 			else
-				# Short click -> toggle target layer
-				if [[ "${_surf_layer[$dev_id]:-0}" == "0" && -n "$tlayer" ]]; then
+				# Short click -> keep target layer latched if entered from 0, else toggle back to 0
+				if (( ${_surf_layer_temp[$dev_id]:-0} == 1 )) && [[ -n "$tlayer" ]]; then
 					_surf_layer["$dev_id"]="$tlayer"
-					ctrl_surface_feedback "$dev_id" "$ctrl_id" 1000000
 				else
 					_surf_layer["$dev_id"]=0
-					ctrl_surface_feedback "$dev_id" "$ctrl_id" 0
 				fi
 			fi
+			_surf_layer_temp["$dev_id"]=0
+			_fob_sync_surfaces
+			return 0
+			;;
+		layer_changed)
+			_surf_layer_temp["$dev_id"]=0
+			_fob_sync_surfaces
 			return 0
 			;;
 	esac
@@ -976,6 +990,7 @@ _fob_sync_surfaces() {
 	ctrl_surface_feedback "fp1" "btn_solo" "$(( ${STATE[master.pan]:-500000} == 500000 ? 1000000 : 0 ))"
 	ctrl_surface_feedback "fp1" "btn_punch" "${STATE[fx.comp1]:-1000000}"
 	ctrl_surface_feedback "fp1" "btn_output" "$(( _cur_abx == _def_abx ? 1000000 : 0 ))"
+	ctrl_surface_feedback "fp1" "btn_shift" "$(( ${_surf_layer[fp1]:-0} > 0 ? 1000000 : 0 ))"
 }
 
 # Pull live parameter values from a running Carla OSC server into canonical STATE

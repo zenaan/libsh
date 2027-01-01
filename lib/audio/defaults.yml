@@ -138,5 +138,6 @@ bindings:
   - { surface: fp1, layer: 0, control: btn_stop,    param: media.stop,       mode: trigger }
   - { surface: fp1, layer: 0, control: btn_prev,    param: media.prev,       mode: trigger }
   - { surface: fp1, layer: 0, control: btn_next,    param: media.next,       mode: trigger }
-  - { surface: fp1,           control: btn_shift,   mode: layer_shift, target_layer: 1 }
+  - { surface: fp1,           control: btn_shift,   mode: layer_shift, target_layer: 1, led: momentary }
+  - { surface: fp1, layer: 1, control: btn_output,  mode: toggle, action: "shadow_cycle master.vol" }
   - { surface: fp1, combo: [btn_shift, btn_output], action: "shadow_cycle master.vol" }

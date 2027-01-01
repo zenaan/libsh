@@ -219,7 +219,7 @@ surface_on_event() {
 				fi
 				;;
 			layer_shift)
-				_surf_arm_timer "$_dev" "$_ctrl" 1500 "layer_reset"
+				_surf_layer_temp["$_dev"]=1
 				fob_exec_binding "$_dev" "$_layer" "$_ctrl" "layer_shift_down" "1"
 				;;
 			layer_select)
@@ -239,7 +239,7 @@ surface_on_event() {
 		_surf_timer_seq["$_key"]=$(( ${_surf_timer_seq[$_key]:-0} + 1 ))
 
 		case "$_mode" in
-			off)
+			off|toggle|cycle|set|trigger)
 				return 0
 				;;
 			momentary)
@@ -258,9 +258,11 @@ surface_on_event() {
 			ramped)
 				fob_exec_binding "$_dev" "$_layer" "$_ctrl" "ramped_release" "0"
 				;;
-				layer_shift)
+			layer_shift)
 				if (( _was_fired == 0 )); then
 					fob_exec_binding "$_dev" "$_layer" "$_ctrl" "layer_shift_up" "$_held_ms"
+				else
+					fob_exec_binding "$_dev" "$_layer" "$_ctrl" "layer_shift_up" "999999"
 				fi
 				;;
 			layer_select)
