@@ -419,7 +419,7 @@ test_audio_param_dispatch() {
 
 	# 3. Enum domain (routing.abx: 0..4)
 	audio_parse_param_norm norm "routing.abx" "2"
-	assert_eq "7g. param_parse: routing.abx 2 -> 500000" "500000" "$norm"
+	assert_eq "7g. param_parse: routing.abx 2 -> 400000" "400000" "$norm"
 
 	rc=0
 	audio_parse_param_norm norm "no.such.param" "1" >/dev/null 2>&1 || rc=$?

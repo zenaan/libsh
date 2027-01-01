@@ -186,7 +186,7 @@ _zudio_describe_units() {
 
 	if [[ "$_cmd" == "all" || "$_cmd" == "channel" ]]; then
 		local _pmin="${CFG_FLAT[params.routing.abx.min]:-0}"
-		local _pmax="${CFG_FLAT[params.routing.abx.max]:-4}"
+		local _pmax="${CFG_FLAT[params.routing.abx.max]:-5}"
 		local _norm="${STATE[routing.abx]:-500000}"
 		local _idx=0 _cc=0
 		scale_from_norm _idx enum_range "$_pmin" "$_pmax" "$_norm" || _idx=0
@@ -304,6 +304,7 @@ _zudio_ensure_cfg() {
 _zudio_load_state() {
 	declare -gA STATE=()
 	declare -gA ACTIVE_SHADOW=()
+	#declare -gA SHADOW_STATE=()
 	if [[ -r "$FOB_STATE_FILE" ]]; then
 		# shellcheck source=/dev/null
 		. "$FOB_STATE_FILE"
@@ -620,7 +621,7 @@ _zudio_inspect_or_send() {
 			;;
 		channel)
 			local _pmin="${CFG_FLAT[params.routing.abx.min]:-0}"
-			local _pmax="${CFG_FLAT[params.routing.abx.max]:-4}"
+			local _pmax="${CFG_FLAT[params.routing.abx.max]:-5}"
 			local _pset="${CFG_FLAT[params.routing.abx.values]:-1,2}"
 			if (( $# == 0 )); then
 				local _uout=""

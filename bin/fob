@@ -352,7 +352,7 @@ _fob_apply_param() {
 			if [[ "$_pdom" == "enum_range" || "$_pdom" == "enum_set" ]]; then
 				local _pmin="${CFG_FLAT[params.${_param}.min]:-0}"
 				local _pmax="${CFG_FLAT[params.${_param}.max]:-4}"
-				scale_from_norm _cc_val midi_7bit_enum "$_pmin" "$_pmax" "$_norm" || return 0
+				scale_from_norm _cc_val midi_7bit "$_pmin" "$_pmax" "$_norm" || return 0
 			elif [[ "${_inv:-0}" == "1" ]]; then
 				scale_from_norm _cc_val midi_7bit 0 127 "$(( 1000000 - _norm ))" || return 0
 			else
@@ -913,6 +913,7 @@ _start_cfg_feeder() {
 # Outbound worker transport hooks registered with lib/audio/audio.bash
 _fob_out_midi_send() {
 	local _port="$1" _hex="$2"
+	(( ${DEBUG:-0} > 0 )) && msg_debug "[FOB -> MIDI]" "port='$_port' hex='$_hex'"
 	if [[ "${AUDIO_SYNC_MIDI:-0}" != "1" && -n "${out_wfd:-}" ]]; then
 		{ printf 'MIDI\t%s\t%s\n' "$_port" "$_hex" >&"$out_wfd"; } 2>/dev/null && return 0
 	fi
@@ -967,7 +968,7 @@ _fob_sync_surfaces() {
 	local _cur_abx=0
 	scale_from_norm _cur_abx enum_range \
 		"${CFG_FLAT[params.routing.abx.min]:-0}" \
-		"${CFG_FLAT[params.routing.abx.max]:-4}" \
+		"${CFG_FLAT[params.routing.abx.max]:-5}" \
 		"${STATE[routing.abx]:-0}" || _cur_abx=0
 
 	ctrl_surface_feedback "fp1" "fader" "${STATE[master.vol]:-784000}"
