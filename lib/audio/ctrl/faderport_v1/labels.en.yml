@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: 2026 Zenaan Harkness <queries@freedbms.net>
+# SPDX-License-Identifier: GPL-3.0-or-later OR LGPL-3.0-or-later OR MIT
+
+surface_labels:
+  faderport_v1:
+    0: "Transport User (Next)"
+    1: "Transport Punch (Prev)"
+    2: "Transport Shift"
+    3: "RTZ Start Rewind (<<)"
+    4: "RTZ End Fast Fwd (>>)"
+    5: "RTZ Stop ([])"
+    6: "Play (>)"
+    7: "Record (O)"
+    8: "Fader Mode Touch"
+    9: "Fader Mode Write"
+    10: "Fader Mode Read"
+    11: "Window View Mix"
+    12: "Window View Proj"
+    13: "Window View Trns"
+    14: "Window View Undo(Redo)"
+    15: "Transport Loop (Mark)"
+    16: "Rec"
+    17: "Solo"
+    18: "Mute"
+    19: "Channel Select <"
+    20: "Channel Select Bank"
+    21: "Channel Select >"
+    22: "Channel Select Output"
+    23: "Fader Mode Off"
+    127: "Fader tap"
+    150: "Rotary right"
+    151: "Rotary left"
+    200: "Volume"
