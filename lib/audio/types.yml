@@ -12,7 +12,7 @@ types:
 
   range:
     _description: "Continuous numeric range mapped across a curve"
-    fields: [min, max, default, unit, curve, step]
+    fields: [min, max, default, unit, curve, step, snap_points]
 
   enum_range:
     _description: "Continuous integer set defined by inclusive min..max bounds"
@@ -122,3 +122,17 @@ button_modes:
     _description: "Click arms layer picker; next allowed button event selects layer; long-press resets to layer 0"
     default_reset_ms: 1500
     led: layer_active
+
+snap_modes:
+  _description: "Detent snap evaluators with Schmitt-trigger anti-jitter hysteresis"
+
+  none:
+    _description: "No snap-to detent behavior"
+
+  micro_abs:
+    _description: "Snap to target when abs(val - target) <= enter_radius micro-units; unlatch beyond exit_radius"
+    fields: [target, mode, enter_radius, exit_radius]
+
+  pct:
+    _description: "Snap to target when within enter_radius percent of the [0..1000000] span; unlatch beyond exit_radius percent"
+    fields: [target, mode, enter_radius, exit_radius]

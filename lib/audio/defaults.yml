@@ -78,11 +78,17 @@ params:
     _description: "Primary output level (cycles live between Carla host volume and SBC trim)"
     shadows: [host_vol, sbc_trim]
     default: host_vol
+    snap_points:
+      # Notice why exit_radius > enter_radius: for master.vol, 10000 micro-units is ~1% travel to enter unity gain, and 18000 is ~1.8% to break out:
+      - { target: 784000, mode: micro_abs, enter_radius: 10000, exit_radius: 18000 }
 
   master.pan:
     _description: "Stereo balance / pan control"
     shadow: sbc_pan
     default: 500000
+    snap_points:
+      # 15000 is slightly smaller than one rotary step 15625, so rotating one click off center breaks cleanly out of the well without LED chatter:
+      - { target: 500000, mode: micro_abs, enter_radius: 15000, exit_radius: 25000 }
 
   master.mute:
     _description: "PipeWire default sink mute"

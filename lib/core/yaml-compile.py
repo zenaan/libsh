@@ -162,7 +162,7 @@ def _collect_schema_keys(base_cfg):
     }
 
     types_sec = base_cfg.get("types") or {}
-    param_keys = {"domain", "shadow", "shadows", "active_shadow", "default"}
+    param_keys = {"domain", "shadow", "shadows", "active_shadow", "default", "snap_points"}
     for ddef in (types_sec.get("domains") or {}).values():
         if isinstance(ddef, dict):
             param_keys.update(str(f) for f in (ddef.get("fields") or []))
@@ -245,6 +245,9 @@ def validate_fob_schema(cfg, schema_keys=None, base_cfg=None):
         | {k for k in (cfg.get("binding_modes") or {}).keys() if not str(k).startswith("_")}
         | {"direct", "hold", "step", "set", "cycle", "trigger"}
     )
+    valid_snap_modes = {
+     k for k in (cfg.get("snap_modes") or {}).keys() if not str(k).startswith("_")
+ } | {"none", "micro_abs", "pct"}
 
     surfaces = cfg.get("surfaces") or {}
     params = cfg.get("params") or {}
@@ -287,6 +290,22 @@ def validate_fob_schema(cfg, schema_keys=None, base_cfg=None):
             if curve and curve not in valid_curves:
                 errors.append(f"params.{pname} ({s_key}): unknown curve '{curve}'")
 
+        for sidx, sp in enumerate(pdef.get("snap_points") or []):
+         if not isinstance(sp, dict):
+             errors.append(f"params.{pname}.snap_points[{sidx}]: must be a mapping")
+             continue
+         smode = sp.get("mode", "micro_abs")
+         if smode not in valid_snap_modes:
+             errors.append(f"params.{pname}.snap_points[{sidx}]: unknown snap mode '{smode}'")
+         if "target" not in sp:
+             errors.append(f"params.{pname}.snap_points[{sidx}]: missing 'target'")
+         enter_r = sp.get("enter_radius", 0)
+         exit_r = sp.get("exit_radius", enter_r)
+         if exit_r < enter_r:
+             errors.append(
+                 f"params.{pname}.snap_points[{sidx}]: exit_radius ({exit_r}) must be >= enter_radius ({enter_r})"
+             )
+
     for idx, bind in enumerate(cfg.get("bindings") or []):
         if not isinstance(bind, dict):
             errors.append(f"bindings[{idx}]: must be a mapping")
@@ -328,6 +347,7 @@ def emit_bash(cfg, prefix="CFG"):
         f"declare -gA {prefix}_SHADOW_BY_PARAM=()",
         f"declare -gA {prefix}_SHADOW_BY_HOST=()",
         f"declare -ga {prefix}_BINDINGS=()",
+        f"declare -gA {prefix}_SNAP_POINTS=()",
         "",
     ]
 
@@ -384,6 +404,26 @@ def emit_bash(cfg, prefix="CFG"):
                 lines.append(f"{prefix}_SHADOW_BY_PARAM[{bash_quote(pid)}]={bash_quote(sval)}")
             host_key = f"{sdef.get('host', '')}:{sdef.get('plugin', '')}:{sdef.get('target', '')}"
             lines.append(f"{prefix}_SHADOW_BY_HOST[{bash_quote(host_key)}]={bash_quote(f'{pid}:{sname}')}")
+
+            snap_entries = []
+            for sp in pdef.get("snap_points") or []:
+                if not isinstance(sp, dict):
+                    continue
+                smode = str(sp.get("mode", "micro_abs"))
+                if smode == "none":
+                    continue
+                target = int(sp.get("target", 0))
+                raw_enter = float(sp.get("enter_radius", 0))
+                raw_exit = float(sp.get("exit_radius", raw_enter))
+                if smode == "pct":
+                    enter_u = int(round(raw_enter * 10000.0))
+                    exit_u = int(round(raw_exit * 10000.0))
+                else:
+                    enter_u = int(round(raw_enter))
+                    exit_u = int(round(raw_exit))
+                snap_entries.append(f"{target}|{enter_u}|{exit_u}")
+            if snap_entries:
+                lines.append(f"{prefix}_SNAP_POINTS[{bash_quote(pid)}]={bash_quote(';'.join(snap_entries))}")
 
     for bind in cfg.get("bindings") or []:
         if not isinstance(bind, dict):

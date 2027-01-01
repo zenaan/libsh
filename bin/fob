@@ -118,6 +118,7 @@ out_worker_pid=""
 
 declare -gA STATE=()
 declare -gA ACTIVE_SHADOW=()
+declare -gA _snap_latched=()
 declare -gA _param_holds=()
 _state_dirty=0
 
@@ -243,6 +244,45 @@ _fob_shadow_cycle() {
 
 	# Immediately push current canonical STATE[$_param] to the newly active shadow target
 	_fob_apply_param "$_param" "${STATE[$_param]:-0}" "from_shadow_cycle"
+}
+
+# Evaluate declarative snap-to detents with Schmitt-trigger hysteresis (enter_radius / exit_radius)
+_fob_apply_snap() {
+	local -n _fob_apply_snap_out="$1"
+	local _param="$2" _val="$3"
+	local _spec="${CFG_SNAP_POINTS[$_param]:-}"
+	if [[ -z "$_spec" ]]; then
+		_fob_apply_snap_out="$_val"
+		return 0
+	fi
+
+	local _latched="${_snap_latched[$_param]:-}"
+	local _entry="" _targ=0 _enter=0 _exit=0 _diff=0 _rad=0
+	local -a _points=()
+	IFS=';' read -ra _points <<< "$_spec"
+
+	for _entry in "${_points[@]}"; do
+		IFS='|' read -r _targ _enter _exit <<< "$_entry"
+		_diff=$(( _val - _targ ))
+		(( _diff < 0 )) && _diff=$(( -_diff ))
+
+		# Use wider exit_radius while latched to this detent; otherwise enter_radius
+		if [[ "$_latched" == "$_targ" ]]; then
+			_rad="$_exit"
+		else
+			_rad="$_enter"
+		fi
+
+		if (( _diff <= _rad )); then
+			_snap_latched["$_param"]="$_targ"
+			_fob_apply_snap_out="$_targ"
+			return 0
+		fi
+	done
+
+	unset '_snap_latched[$_param]'
+	_fob_apply_snap_out="$_val"
+	return 0
 }
 
 # Push canonical normalized STATE[$param] (0..1000000) to host target, surfaces, and runtime state
@@ -461,6 +501,7 @@ fob_exec_binding() {
 	[[ -n "$param" ]] || return 0
 	local cur="${STATE[$param]:-0}"
 
+	# Note: applying snap strictly to abs and rel controller inputs means explicit set / zudio CLI commands or host feedback can still command exact arbitrary micro-units without being overridden, while physical faders and knobs snap cleanly with hysteresis.
 	case "$event_kind" in
 		gate)
 			if (( val == 1 )); then
@@ -475,7 +516,9 @@ fob_exec_binding() {
 			fi
 			;;
 		abs)
-			_fob_apply_param "$param" "$val" "from_ctrl"
+			local _snapped="$val"
+			_fob_apply_snap _snapped "$param" "$val"
+			_fob_apply_param "$param" "$_snapped" "from_ctrl"
 			_state_dirty=1
 			if [[ "${CFG_SETTINGS[state_flush]:-discrete}" == "always" ]] || (( ${_param_holds[$param]:-0} == 0 )); then
 				_fob_flush_state
@@ -486,6 +529,7 @@ fob_exec_binding() {
 			local next=$(( cur + delta ))
 			(( next < 0 )) && next=0
 			(( next > 1000000 )) && next=1000000
+			_fob_apply_snap next "$param" "$next"
 			_fob_apply_param "$param" "$next" "from_ctrl"
 			_state_dirty=1
 			_fob_flush_state
@@ -786,7 +830,7 @@ _fob_feeder_ctrl() {
 export -f _fob_feeder_tick _fob_feeder_cmd _fob_feeder_cfg _fob_feeder_ctrl
 
 # fob power (suspend/resume) feeder:
-export -f _fob_resolve_cfg_files
+export -f _fob_resolve_cfg_files yaml_compile yaml_lint
 export FOB_COMPILED_CFG LIBSH_HOME LIBSH_PATH
 
 # Run inotifywait -m (persistent monitor mode) on the resolved real paths of
