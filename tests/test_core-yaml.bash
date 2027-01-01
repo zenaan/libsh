@@ -32,9 +32,9 @@ printf 'Running core/yaml unit test suite...\n'
 # Test 1: Validate real repository etc/*.yml specs end-to-end
 # ---------------------------------------------------------------------------
 if yaml_lint \
-	"$PROJECT_ROOT/etc/fob-types.yml" \
-	"$PROJECT_ROOT/etc/fob-defaults.yml" \
-	"$PROJECT_ROOT/etc/fob-config-example.yml"; then
+	"$PROJECT_ROOT/lib/audio/types.yml" \
+	"$PROJECT_ROOT/lib/audio/defaults.yml" \
+	"$PROJECT_ROOT/etc/audio-example-config.yml"; then
 	assert_eq "1. Repo etc/*.yml passes yaml_lint" "0" "0"
 else
 	assert_eq "1. Repo etc/*.yml passes yaml_lint" "0" "1"

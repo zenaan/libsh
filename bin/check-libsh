@@ -865,7 +865,7 @@ main() {
 			fi
 			if [[ -r "$check_root/lib/core/yaml-compile.py" ]]; then
 				job_names+=("yaml-lint")
-				job_cmds+=("python3 $(printf '%q' "$check_root/lib/core/yaml-compile.py") --lint $(printf '%q' "$check_root/etc/fob-types.yml") $(printf '%q' "$check_root/etc/fob-defaults.yml") $(printf '%q' "$check_root/etc/fob-config-example.yml")")
+				job_cmds+=("python3 $(printf '%q' "$check_root/lib/core/yaml-compile.py") --lint $(printf '%q' "$check_root/lib/audio/types.yml") $(printf '%q' "$check_root/lib/audio/defaults.yml") $(printf '%q' "$check_root/etc/audio-example-config.yml")")
 			fi
 			job_names+=("versions")
 			job_cmds+=("check_versions $(printf '%q' "$check_root") && check_tool_versions $(printf '%q' "$check_root")")

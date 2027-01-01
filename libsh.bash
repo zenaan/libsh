@@ -1403,12 +1403,12 @@ _libsh_install() {
 	fi
 
 	if (( want_core )); then
-		_inst_file 0644 "${LIBSH_HOME}/libsh.bash" "${share_dir}/libsh.bash"       || return
-		_inst_file 0755 "${LIBSH_HOME}/bin/libsh-env" "${bin_dir}/libsh-env"       || return
-		_inst_tree 0644 "${LIBSH_HOME}/lib"      "${share_dir}/lib"                || return
-		_inst_tree 0644 "${LIBSH_HOME}/LICENSES" "${share_dir}/LICENSES"           || return
-		_inst_tree 0644 "${LIBSH_HOME}/docs"     "${share_dir}/docs"               || return
-		_inst_tree 0644 "${LIBSH_HOME}/etc/templates" "${share_dir}/etc/templates" || return
+		_inst_file 0644 "${LIBSH_HOME}/libsh.bash"     "${share_dir}/libsh.bash"     || return
+		_inst_file 0755 "${LIBSH_HOME}/bin/libsh-env"  "${bin_dir}/libsh-env"        || return
+		_inst_tree 0644 "${LIBSH_HOME}/lib"            "${share_dir}/lib"            || return
+		_inst_tree 0644 "${LIBSH_HOME}/LICENSES"       "${share_dir}/LICENSES"       || return
+		_inst_tree 0644 "${LIBSH_HOME}/docs"           "${share_dir}/docs"           || return
+		_inst_tree 0644 "${LIBSH_HOME}/etc/templates"  "${share_dir}/etc/templates"  || return
 		if [[ -r "${LIBSH_HOME}/etc/libsh.bash-completions" ]]; then
 			_inst_file 0644 "${LIBSH_HOME}/etc/libsh.bash-completions" "${share_dir}/etc/libsh.bash-completions" || return
 		fi
@@ -1429,6 +1429,10 @@ _libsh_install() {
 
 	if (( want_fob )); then
 		_inst_file 0755 "${LIBSH_HOME}/bin/fob" "${bin_dir}/fob" || return
+	fi
+
+	if (( want_zudio || want_fob )); then
+		_inst_file 0644 "${LIBSH_HOME}/etc/audio-example-config.yml" "${share_dir}/etc/audio-example-config.yml" || return
 	fi
 
 	if (( dry_run )); then

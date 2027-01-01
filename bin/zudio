@@ -284,8 +284,8 @@ _zudio_convert_to_cc() {
 _zudio_resolve_cfg_files() {
 	local -n _audio_zudio_resolve_cfg_files_out="$1"
 	local _types="" _defaults="" _user_cfg="${XDG_CONFIG_HOME:-$HOME/.config}/fob/config.yml"
-	_types="$(libsh locate ../etc/fob-types.yml 2>/dev/null || printf '%s' "$LIBSH_HOME/etc/fob-types.yml")"
-	_defaults="$(libsh locate ../etc/fob-defaults.yml 2>/dev/null || printf '%s' "$LIBSH_HOME/etc/fob-defaults.yml")"
+	_types="$(libsh locate audio/types.yml 2>/dev/null || printf '%s' "$LIBSH_HOME/lib/audio/types.yml")"
+	_defaults="$(libsh locate audio/defaults.yml 2>/dev/null || printf '%s' "$LIBSH_HOME/lib/audio/defaults.yml")"
 	_audio_zudio_resolve_cfg_files_out=("$_types" "$_defaults")
 	if [[ -r "$_user_cfg" ]]; then
 		_audio_zudio_resolve_cfg_files_out+=("$_user_cfg")

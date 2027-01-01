@@ -3,7 +3,7 @@
 #
 # Layer 2: User Overrides (`~/.config/fob/config.yml`).
 # Only specify keys you want to add or override; everything else is inherited
-# automatically from `etc/fob-types.yml` and `etc/fob-defaults.yml` (run `zudio tree`
+# automatically from `lib/audio/types.yml` and `lib/audio/defaults.yml` (run `zudio tree`
 # or `zudio dump` to inspect the full merged configuration).
 
 schema_version: 1

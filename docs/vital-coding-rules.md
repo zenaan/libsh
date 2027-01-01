@@ -38,7 +38,7 @@ A concise reference of non-negotiable conventions, Bash traps, and architectural
   * **Host Adapters (`lib/audio/host/*`):** Convert `0..1000000` to target curves (`vol.linear_carla`, `vol.db_trim`, `pan.bipolar`, `bool`, `enum_range`, `enum_set`).
 
 * **Three Storage Buckets (`STATE_DIR="${XDG_RUNTIME_DIR:-/dev/shm}/${USER}-fob"`):**
-  1. **Mapping Config (`$STATE_DIR/config.compiled.bash`):** Three-tier YAML (`etc/fob-types.yml` -> `etc/fob-defaults.yml` -> `~/.config/fob/config.yml`) compiled via `lib/core/yaml-compile.py` and atomically swapped (`mv -f`).
+  1. **Mapping Config (`$STATE_DIR/config.compiled.bash`):** Three-tier YAML (`lib/audio/types.yml` -> `lib/audio/defaults.yml` -> `~/.config/fob/config.yml`, example config in `etc/audio-example-config.yml`) compiled via `lib/core/yaml-compile.py` and atomically swapped (`mv -f`).
   2. **Logical Parameter State (`$STATE_DIR/state.env`):** Authoritative normalized values (`STATE`, `ACTIVE_SHADOW`), flushed per `state_flush` (`discrete`, `always`, `exit`).
   3. **Controller Hardware State (RAM / `ctrl.<dev_id>.env`):** Ephemeral hardware latches (`_fp_touched`, `_fp_msb`, `_fp_led_cache`, `_fp_last_norm`) keyed by surface alias (`fp1`, `fp2`).
 

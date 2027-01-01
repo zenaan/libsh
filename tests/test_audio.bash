@@ -81,9 +81,9 @@ test_scale() {
 # Test 2. Three-Tier YAML Compiler & Schema Validation (lib/core/yaml.bash)
 # ---------------------------------------------------------------------------
 test_yaml_compiler() {
-	local types="$LIBSH_HOME/etc/fob-types.yml"
-	local defaults="$LIBSH_HOME/etc/fob-defaults.yml"
-	local example="$LIBSH_HOME/etc/fob-config-example.yml"
+	local types="$LIBSH_HOME/lib/audio/types.yml"
+	local defaults="$LIBSH_HOME/lib/audio/defaults.yml"
+	local example="$LIBSH_HOME/etc/audio-example-config.yml"
 
 	local rc=0
 	yaml_lint "$types" "$defaults" "$example" || rc=$?
@@ -388,8 +388,8 @@ test_zudio_cli() {
 # Test 7. YAML Parameter Dispatch (`audio_set_param`) & `zudio` Live State Inspection
 # ---------------------------------------------------------------------------
 test_audio_param_dispatch() {
-	local types="$LIBSH_HOME/etc/fob-types.yml"
-	local defaults="$LIBSH_HOME/etc/fob-defaults.yml"
+	local types="$LIBSH_HOME/lib/audio/types.yml"
+	local defaults="$LIBSH_HOME/lib/audio/defaults.yml"
 	local compiled="$TMP_SANDBOX/dispatch.compiled.bash"
 	yaml_load "$compiled" "$types" "$defaults"
 
