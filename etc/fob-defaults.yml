@@ -5,6 +5,8 @@
 # Users override only the specific settings, targets, params, or bindings they want
 # in `${XDG_CONFIG_HOME:-$HOME/.config}/fob/config.yml` (keyed merging preserves everything else).
 
+schema_version: 1
+
 settings:
   state_flush: discrete            # discrete | always | exit
   persist_across_reboots: false

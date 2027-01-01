@@ -100,3 +100,12 @@ A concise reference of non-negotiable conventions, Bash traps, and architectural
 
 * **Step-Header Comments in Multi-Step Functions:** Whenever a function body contains more than one distinct logical step (for example: argument validation, state lookup, value scaling, hardware/OSC dispatch, and state persistence), prefix each step's code block with a concise `# <Step summary>` comment. Clear step headers make control flow scannable and make future insertions or edits unambiguous.
 * **Numbered Test Groups (`# Test 1. ...`) & Sub-Assertions (`1a.`, `1b.`):** Prefix every logical test section header in `tests/test_*.bash` with `# Test <N>. <Title>` so sections are immediately searchable, and label every assertion inside that group sequentially (`1a. ...`, `1b. ...`, `2a. ...`) so test failures pinpoint the exact section and check at a glance.
+
+---
+
+## 11. Protocol, Config & IPC Versioning (Boundary Defense-in-Depth)
+
+* **Every Protocol & Schema Carries a Version:** Every YAML schema (`types.yml`, `defaults.yml`, `driver.yml`, user `config.yml`), compiled cache (`config.compiled.bash`), runtime state file (`state.env`), and IPC/worker wire stream (`fob-bridge.py`, `$FOB_CMD_FIFO`) must declare an explicit `schema_version` / `protocol_version`.
+* **Validate at Startup & Handshake Boundaries, Not Hot Paths:**
+  * Workers emit `INIT <protocol_version>` on startup; `bin/fob` logs active config and protocol versions at startup (`msg_info` / `msg_debug`) and detects stale/incompatible `state.env` or `config.compiled.bash` versions cleanly (supporting `--clear-state` or automatic migration/reset).
+  * Hot-path functions (such as `ctrl_fp_norm_to_fader_hex`, `ctrl_fp_parse`, `scale_to_norm`) assume validated canonical integers (`0..1000000`) and stay pure arithmetic without defensive regex guards.

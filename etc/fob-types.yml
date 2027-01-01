@@ -5,6 +5,8 @@
 # Rule: Where a setting is repeated, the latter definition overrides the former.
 # Convention: Keys prefixed with '_' (e.g. '_description') are introspection metadata, not entries.
 
+schema_version: 1
+
 types:
   _description: "Value domains and reusable parameter scaling curves"
 

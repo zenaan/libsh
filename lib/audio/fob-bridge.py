@@ -31,6 +31,8 @@ signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
 
 asound = ctypes.CDLL("libasound.so.2")
 
+BRIDGE_PROTOCOL_VERSION = "1"
+
 SND_SEQ_OPEN_OUTPUT = 1
 SND_SEQ_PORT_CAP_READ = 1 << 0
 SND_SEQ_PORT_CAP_SUBS_READ = 1 << 1
@@ -352,6 +354,12 @@ def main():
     os.set_blocking(stdin_fd, False)
     stdin_buf = b""
     tcp_clients = {}  # sock -> bytearray buffer
+
+    if mux_fd is not None:
+        try:
+            os.write(mux_fd, f"BRIDGE INIT {BRIDGE_PROTOCOL_VERSION}\n".encode("utf-8"))
+        except OSError:
+            pass
 
     try:
         while True:

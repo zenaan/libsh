@@ -83,6 +83,8 @@ msg_info "LIBSH_HOME=$LIBSH_HOME LIBSH_PATH=$LIBSH_PATH"
 
 readonly APP_NAME="${0##*/}"
 readonly FOB_VERSION="0.4.0"
+readonly FOB_STATE_VERSION="1"
+readonly EXPECTED_BRIDGE_PROTOCOL="1"
 
 CARLA_HOST_URL="${CARLA_HOST_URL:-osc.tcp://127.0.0.1:22752}"
 LISTENER_PORT="${LISTENER_PORT:-9752}"
@@ -120,19 +122,31 @@ declare -gA _param_holds=()
 _state_dirty=0
 
 _fob_init_state() {
-	msg_debug "Runtime state file:" "$FOB_STATE_FILE"
+	msg_debug "Runtime state file:" "$FOB_STATE_FILE (expected v${FOB_STATE_VERSION})"
 	msg_debug "Persist state file:" "$FOB_PERSIST_FILE (enabled=${CFG_SETTINGS[persist_across_reboots]:-0})"
 
 	# Load reboot-persisted state if enabled, then runtime state.env, else config defaults
 	if [[ "${CFG_SETTINGS[persist_across_reboots]:-0}" == "1" && -r "$FOB_PERSIST_FILE" ]]; then
+		STATE_SCHEMA_VERSION=""
 		msg_debug "Loading reboot-persisted state:" "$FOB_PERSIST_FILE"
 		# shellcheck source=/dev/null
 		. "$FOB_PERSIST_FILE"
+		if [[ "${STATE_SCHEMA_VERSION:-}" != "$FOB_STATE_VERSION" ]]; then
+			msg_warn "Resetting incompatible persist state:" "got v${STATE_SCHEMA_VERSION:-none}, expected v${FOB_STATE_VERSION}"
+			STATE=()
+			ACTIVE_SHADOW=()
+		fi
 	fi
 	if [[ -r "$FOB_STATE_FILE" ]]; then
+		STATE_SCHEMA_VERSION=""
 		msg_debug "Loading state:" "$FOB_STATE_FILE"
 		# shellcheck source=/dev/null
 		. "$FOB_STATE_FILE"
+		if [[ "${STATE_SCHEMA_VERSION:-}" != "$FOB_STATE_VERSION" ]]; then
+			msg_warn "Resetting incompatible runtime state:" "got v${STATE_SCHEMA_VERSION:-none}, expected v${FOB_STATE_VERSION}"
+			STATE=()
+			ACTIVE_SHADOW=()
+		fi
 	fi
 
 	local _p="" _dom="" _pmin="" _pmax="" _def="" _ashad="" _norm_def=0
@@ -168,6 +182,10 @@ _fob_init_state() {
 			esac
 		fi
 	done
+
+	if (( ${MSG_QUIET:-0} == 0 )); then
+		msg_info "State initialized:" "state_version=$FOB_STATE_VERSION"
+	fi
 }
 
 _fob_flush_state() {
@@ -179,6 +197,7 @@ _fob_flush_state() {
 	local _tmp="${FOB_STATE_FILE}.tmp.$$" _k=""
 	{
 		printf '# Auto-generated fob runtime state\n'
+		printf 'STATE_SCHEMA_VERSION=%q\n' "$FOB_STATE_VERSION"
 		for _k in "${!STATE[@]}"; do
 			printf 'STATE[%q]=%q\n' "$_k" "${STATE[$_k]}"
 		done
@@ -188,7 +207,6 @@ _fob_flush_state() {
 	} > "$_tmp" && mv -f -- "$_tmp" "$FOB_STATE_FILE"
 	_state_dirty=0
 }
-
 
 # _fob_shadow_cycle() and _fob_apply_param() helper functions resolve CFG_BINDINGS rows
 # (surface|layer|control|combo|param|mode|step|value|led|target_layer|action|cmd) and cycle ACTIVE_SHADOW
@@ -664,7 +682,10 @@ _fob_load_config() {
 	_fob_resolve_cfg_files _files
 	msg_debug "Compiled config file:" "$FOB_COMPILED_CFG"
 	yaml_load "$FOB_COMPILED_CFG" "${_files[@]}" || return $?
-	(( ${MSG_QUIET:-0} == 0 )) && msg_info "Config loaded:" "${_files[*]}"
+	if (( ${MSG_QUIET:-0} == 0 )); then
+		msg_info "Versions:" "CFG_SCHEMA_VERSION=$CFG_SCHEMA_VERSION FOB_STATE_VERSION=$FOB_STATE_VERSION BRIDGE_PROTOCOL=$EXPECTED_BRIDGE_PROTOCOL"
+		msg_info "Config files:" "${_files[*]}"
+	fi
 	return 0
 }
 
@@ -915,7 +936,7 @@ _fob_pull_host_state() {
 }
 
 main() {
-	local opt_replace=0
+	local opt_replace=0 opt_clear_state=0
 	export MSG_QUIET="${MSG_QUIET:-0}"
 	while (( $# > 0 )); do
 		case "$1" in
@@ -926,8 +947,9 @@ main() {
 				msg_usage "Usage:" "$APP_NAME" "[ --replace ] [ -q | --quiet ] [ help | version ]"
 				return 0
 				;;
-			--replace) opt_replace=1; shift ;;
-			-q|--quiet) MSG_QUIET=1; shift ;;
+			--replace)     opt_replace=1; shift ;;
+			--clear-state) opt_clear_state=1; shift ;;
+			-q|--quiet)    MSG_QUIET=1; shift ;;
 			*) msg_fatal "Unknown option:" "$1" ;;
 		esac
 	done
@@ -939,6 +961,11 @@ main() {
 
 	lock_acquire "$FOB_LOCK_FILE" "$opt_replace" "$FOB_CMD_FIFO" "quit"
 	trap_on_exit _cleanup_fob
+
+	if (( opt_clear_state )); then
+		rm -f -- "$FOB_STATE_FILE" "$FOB_PERSIST_FILE" "$FOB_COMPILED_CFG"
+		msg_info "Cleared cached state and compiled config:" "$STATE_DIR"
+	fi
 
 	# Load & compile 3-tier YAML config synchronously on startup (fatal if invalid)
 	_fob_load_config || msg_fatal "Failed to load configuration" ""
@@ -1022,6 +1049,15 @@ main() {
 					if ctrl_fp_resume "fp1"; then
 						_fob_sync_surfaces
 					fi
+				fi
+				;;
+			BRIDGE)
+				if [[ "$payload" == "INIT "* ]]; then
+					local _bver="${payload#INIT }"
+					if [[ "$_bver" != "$EXPECTED_BRIDGE_PROTOCOL" ]]; then
+						msg_fatal "Bridge protocol version mismatch:" "got '$_bver', expected '$EXPECTED_BRIDGE_PROTOCOL'"
+					fi
+					msg_info "Bridge worker ready" "(protocol v${_bver})"
 				fi
 				;;
 		esac

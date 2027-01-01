@@ -6,6 +6,8 @@
 # automatically from `etc/fob-types.yml` and `etc/fob-defaults.yml` (run `zudio tree`
 # or `zudio dump` to inspect the full merged configuration).
 
+schema_version: 1
+
 settings:
   persist_across_reboots: true
 
