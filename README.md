@@ -393,6 +393,7 @@ In addition to the core `libsh.bash` loader and `lib/` modules, assets and libra
 * **[Developer Guide (`docs/developers.md`)](docs/developers.md):** Developer shell workflows (`cleanshell`, `libsh-env`), repo tooling (`check-libsh`, `shellcheck`, `gen-docs-libsh`), conventions, pre-commit setup, and the [`libsh` subcommand semantics & target resolution comparison matrix](docs/developers.md#5-libsh-subcommand-semantics-target-resolution--comparison-matrix).
 * **[CI & Versioning Guide (`docs/ci-and-contributing.md`)](docs/ci-and-contributing.md):** GitHub Actions CI pipeline, SPDX/REUSE rules, and release tagging.
 * **[Vital Coding Rules & Conventions (`docs/vital-coding-rules.md`)](docs/vital-coding-rules.md):** Critical rules re namerefs, zero-subshell hot paths, `set -euo pipefail` safety, audio tools and drivers design, YAML schema conventions, using Freedesktop standards and not Linux desktop-specific APIs where possible, and Conventional Commits preference.
+* **[Audio Architecture Overview (`docs/audio-architecture.md`)](docs/audio-architecture.md):** End-to-end audio subsystem design, zero-polling `fob` event multiplexer, `zudio` CLI/UI roadmap, and declarative YAML surface-driver architecture.
 
 ---
 
