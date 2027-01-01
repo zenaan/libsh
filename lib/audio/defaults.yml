@@ -56,11 +56,10 @@ targets:
     midi_ch: 7
     midi_cc: 10
 
-  comp1_bypass:
+  comp1_enabled:
     host: carla
     plugin: "LSP Compressor Stereo"
     target: "param:4"
-    invert: true
     out_transport: midi_cc
     midi_ch: 7
     midi_cc: 17
@@ -102,7 +101,8 @@ params:
     _description: "Compressor 1 active state"
     domain: bool
     default: 1
-    shadow: comp1_bypass
+    invert: false
+    shadow: comp1_enabled
 
   routing.abx:
     _description: "A/B speaker selector; set 'values' to any channel subset (e.g. [1, 2] or [0, 3, 4])"
