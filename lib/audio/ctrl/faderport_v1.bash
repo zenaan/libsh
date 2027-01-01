@@ -285,7 +285,8 @@ ctrl_fp_set_led_note() {
 # @exitcode 0 Always succeeds.
 ctrl_fp_norm_to_fader_hex() {
 	local -n _ctrl_fp_out_hex="$1"
-	local _fpn_norm="$2"
+	local _fpn_norm="${2:-0}"
+	#[[ "$_fpn_norm" =~ ^-?[0-9]+$ ]] || _fpn_norm=0  # this is a fast path, ONLY use this for bug finding!
 	(( _fpn_norm < 0 )) && _fpn_norm=0
 	(( _fpn_norm > 1000000 )) && _fpn_norm=1000000
 

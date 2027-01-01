@@ -77,7 +77,7 @@ unset _self
 
 libsh source core/msg core/trap core/lock core/event core/yaml
 libsh source fs/path sys/power
-libsh source audio/audio audio/faderport audio/host/carla_osc audio/surface
+libsh source audio/scale audio/audio audio/faderport audio/host/carla_osc audio/surface
 
 msg_info "LIBSH_HOME=$LIBSH_HOME LIBSH_PATH=$LIBSH_PATH"
 
@@ -135,7 +135,8 @@ _fob_init_state() {
 	local _p="" _dom="" _pmin="" _pmax="" _def="" _ashad="" _norm_def=0
 	for _p in "${!CFG_PARAMS[@]}"; do
 		IFS='|' read -r _dom _pmin _pmax _def _ _ _ _ashad <<< "${CFG_PARAMS[$_p]}"
-		if [[ ! -v STATE["$_p"] ]]; then
+		[[ -n "${ACTIVE_SHADOW[$_p]:-}" ]] || ACTIVE_SHADOW["$_p"]="${_ashad:-default}"
+		if [[ ! -v STATE["$_p"] || ! "${STATE[$_p]}" =~ ^-?[0-9]+$ ]]; then
 			case "$_dom" in
 				enum_range|enum_set)
 					scale_to_norm _norm_def enum_range "${_pmin:-0}" "${_pmax:-4}" "${_def:-0}" || _norm_def=0
@@ -146,11 +147,23 @@ _fob_init_state() {
 					STATE["$_p"]="$_norm_def"
 					;;
 				*)
-					STATE["$_p"]="${_def:-0}"
+					if [[ "${_def:-}" =~ ^-?[0-9]+$ ]]; then
+						STATE["$_p"]="$_def"
+					else
+						local _sdef="${CFG_SHADOW_BY_PARAM[${_p}:${ACTIVE_SHADOW[$_p]}]:-${CFG_SHADOW_BY_PARAM[$_p]:-}}"
+						local _scurve="" _smin="" _smax=""
+						IFS='|' read -r _ _ _ _scurve _smin _smax _ <<< "$_sdef"
+						local _cdef="${CFG_FLAT[types.curves.${_scurve}.default]:-}"
+						if [[ -n "$_cdef" && -n "$_smin" && -n "$_smax" ]]; then
+							scale_to_norm _norm_def linear "$_smin" "$_smax" "$_cdef" || _norm_def=0
+							STATE["$_p"]="$_norm_def"
+						else
+							STATE["$_p"]=0
+						fi
+					fi
 					;;
 			esac
 		fi
-		[[ -n "${ACTIVE_SHADOW[$_p]:-}" ]] || ACTIVE_SHADOW["$_p"]="${_ashad:-default}"
 	done
 }
 
