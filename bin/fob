@@ -118,6 +118,8 @@ out_worker_pid=""
 
 declare -gA STATE=()
 declare -gA ACTIVE_SHADOW=()
+declare -gA SHADOW_STATE=()
+
 declare -gA _snap_latched=()
 declare -gA _param_holds=()
 _state_dirty=0
@@ -136,6 +138,7 @@ _fob_init_state() {
 			msg_warn "Resetting incompatible persist state:" "got v${STATE_SCHEMA_VERSION:-none}, expected v${FOB_STATE_VERSION}"
 			STATE=()
 			ACTIVE_SHADOW=()
+			SHADOW_STATE=()
 		fi
 	fi
 	if [[ -r "$FOB_STATE_FILE" ]]; then
@@ -147,6 +150,7 @@ _fob_init_state() {
 			msg_warn "Resetting incompatible runtime state:" "got v${STATE_SCHEMA_VERSION:-none}, expected v${FOB_STATE_VERSION}"
 			STATE=()
 			ACTIVE_SHADOW=()
+			SHADOW_STATE=()
 		fi
 	fi
 
@@ -154,6 +158,8 @@ _fob_init_state() {
 	for _p in "${!CFG_PARAMS[@]}"; do
 		IFS='|' read -r _dom _pmin _pmax _def _ _ _ _ashad <<< "${CFG_PARAMS[$_p]}"
 		[[ -n "${ACTIVE_SHADOW[$_p]:-}" ]] || ACTIVE_SHADOW["$_p"]="${_ashad:-default}"
+
+		# Initialize states
 		if [[ ! -v STATE["$_p"] || ! "${STATE[$_p]}" =~ ^-?[0-9]+$ ]]; then
 			case "$_dom" in
 				enum_range|enum_set)
@@ -182,6 +188,28 @@ _fob_init_state() {
 					;;
 			esac
 		fi
+
+		# Seed per-shadow values for multi-shadow parameters (e.g. master.vol:host_vol, master.vol:sbc_trim)
+		local _sk="" _sname="" _sdef="" _scurve="" _smin="" _smax="" _cdef="" _snorm=0
+		for _sk in "${!CFG_SHADOW_BY_PARAM[@]}"; do
+			[[ "$_sk" == "${_p}:"* ]] || continue
+			_sname="${_sk#"${_p}":}"
+			if [[ ! -v SHADOW_STATE["$_sk"] || ! "${SHADOW_STATE[$_sk]}" =~ ^-?[0-9]+$ ]]; then
+				if [[ "$_sname" == "${ACTIVE_SHADOW[$_p]}" ]]; then
+					SHADOW_STATE["$_sk"]="${STATE[$_p]}"
+				else
+					_sdef="${CFG_SHADOW_BY_PARAM[$_sk]}"
+					IFS='|' read -r _ _ _ _scurve _smin _smax _ <<< "$_sdef"
+					_cdef="${CFG_FLAT[types.curves.${_scurve}.default]:-}"
+					if [[ -n "$_cdef" && -n "$_smin" && -n "$_smax" ]]; then
+						scale_to_norm _snorm linear "$_smin" "$_smax" "$_cdef" || _snorm=0
+						SHADOW_STATE["$_sk"]="$_snorm"
+					else
+						SHADOW_STATE["$_sk"]="${STATE[$_p]}"
+					fi
+				fi
+			fi
+		done
 	done
 
 	if (( ${MSG_QUIET:-0} == 0 )); then
@@ -204,6 +232,9 @@ _fob_flush_state() {
 		done
 		for _k in "${!ACTIVE_SHADOW[@]}"; do
 			printf 'ACTIVE_SHADOW[%q]=%q\n' "$_k" "${ACTIVE_SHADOW[$_k]}"
+		done
+		for _k in "${!SHADOW_STATE[@]}"; do
+			printf 'SHADOW_STATE[%q]=%q\n' "$_k" "${SHADOW_STATE[$_k]}"
 		done
 	} > "$_tmp" && mv -f -- "$_tmp" "$FOB_STATE_FILE"
 	_state_dirty=0
@@ -242,8 +273,15 @@ _fob_shadow_cycle() {
 	_fob_flush_state
 	msg_info "Shadow ($_param):" "$_next"
 
-	# Immediately push current canonical STATE[$_param] to the newly active shadow target
-	_fob_apply_param "$_param" "${STATE[$_param]:-0}" "from_shadow_cycle"
+	# Save outgoing shadow value, activate incoming shadow's stored value, and sync surface fader/LEDs
+	local _incoming_norm="${SHADOW_STATE[${_param}:${_next}]:-${STATE[$_param]:-0}}"
+	STATE["$_param"]="$_incoming_norm"
+	_state_dirty=1
+	_fob_flush_state 1
+	msg_info "Shadow ($_param):" "$_next (norm=$_incoming_norm)"
+
+	_fob_apply_param "$_param" "$_incoming_norm" "from_shadow_cycle"
+	_fob_sync_surfaces
 }
 
 # Evaluate declarative snap-to detents (Schmitt hysteresis for abs controls; enter_radius only for rel encoders)
@@ -289,8 +327,12 @@ _fob_apply_snap() {
 _fob_apply_param() {
 	local _param="$1" _norm="$2" _src="${3:-from_ctrl}"
 
-	# 1. Update canonical in-memory parameter state
+	# 1. Update canonical in-memory parameter state (and active shadow cache)
 	STATE["$_param"]="$_norm"
+	local _ashad="${ACTIVE_SHADOW[$_param]:-}"
+	if [[ -n "$_ashad" && -v CFG_SHADOW_BY_PARAM["${_param}:${_ashad}"] ]]; then
+		SHADOW_STATE["${_param}:${_ashad}"]="$_norm"
+	fi
 
 	# 2. Dispatch to active host shadow target unless event originated from the host itself
 	local _sdef="${CFG_SHADOW_BY_PARAM[$_param]:-}"
@@ -989,6 +1031,7 @@ _fob_pull_host_state() {
 		esac
 
 		STATE["$_param"]="$_norm"
+		SHADOW_STATE["$_pshad"]="$_norm"
 		_updated=$(( _updated + 1 ))
 	done
 
