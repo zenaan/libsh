@@ -120,6 +120,9 @@ declare -gA _param_holds=()
 _state_dirty=0
 
 _fob_init_state() {
+	msg_debug "Runtime state file:" "$FOB_STATE_FILE"
+	msg_debug "Persist state file:" "$FOB_PERSIST_FILE (enabled=${CFG_SETTINGS[persist_across_reboots]:-0})"
+
 	# Load reboot-persisted state if enabled, then runtime state.env, else config defaults
 	if [[ "${CFG_SETTINGS[persist_across_reboots]:-0}" == "1" && -r "$FOB_PERSIST_FILE" ]]; then
 		msg_debug "Loading reboot-persisted state:" "$FOB_PERSIST_FILE"
@@ -659,6 +662,7 @@ _fob_resolve_cfg_files() {
 _fob_load_config() {
 	local -a _files=()
 	_fob_resolve_cfg_files _files
+	msg_debug "Compiled config file:" "$FOB_COMPILED_CFG"
 	yaml_load "$FOB_COMPILED_CFG" "${_files[@]}" || return $?
 	(( ${MSG_QUIET:-0} == 0 )) && msg_info "Config loaded:" "${_files[*]}"
 	return 0
