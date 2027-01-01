@@ -86,6 +86,7 @@ A concise reference of non-negotiable conventions, Bash traps, and architectural
 * **Interruptible sleeps:** Feeder workers must never run bare foreground `sleep N` — always `exec sleep N` or `read -r _ < <(exec ...)` — so SIGTERM interrupts them immediately on `event_mux_close`.
 * **System Suspend/Resume Delay Inhibitor (`lib/sys/power.bash`):** Use `power_watch_start` and `power_suspend_ack` instead of inline `gdbus`/`systemd-inhibit` boilerplate. Keep a single persistent `gdbus monitor` across sleep cycles (restarting it on sleep causes missed `PrepareForSleep (false,)` resume signals) and redirect `systemd-inhibit` stdout to `EVENT_MUX_WFD` (`systemd` >=254 closes FDs `>= 3` across `exec`).
 * **LIFO Teardown Stack (`lib/core/trap.bash`):** Register module cleanup functions via `trap_on_exit` rather than overwriting `trap ... EXIT` directly, and never clear `trap - EXIT INT TERM` inside individual cleanup callbacks.
+* **Subprocess Feeder LibSH Bootstrap (`event_spawn_feeder`):** Because `event_spawn_feeder` executes workers inside a fresh `exec bash -c` shell, exporting top-level library functions via `export -f` alone leaves internal `_private` helpers and module globals undefined. When a low-frequency worker (such as `_fob_feeder_cfg`) needs a LibSH module, source `"${LIBSH_HOME}/libsh.bash"` and run `libsh source <mod/lib>` once at worker startup—keeping module internals encapsulated while keeping the event loop completely zero-fork. See `bin/fob` `_fob_feeder_cfg()` for an example.
 
 ---
 

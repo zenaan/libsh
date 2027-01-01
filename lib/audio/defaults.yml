@@ -88,7 +88,7 @@ params:
     default: 500000
     snap_points:
       # 15000 is slightly smaller than one rotary step 15625, so rotating one click off center breaks cleanly out of the well without LED chatter:
-      - { target: 500000, mode: micro_abs, enter_radius: 15000, exit_radius: 25000 }
+      - { target: 500000, mode: micro_abs, enter_radius: 8000, exit_radius: 8000 }
 
   master.mute:
     _description: "PipeWire default sink mute"

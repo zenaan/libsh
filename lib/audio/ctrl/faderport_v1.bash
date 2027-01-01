@@ -400,12 +400,14 @@ ctrl_fp_parse() {
 		return 0
 	fi
 
-	# 3. Rotary "pan" encoder (Pitch bend -> -1 left / +1 right)
+	# 3. Rotary "pan" encoder (Pitch bend -> -1 left / +1 right; handles `0, value N` and `0, N`)
 	if [[ "$ev" == "Pitch" && "$sub" == "bend" ]]; then
-		[[ "${arg1:-}" =~ ^-?[0-9]+$ ]] || return 0
-		if (( arg1 > 0 )); then
+		local _pb_val="${arg1:-}"
+		[[ "$_k1" =~ ^-?[0-9]+$ ]] && _pb_val="$_k1"
+		[[ "$_pb_val" =~ ^-?[0-9]+$ ]] || return 0
+		if (( _pb_val > 0 )); then
 			fob_on_ctrl_event "$dev_id" "pan_encoder" "rel" "-1"
-		elif (( arg1 < 0 )); then
+		elif (( _pb_val < 0 )); then
 			fob_on_ctrl_event "$dev_id" "pan_encoder" "rel" "1"
 		fi
 		return 0

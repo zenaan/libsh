@@ -246,10 +246,10 @@ _fob_shadow_cycle() {
 	_fob_apply_param "$_param" "${STATE[$_param]:-0}" "from_shadow_cycle"
 }
 
-# Evaluate declarative snap-to detents with Schmitt-trigger hysteresis (enter_radius / exit_radius)
+# Evaluate declarative snap-to detents (Schmitt hysteresis for abs controls; enter_radius only for rel encoders)
 _fob_apply_snap() {
 	local -n _fob_apply_snap_out="$1"
-	local _param="$2" _val="$3"
+	local _param="$2" _val="$3" _is_rel="${4:-0}"
 	local _spec="${CFG_SNAP_POINTS[$_param]:-}"
 	if [[ -z "$_spec" ]]; then
 		_fob_apply_snap_out="$_val"
@@ -266,15 +266,15 @@ _fob_apply_snap() {
 		_diff=$(( _val - _targ ))
 		(( _diff < 0 )) && _diff=$(( -_diff ))
 
-		# Use wider exit_radius while latched to this detent; otherwise enter_radius
-		if [[ "$_latched" == "$_targ" ]]; then
+		# Only abs controls use wider exit_radius latching; rel encoders step from committed STATE
+		if (( _is_rel == 0 )) && [[ "$_latched" == "$_targ" ]]; then
 			_rad="$_exit"
 		else
 			_rad="$_enter"
 		fi
 
 		if (( _diff <= _rad )); then
-			_snap_latched["$_param"]="$_targ"
+			(( _is_rel == 0 )) && _snap_latched["$_param"]="$_targ"
 			_fob_apply_snap_out="$_targ"
 			return 0
 		fi
@@ -529,8 +529,9 @@ fob_exec_binding() {
 			local next=$(( cur + delta ))
 			(( next < 0 )) && next=0
 			(( next > 1000000 )) && next=1000000
-			_fob_apply_snap next "$param" "$next"
+			_fob_apply_snap next "$param" "$next" 1
 			_fob_apply_param "$param" "$next" "from_ctrl"
+			_fob_sync_surfaces
 			_state_dirty=1
 			_fob_flush_state
 			;;
@@ -544,6 +545,7 @@ fob_exec_binding() {
 		set|trigger)
 			if [[ -n "$bval" ]]; then
 				_fob_apply_param "$param" "$bval" "from_ctrl"
+				_fob_sync_surfaces
 				_state_dirty=1
 				_fob_flush_state
 			elif [[ -n "${CFG_FLAT[params.${param}.cmd]:-}" ]]; then
@@ -762,6 +764,16 @@ _fob_feeder_cmd() {
 
 _fob_feeder_cfg() {
 	trap 'kill $(jobs -p) 2>/dev/null || true; exit 0' TERM INT
+
+	# Subprocess LibSH bootstrap: event_spawn_feeder launches this worker via
+	# `exec bash -c`, which strips unexported internal helpers and module globals
+	# (e.g. `_yaml_ensure_compiler`, `_YAML_COMPILER_PY`). Sourcing `libsh.bash`
+	# once at worker startup keeps `core/yaml` encapsulated without leaking
+	# private symbols via `export -f`, with zero cost to the event hot path.
+	# shellcheck source=/dev/null
+	. "${LIBSH_HOME}/libsh.bash"
+	libsh source core/yaml
+
 	local out_fd="$1"
 	shift
 	local _err="" _ev="" _changed=""
@@ -830,7 +842,7 @@ _fob_feeder_ctrl() {
 export -f _fob_feeder_tick _fob_feeder_cmd _fob_feeder_cfg _fob_feeder_ctrl
 
 # fob power (suspend/resume) feeder:
-export -f _fob_resolve_cfg_files yaml_compile yaml_lint
+export -f _fob_resolve_cfg_files
 export FOB_COMPILED_CFG LIBSH_HOME LIBSH_PATH
 
 # Run inotifywait -m (persistent monitor mode) on the resolved real paths of
