@@ -182,7 +182,7 @@ msg_info() {
 # @stderr Formatted `DEBUG:` diagnostic line when `DEBUG=1`.
 # @exitcode 0 Always succeeds.
 msg_debug() {
-	[[ "${DEBUG:-0}" == "1" ]] || return 0
+	(( "${DEBUG:-0}" > "0" )) || return 0
 	_msg_fmt "$_C_DEBUG" "$_C_RESET" "$@"
 	printf 'DEBUG: %s\n' "$_MSG_OUT" >&2
 }
